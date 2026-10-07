@@ -1003,6 +1003,12 @@ body {
 }
 .excut-hl {
   background: linear-gradient(#f9dc0cb3, #f9dc0cb3) no-repeat 0 88% / 0% 42%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Пункт, до которого ролик ещё не дошёл, — бледный: видно, что он впереди, а не сломан */
+.excut[data-live] .excut-checks li:not([data-on]) {
+  opacity: 0.5;
 }
 .excut[data-live] .excut-checks li[data-on] .excut-hl {
   background-size: 100% 42%;
@@ -1021,6 +1027,9 @@ body {
   }
   .excut-hl {
     transition: background-size 0.5s var(--ease-out) 0.15s;
+  }
+  .excut-checks li {
+    transition: opacity 0.3s linear;
   }
   .excut-flash {
     position: absolute;

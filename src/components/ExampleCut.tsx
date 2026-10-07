@@ -11,6 +11,8 @@ import { HandArrow, HandCheck, Note } from "./Hand";
 const SWITCH_AT = 8.8;
 // Когда отмечается t.checks[i]: кадр, переход на вторую ведущую, слова, водяной знак
 const TICK_AT = [0.3, SWITCH_AT, 1.0, 1.8];
+// Переход на вторую ведущую отмечается позже всех — показываем его последним, чтобы галочки шли по порядку
+const ORDER = [0, 2, 3, 1];
 
 /**
  * «Было → стало» вживую: жёлтая рамка 9:16 стоит на той ведущей, которую сейчас показывает настоящий рилс,
@@ -97,10 +99,13 @@ export default function ExampleCut({
       </div>
 
       <ul className="excut-checks mx-auto mt-8 grid max-w-3xl grid-cols-1 gap-x-10 gap-y-2 text-[14px] sm:grid-cols-2 sm:gap-y-3 sm:text-[16px] md:mt-12">
-        {t.checks.map((c, i) => (
+        {ORDER.map((i) => (
           <li key={i} className="flex gap-3" data-on={on(i) || undefined}>
             <HandCheck className="mt-0.5 h-5 w-5 shrink-0 text-fg" />
-            <span className="excut-hl">{c}</span>
+            {/* маркер — на строчном span: так он идёт под словами на каждой строке, а не полосой под блоком */}
+            <span>
+              <span className="excut-hl">{t.checks[i]}</span>
+            </span>
           </li>
         ))}
       </ul>
