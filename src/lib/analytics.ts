@@ -13,8 +13,13 @@ declare global {
   }
 }
 
-/** Номер счётчика Метрики или 0, если она не подключена. */
-export const YM_ID = /^\d+$/.test(process.env.NEXT_PUBLIC_YM_ID ?? "") ? Number(process.env.NEXT_PUBLIC_YM_ID) : 0;
+/**
+ * Номер счётчика Метрики или 0, если она не подключена. Номер не секрет — он и так виден в коде страницы;
+ * NEXT_PUBLIC_YM_ID его переопределяет. При разработке (next dev) счётчик выключен — не мусорим в статистику.
+ */
+const YM_SITE = process.env.NODE_ENV === "production" ? "113529474" : "";
+const YM_RAW = process.env.NEXT_PUBLIC_YM_ID || YM_SITE;
+export const YM_ID = /^\d+$/.test(YM_RAW) ? Number(YM_RAW) : 0;
 
 /** Отметить цель. Никогда не бросает ошибку: статистика не должна мешать работе. */
 export function track(name: Goal) {
