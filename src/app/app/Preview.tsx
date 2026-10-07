@@ -266,6 +266,61 @@ export default function Preview({
   );
 }
 
+/**
+ * Концовка-логотип поверх превью — как после клипа в готовом видео. Safari без жеста не даёт играть со звуком —
+ * тогда играем без звука; не играет вовсе или кадр замер — заканчиваем сразу, чтобы превью не застывало на первом кадре.
+ * onEnd — концовка доиграла (клип дальше), onStop — клик по ней (пауза).
+ */
+export function Outro({ src, onEnd, onStop }: { src: string; onEnd: () => void; onStop: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    let alive = true;
+    const end = () => {
+      if (!alive) return;
+      alive = false;
+      onEnd();
+    };
+    v.muted = false; // после смены формата — снова пробуем со звуком
+    v.play()
+      .catch(() => {
+        if (!alive) return;
+        v.muted = true;
+        return v.play();
+      })
+      .catch(end);
+    // Кадр не двигается 3 с (не грузится или браузер не дал играть) — дальше клип
+    let last = -1;
+    let still = 0;
+    const timer = setInterval(() => {
+      if (v.currentTime !== last) {
+        last = v.currentTime;
+        still = 0;
+      } else if (++still >= 6) end();
+    }, 500);
+    v.addEventListener("ended", end);
+    v.addEventListener("error", end);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      v.removeEventListener("ended", end);
+      v.removeEventListener("error", end);
+      v.pause();
+    };
+  }, [src, onEnd]);
+  return (
+    <video
+      ref={ref}
+      src={src}
+      playsInline
+      preload="auto"
+      onClick={onStop}
+      className="absolute inset-0 z-10 h-full w-full cursor-pointer bg-[#e7dfd3] object-cover"
+    />
+  );
+}
+
 function Watermark({ side }: { side: "left" | "right" }) {
   const left = side === "left";
   // Как в движке: наклейка высотой 58px, центр в 47px от края, на 36% / 64% высоты

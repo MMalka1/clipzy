@@ -38,9 +38,12 @@ import {
   type Phrase,
   type RecentJob,
   type Aspect,
+  type EngineUsage,
   type RenderState,
   type WakeState,
   SANDBOX,
+  engineUsage,
+  fileDuration,
   peekEngine,
   subscribeWake,
   wakeEngine,
@@ -71,7 +74,7 @@ import { track as trackGoal } from "@/lib/analytics"; // «track» в редак
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
 import Inspector, { DEFAULT_SETTINGS, type Settings } from "./Inspector";
-import Preview, { previewWidth } from "./Preview";
+import Preview, { Outro, previewWidth } from "./Preview";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
@@ -129,6 +132,12 @@ const isLocalSite = () => typeof window !== "undefined" && /^(localhost|127\.0\.
 /** Какой клип скачан: начало и конец в десятых секунды — так же, как clip_key в движке. */
 const clipKey = (a: number, b: number) => `${Math.floor(a * 10 + 0.5)}-${Math.floor(b * 10 + 0.5)}`;
 
+/** День сброса месячного лимита: «2026-11-01» → «1 ноября» (дату по Москве уже посчитал движок) */
+function resetDay(iso: string, locale: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(locale, { day: "numeric", month: "long" });
+}
+
 function mapTime(t: number, intervals: Range[]) {
   let acc = 0;
   for (const r of intervals) {
@@ -157,8 +166,12 @@ export default function Editor() {
   const [slowHint, setSlowHint] = useState(false);
   const [recent, setRecent] = useState<RecentJob[]>([]);
   const [user, setUser] = useState<EngineUser | null>(null);
+  // Лимиты тарифа от движка (видео за сутки, минуты за месяц); null — движок спит, не знаем
+  const [usage, setUsage] = useState<EngineUsage | null>(null);
   // Окно регистрации: причина и что сделать после входа
-  const [authAsk, setAuthAsk] = useState<{ reason: string; then?: "export" } | null>(null);
+  const [authAsk, setAuthAsk] = useState<{ reason: string; then?: "export" | "cover" } | null>(null);
+  // Упёрлись в лимит тарифа — окно с объяснением и покупкой Pro/Studio
+  const [paywall, setPaywall] = useState<{ title: string; text: string } | null>(null);
   const [noteHidden, setNoteHidden] = useState(false);
 
   const [peaks, setPeaks] = useState<number[]>(FALLBACK_PEAKS);
@@ -189,20 +202,30 @@ export default function Editor() {
   const set = useCallback((patch: Partial<Settings>) => setS((prev) => ({ ...prev, ...patch })), []);
   const vars = useMemo(() => captionVars(s.accent, s.textColor), [s.accent, s.textColor]);
 
+  // Лимиты тарифа: машина спит — не будим, строку «осталось минут» просто не покажем
+  const loadUsage = useCallback(() => {
+    engineUsage()
+      .then(setUsage)
+      .catch(() => {});
+  }, []);
+
   // Проверяем, запущен ли движок
   const loadEngine = useCallback(() => {
     engineHealth(setWake).then(async (h) => {
       setEngineOk(Boolean(h?.ok));
-      if (!h?.ok || h.asleep) return; // машина спит — проекты покажем, когда проснётся
+      if (!h?.ok && !SANDBOX) return; // свой движок не запущен — гостя заранее не заводим
       try {
-        const sess = await engineSession();
-        setUser(sess.user);
+        // План знаем и пока машина спит: сессию выдаёт сайт, а peekEngine её уже получил. Иначе платный
+        // видел бы водяной знак Free и «Убрать в Pro», пока движок не проснётся
+        setUser((await engineSession()).user);
+        if (!h?.ok || h.asleep) return; // машина спит — проекты и лимиты покажем, когда проснётся
+        loadUsage();
         setRecent(await listJobs());
       } catch {
         // список проектов не критичен
       }
     });
-  }, []);
+  }, [loadUsage]);
   const checkEngine = useCallback(() => {
     setEngineOk(null);
     loadEngine();
@@ -217,12 +240,13 @@ export default function Editor() {
       if (!ok) return setEngineOk(false); // лимит или ошибка — покажем причину вместо «онлайн»
       try {
         setUser((await engineSession()).user);
+        loadUsage();
         setRecent(await listJobs());
       } catch {
         // список проектов не критичен
       }
     });
-  }, []);
+  }, [loadUsage]);
   // Пробуждение не удалось (лимит или движок не запустился) — при загрузке, по ссылке или при экспорте:
   // показываем причину и кнопку повтора, а не «движок онлайн»
   useEffect(
@@ -235,6 +259,12 @@ export default function Editor() {
         : undefined,
     [],
   );
+  // Сырые подробности сбоя (ответ Vercel, лог установки) — нам в консоль, а человеку — понятный текст
+  useEffect(() => {
+    if ((wake?.state === "failed" || wake?.state === "quota" || wake?.state === "unavailable") && wake.detail) {
+      console.warn(`[engine] ${wake.state}:`, wake.detail);
+    }
+  }, [wake]);
   useEffect(loadEngine, [loadEngine]);
 
   useEffect(() => {
@@ -293,6 +323,70 @@ export default function Editor() {
     };
   }, []);
 
+  /** Пользователь из свежей сессии: план могли сменить (оплатил в другой вкладке), а загрузка берёт свежий токен */
+  async function syncUser() {
+    try {
+      const u = (await engineSession()).user;
+      setUser(u);
+      return u;
+    } catch {
+      return user;
+    }
+  }
+
+  /** Упёрлись в лимит: гостю — регистрация, Free и Pro — тариф побольше, в Studio — просто объяснение */
+  function limitHit(text: string, action: "auth" | "buy" | null) {
+    if (action === "auth") setAuthAsk({ reason: text });
+    else if (action === "buy") setPaywall({ title: t.limitTitle, text });
+    else setError(text);
+  }
+
+  /**
+   * Лимиты тарифа — до загрузки, чтобы гигабайты не ехали на сервер ради отказа: видео за сутки, длина
+   * и минуты за месяц (длину файла узнаём в браузере). true — упёрлись, причину уже показали.
+   * Лимиты узнать не вышло — решит сам движок; движок не проснулся — бросаем ошибку.
+   */
+  async function overLimit(file?: File) {
+    // Не проснулся — дальше не идём: загрузка будила бы машину второй раз, и отказа пришлось бы ждать дважды
+    if (!(await wakeEngine())) throw new Error(t.engineOffPublicTitle);
+    const u = await engineUsage().catch(() => null);
+    if (!u) return false;
+    setUsage(u);
+    const { plan, day, month } = u;
+    if (day.cap != null && day.used >= day.cap) {
+      const action = plan === "guest" ? "auth" : plan === "free" || plan === "pro" ? "buy" : null;
+      limitHit(t.limitDay(plan, day.cap, day.resetsInHours), action);
+      return true;
+    }
+    const sec = file ? await fileDuration(file) : null;
+    // maxVideoMinutes 0 — длина не ограничена (движок на своём компьютере)
+    if (sec && u.maxVideoMinutes && sec > u.maxVideoMinutes * 60 + 5) {
+      limitHit(t.limitLength(plan, u.maxVideoMinutes), plan === "free" ? "buy" : null);
+      return true;
+    }
+    if (month.capMinutes != null) {
+      const left = Math.max(0, month.capMinutes - month.usedMinutes);
+      // По ссылке длину узнаем только после скачивания — тогда не пускаем, лишь когда минут не осталось совсем
+      if (left <= 0 || (sec && sec > left * 60 + 5)) {
+        const date = resetDay(month.resetsAt, t.dateLocale);
+        const video = sec ? Math.ceil(sec / 60) : null;
+        limitHit(t.limitMonth(plan, month.capMinutes, Math.floor(left), video, date), plan === "pro" ? "buy" : null);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Движок отказал. 403/429 — лимит гостя или тарифа: текст движка уже про план, добавляем выход из него */
+  async function refused(e: unknown, fallback: string) {
+    const msg = e instanceof Error ? e.message : fallback;
+    const status = e instanceof EngineError ? e.status : 0;
+    const who = await syncUser();
+    if ((status === 403 || status === 429) && who?.anon) limitHit(msg, "auth");
+    else if (status === 429 && (who?.plan === "free" || who?.plan === "pro")) limitHit(msg, "buy");
+    else setError(msg);
+  }
+
   async function acceptFile(file: File | undefined) {
     if (!file) return;
     if (!file.type.startsWith("video/")) {
@@ -305,18 +399,22 @@ export default function Editor() {
     setFileName(file.name);
     setStage("uploading");
     setUploadP(0);
-    extractPeaks(file).then((p) => p && setPeaks(p));
     try {
+      if (await overLimit(file)) {
+        setStage("upload");
+        setVideoUrl(null);
+        return;
+      }
+      extractPeaks(file).then((p) => p && setPeaks(p));
       const { id } = await uploadVideo(file, setUploadP);
       trackGoal("upload");
+      syncUser();
       setStage("processing");
       pollJob(id);
     } catch (e) {
       setStage("upload");
       setVideoUrl(null);
-      const msg = e instanceof Error ? e.message : t.errUpload;
-      if (e instanceof EngineError && e.status === 403 && user?.anon) setAuthAsk({ reason: msg });
-      else setError(msg);
+      refused(e, t.errUpload);
     }
   }
 
@@ -338,20 +436,24 @@ export default function Editor() {
     setFromLink(true);
     setStage("processing");
     try {
+      if (await overLimit()) {
+        setStage("upload");
+        return;
+      }
       const { id } = await createJobFromUrl(url, linkRights);
       trackGoal("upload");
+      syncUser();
       pollJob(id, true);
     } catch (err) {
       setStage("upload");
-      const msg = err instanceof Error ? err.message : t.errLinkAdd;
-      if (err instanceof EngineError && err.status === 403 && user?.anon) setAuthAsk({ reason: msg });
-      else setError(msg);
+      refused(err, t.errLinkAdd);
     }
   }
 
   function openReady(j: Job) {
     const hl = j.highlights ?? [];
     setJob(j);
+    setOutro(false); // концовка прошлого проекта не доигрывает поверх нового
     setNoteHidden(false);
     setPhrases(j.phrases ?? []);
     setHighlights(hl);
@@ -408,6 +510,7 @@ export default function Editor() {
         if (j.status === "error") {
           setError(j.error || t.errProcessing);
           setStage("upload");
+          loadUsage(); // минуты за отказ или сбой движок вернул
           return;
         }
         if (j.status === "ready") {
@@ -447,7 +550,6 @@ export default function Editor() {
   const lockedFor = (a: number, b: number) =>
     exportLimit != null && exported.length >= exportLimit && !exported.includes(clipKey(a, b));
   const lockedNow = lockedFor(range.start, range.end);
-  const [paywall, setPaywall] = useState(false);
   const outNow = mapTime(time, intervals);
 
   // Фразы субтитров: оригинал или перевод; вырезки паузы/паразитов всегда считаются по оригиналу
@@ -778,12 +880,28 @@ export default function Editor() {
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    setOutro(false);
+    // Идёт концовка — это тоже воспроизведение: пробел или клик её останавливают, клип ждёт на старте.
+    // Так клип и концовка никогда не играют одновременно
+    if (outro) {
+      setOutro(false);
+      v.pause();
+      return;
+    }
     if (v.paused) {
       ensureAudio();
       // Пауза сразу после запуска (двойной клик, смена клипа) прерывает play() — это не ошибка
       v.play().catch(() => {});
     } else v.pause();
+  }, [ensureAudio, outro]);
+
+  /** Концовка доиграла (или не смогла играть) — клип снова с начала, как в готовом видео на повторе */
+  const endOutro = useCallback(() => {
+    setOutro(false);
+    const v = videoRef.current;
+    if (v?.paused) {
+      ensureAudio();
+      v.play().catch(() => {});
+    }
   }, [ensureAudio]);
 
   function seek(t: number) {
@@ -870,14 +988,17 @@ export default function Editor() {
   /* ——— Экспорт ——— */
   const [coverBusy, setCoverBusy] = useState(false);
 
-  /** Обложка: кадр под курсором, хук (или первая фраза клипа) крупно — сразу скачивается JPG */
-  async function downloadCover() {
+  /** Обложка: кадр под курсором, хук (или первая фраза клипа) крупно — сразу скачивается JPG.
+   *  override — пользователь сразу после входа: в замыкании этого рендера ещё гость */
+  async function downloadCover(override?: EngineUser) {
     if (!job) return;
-    if (user?.anon) {
-      setAuthAsk({ reason: t.authToCover });
+    const u = override ?? user;
+    if (u?.anon) {
+      setAuthAsk({ reason: t.authToCover, then: "cover" });
       return;
     }
     videoRef.current?.pause();
+    setOutro(false);
     setCoverBusy(true);
     try {
       const title = (hookOn && hookText.trim()) || (captionPhrases[0] ? segmentText(captionPhrases[0]) : "");
@@ -891,6 +1012,7 @@ export default function Editor() {
         frameScale: s.frameScale,
         layout: split ? "split" : "single",
         aspect: s.aspect,
+        badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free движок и так ставит водяной знак
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -905,17 +1027,26 @@ export default function Editor() {
     }
   }
 
-  async function exportClip() {
+  /** Окно «лимит клипов во Free»: сколько клипов из видео ещё ждут Pro */
+  const clipsPaywall = (limit: number) => ({
+    title: t.paywallTitle(limit),
+    text: t.paywallText(Math.max(highlights.length - exported.length, 0)),
+  });
+
+  /** override — пользователь сразу после входа: в замыкании этого рендера ещё гость, и окно входа открылось бы снова */
+  async function exportClip(override?: EngineUser) {
     if (!job) return;
-    if (user?.anon) {
+    const u = override ?? user;
+    if (u?.anon) {
       setAuthAsk({ reason: t.authToExport, then: "export" });
       return;
     }
-    if (lockedNow) {
-      setPaywall(true);
+    if (lockedNow && exportLimit != null) {
+      setPaywall(clipsPaywall(exportLimit));
       return;
     }
     videoRef.current?.pause();
+    setOutro(false);
     setRender({ id: "", status: "queued", progress: 0 });
     const key = clipKey(range.start, range.end);
     try {
@@ -945,7 +1076,7 @@ export default function Editor() {
         sfxVolume: s.sfxVolume,
         music: s.music,
         musicVolume: s.musicVolume,
-        badge: s.badge && isPaidPlan(user?.plan, user?.anon), // во Free и так водяной знак по краям
+        badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
       });
       if (exportLimit != null && !exported.includes(key)) setJob((j) => (j ? { ...j, exported: [...(j.exported ?? []), key] } : j));
       let fails = 0;
@@ -966,14 +1097,11 @@ export default function Editor() {
       };
       poll();
     } catch (e) {
-      if (e instanceof EngineError && e.status === 403 && !user?.anon && exportLimit != null) {
-        setRender(null);
-        setPaywall(true); // лимит клипов во Free
-        return;
-      }
       if (e instanceof EngineError && e.status === 403) {
         setRender(null);
-        setAuthAsk({ reason: e.message, then: "export" });
+        // Гостю — вход; вошедшему 403 — это лимит клипов во Free (план могли сменить, пока открыт проект)
+        if (u?.anon) setAuthAsk({ reason: e.message, then: "export" });
+        else setPaywall(exportLimit != null ? clipsPaywall(exportLimit) : { title: t.limitTitle, text: e.message });
         return;
       }
       setRender({ id: "", status: "error", progress: 0, error: e instanceof Error ? e.message : t.errGeneric });
@@ -986,11 +1114,15 @@ export default function Editor() {
     const sess = await engineSession(true);
     setUser(sess.user);
     listJobs().then(setRecent).catch(() => {});
-    if (next === "export") exportClip();
+    loadUsage();
+    // Свежий пользователь — прямо в вызов: user в этом замыкании ещё гостевой
+    if (next === "export") exportClip(sess.user);
+    if (next === "cover") downloadCover(sess.user);
   }
 
   function reset() {
     videoRef.current?.pause();
+    setOutro(false);
     setStage("upload");
     setVideoUrl(null);
     setJob(null);
@@ -1008,10 +1140,23 @@ export default function Editor() {
 
   /* ——— Экран загрузки ——— */
   if (stage === "upload") {
+    // Длина видео по тарифу. Пока движок спит, его не спросить — те же лимиты, что в движке: Free 20 минут, платные 30
+    const maxMinutes = usage?.maxVideoMinutes || (isPaidPlan(user?.plan, user?.anon) ? 30 : 20);
+    // Pro и Studio: сколько минут видео осталось в этом месяце (у Free и гостя месячного лимита нет)
+    const capMinutes = usage?.month.capMinutes ?? null;
+    const minutesLeft =
+      usage && capMinutes != null
+        ? t.minutesLeft(
+            Math.max(0, Math.floor(capMinutes - usage.month.usedMinutes)),
+            capMinutes,
+            resetDay(usage.month.resetsAt, t.dateLocale),
+          )
+        : null;
     return (
       <div className="flex min-h-dvh flex-col">
         <TopBar user={user} />
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
+        {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
         <div className="flex flex-1 items-center justify-center px-5 py-16">
           <div className="w-full max-w-xl">
             <div className="flex items-center justify-between gap-4">
@@ -1030,11 +1175,6 @@ export default function Editor() {
                     <p className="mt-1 text-sm leading-relaxed text-dim">
                       {wake.state === "quota" ? t.quotaText : t.setupFailedText}
                     </p>
-                    {(wake.state === "failed" || wake.state === "quota") && wake.detail && (
-                      <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-raised p-2 font-mono text-[11px] text-faint">
-                        {wake.detail}
-                      </pre>
-                    )}
                     {wake.state === "failed" && (
                       <button
                         onClick={retrySetup}
@@ -1094,7 +1234,8 @@ export default function Editor() {
                   <Upload className="h-5 w-5 text-fg" aria-hidden="true" />
                 </span>
                 <span className="mt-4 font-medium">{t.dropVideo}</span>
-                <span className="mt-1 font-mono text-xs text-faint">{SANDBOX ? t.dropFormatsFree : t.dropFormats}</span>
+                <span className="mt-1 font-mono text-xs text-faint">{SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}</span>
+                {minutesLeft && <span className="mt-1 font-mono text-xs text-dim">{minutesLeft}</span>}
               </button>
             )}
             {engineOk && (
@@ -1286,7 +1427,7 @@ export default function Editor() {
             <span className="hidden sm:inline">{t.newVideo}</span>
           </button>
           <button
-            onClick={downloadCover}
+            onClick={() => downloadCover()}
             disabled={coverBusy}
             title={t.coverHint}
             className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[13px] transition-colors hover:bg-raised disabled:cursor-wait disabled:opacity-60"
@@ -1300,7 +1441,7 @@ export default function Editor() {
             <span className="sr-only sm:hidden">{t.cover}</span>
           </button>
           <button
-            onClick={exportClip}
+            onClick={() => exportClip()}
             disabled={render?.status === "queued" || render?.status === "rendering"}
             className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-60"
           >
@@ -1522,14 +1663,10 @@ export default function Editor() {
                 watermark={!isPaidPlan(user?.plan, user?.anon) || s.badge}
               >
                 {outro && (
-                  <video
+                  <Outro
                     src={`/demo/outro-${s.aspect === "16:9" ? "wide" : "tall"}.mp4`}
-                    autoPlay
-                    playsInline
-                    onEnded={togglePlay}
-                    onError={togglePlay}
-                    onClick={togglePlay}
-                    className="absolute inset-0 z-10 h-full w-full cursor-pointer bg-[#e7dfd3] object-cover"
+                    onEnd={endOutro}
+                    onStop={togglePlay}
                   />
                 )}
               </Preview>
@@ -1564,10 +1701,10 @@ export default function Editor() {
         <div className="mb-2 flex items-center gap-3">
           <button
             onClick={togglePlay}
-            aria-label={playing ? t.pause : t.play}
+            aria-label={playing || outro ? t.pause : t.play}
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-raised"
           >
-            {playing ? (
+            {playing || outro ? (
               <Pause className="h-4 w-4 fill-fg" aria-hidden="true" />
             ) : (
               <Play className="h-4 w-4 fill-fg" aria-hidden="true" />
@@ -1635,22 +1772,29 @@ export default function Editor() {
       {s.music && <audio ref={musicRef} src={musicUrl(s.music)} loop preload="auto" hidden />}
       {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
       {render && (
-        <ExportDialog render={render} aspect={s.aspect} wake={wake} onClose={() => setRender(null)} onRetry={exportClip} />
+        <ExportDialog render={render} aspect={s.aspect} wake={wake} onClose={() => setRender(null)} onRetry={() => exportClip()} />
       )}
-      {paywall && exportLimit != null && (
-        <div role="dialog" aria-modal="true" aria-label={t.paywallTitle(exportLimit)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm">
-          <div className="paper w-full max-w-md rounded-2xl border-2 border-fg bg-ink p-6 text-fg">
-            <div className="flex items-start justify-between gap-4">
-              <h2 className="text-xl font-extrabold leading-tight">{t.paywallTitle(exportLimit)}</h2>
-              <button onClick={() => setPaywall(false)} aria-label={t.close} className="cursor-pointer text-dim hover:text-fg">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mt-2 text-[15px] leading-relaxed text-dim">{t.paywallText(Math.max(highlights.length - exported.length, 0))}</p>
-            <BuyPro className="mt-6" />
-          </div>
+      {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
+    </div>
+  );
+}
+
+/** Упёрлись в лимит тарифа (клипы во Free, видео за сутки, минуты за месяц) — объясняем и сразу предлагаем Pro или Studio. */
+function Paywall({ title, text, studio, onClose }: { title: string; text: string; studio?: boolean; onClose: () => void }) {
+  const t = editor[useLocale()];
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm">
+      <div className="paper w-full max-w-md rounded-2xl border-2 border-fg bg-ink p-6 text-fg">
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="text-xl font-extrabold leading-tight">{title}</h2>
+          <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-dim hover:text-fg">
+            <X className="h-5 w-5" />
+          </button>
         </div>
-      )}
+        <p className="mt-2 text-[15px] leading-relaxed text-dim">{text}</p>
+        {/* На Pro упёрлись в лимит — следующая ступень Studio, её и предлагаем сразу */}
+        <BuyPro className="mt-6" initial={studio ? "studio" : "pro"} />
+      </div>
     </div>
   );
 }
@@ -1744,10 +1888,10 @@ function ExportDialog({
                 </div>
               </div>
             )}
-            {/* Движок не проснулся — вместо общего «недоступен» показываем подробности от сервера, если они есть */}
-            {(down ? down.detail : render.error) && (
+            {/* Движок не проснулся — хватит объяснения выше (сырые подробности сервера — в консоли), иначе — ошибка экспорта */}
+            {!down && render.error && (
               <p className="mt-3 max-h-40 overflow-auto rounded-md bg-raised p-3 font-mono text-xs leading-relaxed text-dim">
-                {down ? down.detail : render.error}
+                {render.error}
               </p>
             )}
             <button

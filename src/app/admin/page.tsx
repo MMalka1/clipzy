@@ -9,7 +9,7 @@ import landing from "@/i18n/dict/landing";
 import { getLocale } from "@/i18n/server";
 import { normalizeCode } from "@/lib/attribution";
 import { auth, authReady } from "@/lib/auth";
-import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPromoCodes } from "@/lib/db";
+import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPayments, listPromoCodes } from "@/lib/db";
 import { SITE_URL } from "@/lib/support";
 import CopyLink from "./CopyLink";
 
@@ -104,8 +104,19 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const locale = await getLocale();
   const t = growth[locale].admin;
   const params = await searchParams;
-  const [week, month, codes] = await Promise.all([funnel(daysAgo(7)), funnel(daysAgo(30)), listPromoCodes()]);
+  const [week, month, codes, payments] = await Promise.all([
+    funnel(daysAgo(7)),
+    funnel(daysAgo(30)),
+    listPromoCodes(),
+    listPayments(50),
+  ]);
   const date = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium", timeZone: "Europe/Moscow" });
+  const dateTime = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "Europe/Moscow",
+  });
+  const rub = new Intl.NumberFormat("ru-RU");
   const created = typeof params.created === "string" ? normalizeCode(params.created) : null;
   const error = typeof params.error === "string" ? t.errors[params.error] : undefined;
   const field = "h-10 w-full rounded-lg border border-line-strong bg-ink px-3 text-[15px] outline-none focus:border-dim";
@@ -125,6 +136,50 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <p className="mt-1 max-w-2xl text-sm text-dim">{t.funnelNote}</p>
           <FunnelTable title={t.period(7)} rows={week} t={t} />
           <FunnelTable title={t.period(30)} rows={month} t={t} />
+        </section>
+
+        {/* Оплаты: последние платежи и их статус */}
+        <section id="payments" className="mt-12 scroll-mt-6">
+          <h2 className="text-xl font-bold">{t.paymentsTitle}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-dim">{t.paymentsNote}</p>
+          {payments.length === 0 ? (
+            <p className="mt-4 text-dim">{t.paymentsEmpty}</p>
+          ) : (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-panel">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-line text-left text-xs text-faint">
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t.payCols.date}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t.payCols.user}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t.payCols.offer}</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">{t.payCols.amount}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t.payCols.status}</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">{t.payCols.tx}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((p) => (
+                    <tr key={p.id} className={`border-b border-line last:border-0 ${p.status === "paid" ? "" : "text-dim"}`}>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{p.created_at ? dateTime.format(new Date(p.created_at)) : "—"}</td>
+                      <td className="max-w-64 truncate px-3 py-2" title={p.user_id}>
+                        {p.email ?? <span className="font-mono text-xs">{p.user_id}</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {p.plan[0].toUpperCase() + p.plan.slice(1)} · {p.days > 0 ? t.payDays(p.days) : t.noExpiry}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rub.format(p.amount)} ₽</td>
+                      <td className={`whitespace-nowrap px-3 py-2 ${p.status === "chargeback" ? "text-rec" : ""}`}>
+                        {t.payStatus[p.status] ?? p.status}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs" title={p.tx_id ?? undefined}>
+                        {p.tx_id ? `${p.tx_id.slice(0, 8)}…` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         {/* Промокоды */}

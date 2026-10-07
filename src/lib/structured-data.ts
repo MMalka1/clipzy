@@ -7,14 +7,15 @@ type Ld = Record<string, unknown>;
 
 const CONTEXT = "https://schema.org";
 
-/** Цена из прайса («2 490 ₽ / мес») — числом, как ждёт schema.org: «2490». */
+/** Цена из прайса («2 490 ₽») — числом, как ждёт schema.org: «2490». */
 const rub = (price: string) => price.replace(/\D/g, "");
 
-const monthly = (price: string) => ({
+/** Платные тарифы — разовая оплата за 30 дней доступа без автопродления: цена за 30 дней, а не помесячная подписка. */
+const per30days = (price: string) => ({
   "@type": "UnitPriceSpecification",
   price: rub(price),
   priceCurrency: "RUB",
-  referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "MON" },
+  referenceQuantity: { "@type": "QuantitativeValue", value: 30, unitCode: "DAY" },
 });
 
 /** Clipzy как веб-приложение. Цены — из прайса главной и всегда в рублях, подписи — на языке страницы. */
@@ -24,20 +25,12 @@ export function appLd(locale: Locale): Ld {
   const offers: Ld[] = t.pricing.plans.map((p, i) => ({
     "@type": "Offer",
     name: p.name,
-    // план, который пока не продаётся, помечаем его статусом («скоро»); заметки из прайса не берём: в EN там доллары
-    ...(!p.now && { description: p.status }),
+    // что входит в план — заметка из прайса; план, который пока не продаётся, — его статус («скоро»)
+    description: p.now ? p.note : p.status,
     price: rub(rubPlans[i].price),
     priceCurrency: "RUB",
-    ...(rub(rubPlans[i].price) !== "0" && { priceSpecification: monthly(rubPlans[i].price) }),
+    ...(rub(rubPlans[i].price) !== "0" && { priceSpecification: per30days(rubPlans[i].price) }),
   }));
-  const studio = t.pricing.plans[2];
-  offers.push({
-    "@type": "Offer",
-    name: `${studio.name} · ${t.pricing.receipt.stamp[0]}`,
-    description: `${t.pricing.receipt.stamp[2]}, ${studio.status}`,
-    price: rub(landing.ru.pricing.receipt.stamp[1]),
-    priceCurrency: "RUB",
-  });
   return {
     "@context": CONTEXT,
     "@type": "SoftwareApplication",

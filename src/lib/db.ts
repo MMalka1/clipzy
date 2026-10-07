@@ -507,17 +507,38 @@ export async function getPayment(id: string): Promise<Payment | null> {
   return row ? asPayment(row as Record<string, unknown>) : null;
 }
 
-/** Ждущий платёж → оплачен. Одним UPDATE: повторный callback не продлит тариф второй раз. */
+/** Последний платёж человека — для /pay/success, когда в адресе нет id платежа. */
+export async function lastPayment(userId: string): Promise<Payment | null> {
+  await ensureTables("payments", PAYMENTS);
+  const q = "select * from payments where user_id = %1 order by created_at desc limit 1";
+  const row = pg ? (await pg.query(q.replace("%1", "$1"), [userId])).rows[0] : localDb().prepare(q.replace("%1", "?")).get(userId);
+  return row ? asPayment(row as Record<string, unknown>) : null;
+}
+
+/**
+ * Ждущий платёж → оплачен. Одним UPDATE: повторный callback не продлит тариф второй раз.
+ * Отменённый тоже: банк бывает подтверждает СБП позже, чем Platega закрыла платёж, — деньги пришли, тариф выдаём.
+ */
 export async function markPaymentPaid(id: string): Promise<boolean> {
   await ensureTables("payments", PAYMENTS);
   if (pg) {
-    const r = await pg.query("update payments set status = 'paid', paid_at = now() where id = $1 and status = 'pending'", [id]);
+    const r = await pg.query(
+      "update payments set status = 'paid', paid_at = now() where id = $1 and status in ('pending', 'canceled')",
+      [id],
+    );
     return (r.rowCount ?? 0) > 0;
   }
   const r = localDb()
-    .prepare("update payments set status = 'paid', paid_at = ? where id = ? and status = 'pending'")
+    .prepare("update payments set status = 'paid', paid_at = ? where id = ? and status in ('pending', 'canceled')")
     .run(new Date().toISOString(), id);
   return Number(r.changes) > 0;
+}
+
+/** Оплата отмечена, а тариф выдать не удалось — платёж снова ждёт, чтобы callback или сверка выдали его заново. */
+export async function reopenPayment(id: string): Promise<void> {
+  await ensureTables("payments", PAYMENTS);
+  if (pg) await pg.query("update payments set status = 'pending', paid_at = null where id = $1 and status = 'paid'", [id]);
+  else localDb().prepare("update payments set status = 'pending', paid_at = null where id = ? and status = 'paid'").run(id);
 }
 
 /** canceled — только для ждущего; chargeback — для оплаченного (банк вернул деньги). */
@@ -539,82 +560,44 @@ export async function listPayments(limit = 30): Promise<(Payment & { email: stri
   return (rows as Record<string, unknown>[]).map((x) => ({ ...asPayment(x), email: (x.email as string | null) ?? null }));
 }
 
+export type PlanTerm = { plan: string; until: Date | null };
+
 /**
- * Оплаченный тариф на days дней. Если такой же тариф ещё действует — продлеваем от его конца, иначе от сейчас.
- * Создателя и бессрочный платный тариф не трогаем.
+ * Поменять план по текущему: change получает план и срок и возвращает новые (null — не трогать).
+ * В Postgres — в транзакции с блокировкой строки: два платежа одного человека не затрут друг друга.
+ * Правила (продление, смена тарифа, возврат денег) — в payments.ts.
  */
-export async function grantPaidPlan(userId: string, plan: string, days: number): Promise<Date | "forever" | null> {
-  if (days <= 0) {
-    // Навсегда: тариф без срока. Создателя не трогаем
-    if (pg) {
-      const r = await pg.query(`update "user" set plan = $1, "planUntil" = null, "updatedAt" = now() where id = $2 and plan <> 'creator'`, [plan, userId]);
-      return (r.rowCount ?? 0) > 0 ? "forever" : null;
+export async function changePlan(userId: string, change: (cur: PlanTerm) => PlanTerm | null): Promise<PlanTerm | null> {
+  const term = (x: Record<string, unknown>): PlanTerm => ({
+    plan: String(x.plan ?? "free"),
+    until: x.planUntil ? new Date(x.planUntil as string | Date) : null,
+  });
+  if (pg) {
+    const c = await pg.connect();
+    try {
+      await c.query("begin");
+      const row = (await c.query(`select plan, "planUntil" from "user" where id = $1 for update`, [userId])).rows[0];
+      const next = row ? change(term(row)) : null;
+      if (next) {
+        await c.query(`update "user" set plan = $1, "planUntil" = $2, "updatedAt" = now() where id = $3`, [next.plan, next.until, userId]);
+      }
+      await c.query("commit");
+      return next;
+    } catch (e) {
+      await c.query("rollback").catch(() => {});
+      throw e;
+    } finally {
+      c.release();
     }
-    const r = localDb()
-      .prepare(`update "user" set plan = ?, "planUntil" = null, "updatedAt" = ? where id = ? and plan <> 'creator'`)
-      .run(plan, new Date().toISOString(), userId);
-    return Number(r.changes) > 0 ? "forever" : null;
   }
-  if (pg) {
-    const r = await pg.query(
-      `update "user" set plan = $1,
-          "planUntil" = greatest(case when plan = $1 then coalesce("planUntil", now()) else now() end, now()) + make_interval(days => $2),
-          "updatedAt" = now()
-        where id = $3 and plan <> 'creator' and not (plan <> 'free' and "planUntil" is null)
-        returning "planUntil"`,
-      [plan, days, userId],
-    );
-    return r.rows[0] ? new Date(r.rows[0].planUntil) : null;
-  }
+  // SQLite синхронный: между чтением и записью никто не вклинится
   const db = localDb();
-  const u = db.prepare(`select plan, "planUntil" from "user" where id = ?`).get(userId) as
-    | { plan: string | null; planUntil: string | null }
-    | undefined;
-  if (!u || u.plan === "creator" || (u.plan && u.plan !== "free" && !u.planUntil)) return null;
-  const cur = u.plan === plan && u.planUntil ? new Date(u.planUntil).getTime() : 0;
-  const until = new Date(Math.max(cur, Date.now()) + days * 86400_000);
-  db.prepare(`update "user" set plan = ?, "planUntil" = ?, "updatedAt" = ? where id = ?`).run(
-    plan, until.toISOString(), new Date().toISOString(), userId,
-  );
-  return until;
-}
-
-/** Банк вернул деньги — оплаченный срок снимаем (создателя не трогаем). */
-export async function revokePaidPlan(userId: string) {
-  if (pg) {
-    await pg.query(
-      `update "user" set plan = 'free', "planUntil" = null, "updatedAt" = now() where id = $1 and plan <> 'creator' and "planUntil" is not null`,
-      [userId],
+  const row = db.prepare(`select plan, "planUntil" from "user" where id = ?`).get(userId) as Record<string, unknown> | undefined;
+  const next = row ? change(term(row)) : null;
+  if (next) {
+    db.prepare(`update "user" set plan = ?, "planUntil" = ?, "updatedAt" = ? where id = ?`).run(
+      next.plan, next.until?.toISOString() ?? null, new Date().toISOString(), userId,
     );
-    return;
   }
-  localDb()
-    .prepare(`update "user" set plan = 'free', "planUntil" = null, "updatedAt" = ? where id = ? and plan <> 'creator' and "planUntil" is not null`)
-    .run(new Date().toISOString(), userId);
-}
-
-/**
- * Ограниченное предложение: сколько платежей с такой суммой и сроком оплачено (paid) и сколько других людей
- * открыли оплату за последние 15 минут и ещё не заплатили (pending) — свои попытки exceptUser не считаем.
- */
-export async function countTaken(amount: number, days: number, exceptUser = ""): Promise<{ paid: number; pending: number }> {
-  await ensureTables("payments", PAYMENTS);
-  if (pg) {
-    const r = await pg.query(
-      `select count(*) filter (where status = 'paid')::int as paid,
-              count(distinct user_id) filter (where status = 'pending' and user_id <> $3 and created_at > now() - interval '15 minutes')::int as pending
-         from payments where amount = $1 and days = $2`,
-      [amount, days, exceptUser],
-    );
-    return { paid: Number(r.rows[0]?.paid ?? 0), pending: Number(r.rows[0]?.pending ?? 0) };
-  }
-  const since = new Date(Date.now() - 15 * 60_000).toISOString();
-  const db = localDb();
-  const paid = db.prepare("select count(*) as n from payments where amount = ? and days = ? and status = 'paid'").get(amount, days) as { n: number };
-  const pending = db
-    .prepare(
-      "select count(distinct user_id) as n from payments where amount = ? and days = ? and status = 'pending' and user_id <> ? and created_at > ?",
-    )
-    .get(amount, days, exceptUser, since) as { n: number };
-  return { paid: Number(paid.n), pending: Number(pending.n) };
+  return next;
 }

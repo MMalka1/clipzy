@@ -30,7 +30,7 @@ const MODEL = process.env.CLIPZY_WHISPER_MODEL || "large-v3-turbo";
 const MAX_STARTS = 3;
 
 export type EngineState =
-  | { state: "online"; url: string; busy: number; maxMinutes: number | null }
+  | { state: "online"; url: string; busy: number; maxMinutes: number | null; paidMaxMinutes: number | null }
   | { state: "asleep" }
   | { state: "installing"; step: string }
   | { state: "starting" }
@@ -68,7 +68,8 @@ function engineEnv(): Record<string, string> {
     CLIPZY_DEVICE: "cpu",
     CLIPZY_WHISPER_MODEL: MODEL,
     CLIPZY_BEAM: process.env.CLIPZY_BEAM || "1", // процессорное время ограничено — ищем в ширину 1
-    CLIPZY_MAX_MINUTES: process.env.CLIPZY_MAX_MINUTES || "20",
+    CLIPZY_MAX_MINUTES: process.env.CLIPZY_MAX_MINUTES || "20", // гость и Free
+    CLIPZY_PAID_MAX_MINUTES: process.env.CLIPZY_PAID_MAX_MINUTES || "30", // Pro, Studio и создатель
     CLIPZY_MAX_UPLOAD_GB: "2",
     CLIPZY_RENDERS_PER_DAY: process.env.CLIPZY_RENDERS_PER_DAY || "30",
     CLIPZY_JOB_TTL_HOURS: "48",
@@ -146,7 +147,8 @@ function parseStatus(out: string) {
     const i = line.indexOf("=");
     if (i > 0) kv[line.slice(0, i)] = line.slice(i + 1);
   }
-  let health: { ok?: boolean; busy?: number; version?: string; maxMinutes?: number | null } | null = null;
+  let health: { ok?: boolean; busy?: number; version?: string; maxMinutes?: number | null; paidMaxMinutes?: number | null } | null =
+    null;
   try {
     health = kv.health ? JSON.parse(kv.health) : null;
   } catch {
@@ -256,7 +258,7 @@ export async function peekEngine(): Promise<EngineState> {
     const st = parseStatus(await sh(sb, STATUS));
     if (!st.health?.ok) return { state: "asleep" };
     await keepAwake(sb);
-    return { state: "online", url: sb.domain(PORT), busy: st.health.busy ?? 0, maxMinutes: st.health.maxMinutes ?? null };
+    return { state: "online", url: sb.domain(PORT), busy: st.health.busy ?? 0, ...limits(st.health) };
   } catch (e) {
     // Машины ещё нет (сайт только что задеплоен) — это тоже «спит»: первое действие её создаст
     const status = (e as { response?: Response })?.response?.status;
@@ -330,7 +332,12 @@ async function online(sb: Sandbox, st: ReturnType<typeof parseStatus>): Promise<
   if (!st.health?.ok) return { state: "starting" };
   const url = sb.domain(PORT);
   await flushGuestMoves(url);
-  return { state: "online", url, busy: st.health.busy ?? 0, maxMinutes: st.health.maxMinutes ?? null };
+  return { state: "online", url, busy: st.health.busy ?? 0, ...limits(st.health) };
+}
+
+/** Лимиты длины видео из /health: для Free и для платных планов (старый движок второго не знает). */
+function limits(h: NonNullable<ReturnType<typeof parseStatus>["health"]>) {
+  return { maxMinutes: h.maxMinutes ?? null, paidMaxMinutes: h.paidMaxMinutes ?? null };
 }
 
 /** Адрес движка для служебных вызовов с сервера — только если машина уже работает (будить ради них не стоит). */

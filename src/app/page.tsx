@@ -1,10 +1,10 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { ArrowDown, Scissors, Send } from "lucide-react";
+import { ArrowDown, Send } from "lucide-react";
 import CtaIcon from "@/components/CtaIcon";
 import DemoReel from "@/components/DemoReel";
 import BeforeAfter from "@/components/BeforeAfter";
-import BuyPro, { EarlyOffer } from "@/components/BuyPro";
+import BuyPro from "@/components/BuyPro";
 import ExampleCut from "@/components/ExampleCut";
 import FeatureDemos from "@/components/FeatureDemos";
 import FinalClap from "@/components/FinalClap";
@@ -12,7 +12,7 @@ import IntroVideo from "@/components/IntroVideo";
 import { HandArrow, HandCheck, HandLine, HandPlus, Note } from "@/components/Hand";
 import JsonLd from "@/components/JsonLd";
 import LangSwitch from "@/components/LangSwitch";
-import Logo, { LogoIcon } from "@/components/Logo";
+import Logo from "@/components/Logo";
 import Marked from "@/components/Marked";
 import PriceReceipt from "@/components/PriceReceipt";
 import PromoBanner from "@/components/PromoBanner";
@@ -24,7 +24,7 @@ import UserMenu from "@/components/UserMenu";
 import landing from "@/i18n/dict/landing";
 import { getLocale } from "@/i18n/server";
 import { cssVars } from "@/lib/cssVars";
-import { appLd } from "@/lib/structured-data";
+import { appLd, faqLd } from "@/lib/structured-data";
 import { SUPPORT } from "@/lib/support";
 
 const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] sm:text-[44px]";
@@ -250,7 +250,7 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* Цены: чек со штампом и купон раннего доступа */}
+        {/* Цены: чек со штампом и покупка тарифа */}
         <section id="pricing" className="scroll-mt-20 mx-auto max-w-3xl px-5 py-12 md:py-24">
           <h2 data-reveal="up" className={H2}>
             <Marked text={t.pricing.title} mark={t.pricing.mark} />
@@ -262,23 +262,6 @@ export default async function Home() {
             <Link href="/app" className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg">
               {t.pricing.cta}
             </Link>
-          </div>
-          <div
-            data-reveal="slap"
-            style={cssVars({ "--d": "150ms" })}
-            className="coupon relative mx-auto mt-12 max-w-xl -rotate-[1.2deg] bg-signal px-6 pb-7 pt-8 text-[#17140f] sm:px-10 md:mt-16 md:pb-8 md:pt-9"
-          >
-            <Scissors aria-hidden="true" className="absolute left-7 top-[-1px] h-5 w-5 bg-signal px-0.5 text-[#17140f]" />
-            <LogoIcon className="sticker-peel absolute -right-4 -top-5 h-14 w-14 rotate-[12deg] drop-shadow-[0_6px_8px_rgba(40,25,5,0.35)] sm:-right-6 sm:h-16 sm:w-16" />
-            <Note write style={cssVars({ "--write-delay": "400ms" })} className="text-[28px] sm:text-[32px]">
-              {t.early.title}
-            </Note>
-            <p className="mt-2 text-[16px] leading-relaxed sm:text-[18px]">
-              {t.early.before}
-              <b>{t.early.price}</b>
-              {t.early.after}
-            </p>
-            <EarlyOffer className="mt-6" />
           </div>
         </section>
 
@@ -317,7 +300,7 @@ export default async function Home() {
               <Note className="text-[30px]">{t.letter.title}</Note>
               <div className="mt-4 space-y-3 text-[16px] leading-relaxed">
                 {t.letter.paragraphs.map((p, i) => (
-                  // на телефоне — только последний абзац: «бета, пишите, я читаю»
+                  // на телефоне — только последний абзац: «сервис молодой, пишите, я читаю»
                   <p key={p} className={i < t.letter.paragraphs.length - 1 ? "hidden md:block" : ""}>
                     {p}
                   </p>
@@ -347,8 +330,9 @@ export default async function Home() {
       </main>
 
       <SiteFooter logoLabel={t.logoHome} />
-      {/* Для поисковиков: что это за сервис и сколько стоит (на странице не видно) */}
+      {/* Для поисковиков: что это за сервис, сколько стоит и вопросы-ответы из блока выше (на странице не видно) */}
       <JsonLd data={appLd(locale)} />
+      <JsonLd data={faqLd(t.faq.items)} />
     </div>
   );
 }

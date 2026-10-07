@@ -2,6 +2,10 @@ import type { Dict } from "../config";
 
 type Note = { title: string; text: string };
 
+/** Названия платных тарифов в текстах лимитов (план приходит от движка: pro, studio…) */
+const PLAN_NAMES: Record<string, string> = { pro: "Pro", studio: "Studio", creator: "Creator" };
+const planName = (plan: string) => PLAN_NAMES[plan] ?? plan;
+
 /** Тексты редактора (/app): загрузка, обработка, монтажный стол, экспорт. */
 const ru = {
   metaTitle: "Редактор — Clipzy",
@@ -12,14 +16,15 @@ const ru = {
   newProjectHint: "Видео, где говорит человек: подкаст, эфир, интервью, вебинар.",
   engineOffTitle: "Движок обработки не запущен",
   engineOffPublicTitle: "Обработка видео временно недоступна",
-  engineOffPublicText: "Мы в бете, и сервер обработки сейчас выключен. Загляните чуть позже — проекты никуда не денутся.",
+  engineOffPublicText: "Сервер обработки сейчас выключен. Загляните чуть позже.",
   engineOffOpen: "Откройте папку",
   engineOffRun: "и запустите",
   engineOffTail: ". Он расшифровывает речь и собирает рилсы на вашей видеокарте.",
   checkAgain: "Проверить снова",
   dropVideo: "Перетащите видео или выберите файл",
   dropFormats: "MP4 · MOV · WEBM · до 4 ГБ",
-  dropFormatsFree: "MP4 · MOV · WEBM · до 2 ГБ и 20 минут",
+  dropFormatsMax: (min: number) => `MP4 · MOV · WEBM · до 2 ГБ и ${min} минут`,
+  minutesLeft: (left: number, cap: number, date: string) => `Осталось ${left} из ${cap} минут до ${date}`,
   orPasteLink: "или вставьте ссылку",
   linkLabel: "Ссылка на видео",
   linkPlaceholder: "youtube.com/watch?v=… · vkvideo.ru · rutube.ru",
@@ -43,6 +48,28 @@ const ru = {
   errTranslate: "Не удалось перевести",
   errGeneric: "Ошибка",
   authToExport: "Зарегистрируйтесь бесплатно, чтобы скачать клип. Проект и настройки сохранятся.",
+
+  // Лимиты тарифа — проверяем до загрузки (те же правила, что в движке)
+  limitTitle: "Лимит тарифа",
+  limitDay: (plan: string, cap: number, hours: number | null) =>
+    plan === "guest"
+      ? "Без регистрации — одно видео. Зарегистрируйтесь — это бесплатно: новое видео каждый день."
+      : (plan === "free" ? `Во Free — ${cap} видео в сутки.` : `В ${planName(plan)} — до ${cap} видео в сутки.`) +
+        (hours ? ` Следующее — через ${hours} ч.` : "") +
+        (plan === "free"
+          ? " В Pro — до 8 видео в день, до 30 минут каждое и без водяного знака."
+          : plan === "pro"
+            ? " Без дневного лимита — в Studio."
+            : ""),
+  limitMonth: (plan: string, cap: number, left: number, video: number | null, date: string) =>
+    `В ${planName(plan)} — ${cap} минут видео в месяц, осталось ${left} мин` +
+    (video ? `, а это видео идёт ${video} мин` : "") +
+    `. Лимит обновится ${date}.` +
+    (plan === "pro" ? " В Studio — 600 минут в месяц." : left > 0 ? " Загрузите кусок покороче." : ""),
+  limitLength: (plan: string, max: number) =>
+    plan === "free" || plan === "guest"
+      ? `Видео длиннее ${max} минут. Во Free — до ${max} минут, в Pro и Studio — до 30.`
+      : `Видео длиннее ${max} минут. Загрузите кусок покороче.`,
 
   // Обработка
   processing: (pct: number) => `Обработка · ${pct}%`,
@@ -133,8 +160,8 @@ const ru = {
   } as Record<string, string>,
   wakeStartTitle: "Будим движок",
   wakeStartText: "Сервер спит, пока им никто не пользуется. Обычно просыпается меньше чем за минуту.",
-  quotaTitle: "Бесплатный лимит обработки на этот месяц закончился",
-  quotaText: "Лимит обновится в начале следующего периода. Готовые проекты никуда не денутся.",
+  quotaTitle: "Обработка видео на паузе",
+  quotaText: "Сервер обработки упёрся в лимит мощностей и сейчас не запускается. Попробуйте позже или напишите в поддержку.",
   setupFailedTitle: "Движок не запустился",
   setupFailedText: "Попробуйте ещё раз. Если не поможет — напишите нам в поддержку.",
   retrySetup: "Попробовать снова",
@@ -143,7 +170,7 @@ const ru = {
   trialNote: "Первое видео — все клипы открыты",
   paywallTitle: (limit: number) => `Во Free — ${limit} клипа из видео`,
   paywallText: (left: number) => `Вы уже скачали свои бесплатные клипы. Остальные ${left} — и все следующие, без водяного знака — в Pro.`,
-  slowHintCpu: "Бесплатный сервер считает на процессоре: расшифровка займёт несколько минут.",
+  slowHintCpu: "Сервер считает на процессоре: расшифровка займёт несколько минут.",
   showRecent: "Мои проекты",
   errEngineLost: "Сервер обработки не отвечает. Попробуйте ещё раз через минуту.",
   errRenderLost: "Сервер перезапустился, и экспорт прервался. Запустите его ещё раз.",
@@ -157,14 +184,15 @@ const en: typeof ru = {
   newProjectHint: "Any video of someone talking: podcast, stream, interview, webinar.",
   engineOffTitle: "The processing engine isn't running",
   engineOffPublicTitle: "Video processing is temporarily unavailable",
-  engineOffPublicText: "We're in beta and the processing server is off right now. Check back a bit later — your projects are safe.",
+  engineOffPublicText: "The processing server is off right now. Check back a bit later.",
   engineOffOpen: "Open the",
   engineOffRun: "folder and run",
   engineOffTail: ". It transcribes speech and renders reels on your GPU.",
   checkAgain: "Check again",
   dropVideo: "Drop a video here or choose a file",
   dropFormats: "MP4 · MOV · WEBM · up to 4 GB",
-  dropFormatsFree: "MP4 · MOV · WEBM · up to 2 GB and 20 minutes",
+  dropFormatsMax: (min: number) => `MP4 · MOV · WEBM · up to 2 GB and ${min} minutes`,
+  minutesLeft: (left: number, cap: number, date: string) => `${left} of ${cap} minutes left until ${date}`,
   orPasteLink: "or paste a link",
   linkLabel: "Video link",
   linkPlaceholder: "youtube.com/watch?v=… · vkvideo.ru · rutube.ru",
@@ -188,6 +216,29 @@ const en: typeof ru = {
   errTranslate: "Translation failed",
   errGeneric: "Something went wrong",
   authToExport: "Sign up for free to download your clip. Your project and settings will be saved.",
+
+  limitTitle: "Plan limit",
+  limitDay: (plan: string, cap: number, hours: number | null) =>
+    plan === "guest"
+      ? "Without an account you get one video. Sign up — it's free — for a new video every day."
+      : (plan === "free"
+          ? `Free includes ${cap} video per day.`
+          : `${planName(plan)} includes up to ${cap} videos per day.`) +
+        (hours ? ` The next one in ${hours} h.` : "") +
+        (plan === "free"
+          ? " Pro gives you up to 8 videos a day, up to 30 minutes each, with no watermark."
+          : plan === "pro"
+            ? " Studio has no daily limit."
+            : ""),
+  limitMonth: (plan: string, cap: number, left: number, video: number | null, date: string) =>
+    `${planName(plan)} includes ${cap} minutes of video per month; you have ${left} min left` +
+    (video ? ` and this video runs ${video} min` : "") +
+    `. The limit resets on ${date}.` +
+    (plan === "pro" ? " Studio gives you 600 minutes a month." : left > 0 ? " Upload a shorter part." : ""),
+  limitLength: (plan: string, max: number) =>
+    plan === "free" || plan === "guest"
+      ? `The video is longer than ${max} minutes. Free allows up to ${max} minutes, Pro and Studio up to 30.`
+      : `The video is longer than ${max} minutes. Upload a shorter part.`,
 
   processing: (pct: number) => `Processing · ${pct}%`,
   stages: {
@@ -273,8 +324,8 @@ const en: typeof ru = {
   },
   wakeStartTitle: "Waking up the engine",
   wakeStartText: "The server sleeps while nobody uses it. It usually wakes up in under a minute.",
-  quotaTitle: "This month's free processing limit is used up",
-  quotaText: "The limit resets at the start of the next period. Your finished projects are safe.",
+  quotaTitle: "Video processing is paused",
+  quotaText: "Our processing server has hit its capacity limit and can't start right now. Try again later or contact support.",
   setupFailedTitle: "The engine didn't start",
   setupFailedText: "Try again. If that doesn't help, contact our support.",
   retrySetup: "Try again",
@@ -283,7 +334,7 @@ const en: typeof ru = {
   trialNote: "First video — every clip is unlocked",
   paywallTitle: (limit: number) => `Free includes ${limit} clips per video`,
   paywallText: (left: number) => `You've used your free clips. The other ${left} — and every clip after that, without the watermark — are in Pro.`,
-  slowHintCpu: "The free server runs on CPU: transcription will take a few minutes.",
+  slowHintCpu: "The server runs on CPU: transcription will take a few minutes.",
   showRecent: "My projects",
   errEngineLost: "The processing server isn't responding. Try again in a minute.",
   errRenderLost: "The server restarted and the export was interrupted. Start it again.",

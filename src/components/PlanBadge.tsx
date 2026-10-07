@@ -21,7 +21,7 @@ export default function PlanBadge({ plan, anon = false, className = "" }: { plan
   return <span className={`rounded-md border border-line px-2 py-1 font-mono text-[11px] text-dim ${className}`}>{text}</span>;
 }
 
-/** Без лимитов и без водяного знака — всё, кроме Free и гостя. */
+/** Платный тариф (без водяного знака) — всё, кроме Free и гостя. */
 export function isPaidPlan(plan?: string | null, anon?: boolean) {
   return !anon && Boolean(plan) && plan !== "free";
 }

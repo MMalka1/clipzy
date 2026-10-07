@@ -24,7 +24,7 @@ const ru = {
   seoNote: "",
 
   hero: {
-    badge: "бета, пока бесплатно",
+    badge: "первое видео — все клипы бесплатно",
     title: "Режет ваши эфиры на рилсы.",
     titleMarker: "Сам.",
     aside: "ну, почти сам: хук можно поправить",
@@ -115,7 +115,7 @@ const ru = {
     paragraphs: [
       "Знакомо: записали отличный эфир на час, а в соцсети из него не ушло ни одного ролика. Потому что нарезать, подписать и подогнать под вертикаль — это вечер на каждый клип.",
       "Clipzy забирает скучную часть. Монтажёра он не заменит, но время на идеи оставит.",
-      "Сейчас бета. Если что-то работает криво, напишите — я читаю каждое сообщение.",
+      "Сервис молодой. Если что-то работает криво, напишите — я читаю каждое сообщение.",
     ],
     signature: "автор Clipzy",
     cta: "Написать в Telegram",
@@ -173,14 +173,32 @@ const ru = {
   pricing: {
     title: "Сколько стоит",
     mark: "стоит",
-    lead: "Бесплатный план — сразу и без карты. Pro и Studio можно купить уже сейчас, оплата по СБП.",
+    lead: "Бесплатный план — сразу и без карты. Pro и Studio покупаются на 30 дней: оплата по СБП, без автосписаний.",
+    // price — только сумма (её же берёт разметка для поисковиков), срок оплаты — отдельно в per
     plans: [
-      { name: "Попробовать", price: "0\u00a0₽", note: "1 видео в день, скачать 2 клипа из видео, водяной знак по краям", status: "работает сейчас", now: true, featured: false },
-      { name: "Pro", price: "990\u00a0₽ / мес", note: "без водяного знака, до 8 видео в день и 300 минут в месяц, все клипы", status: "можно купить", now: true, featured: true },
+      {
+        name: "Free",
+        price: "0\u00a0₽",
+        per: "",
+        note: "1 видео в день до 20 минут, скачать 2 клипа из видео, водяной знак по краям",
+        status: "работает сейчас",
+        now: true,
+        featured: false,
+      },
+      {
+        name: "Pro",
+        price: "990\u00a0₽",
+        per: "/ 30\u00a0дней",
+        note: "без водяного знака, видео до 30 минут, 300 минут в месяц, до 8 видео в день, все клипы",
+        status: "можно купить",
+        now: true,
+        featured: true,
+      },
       {
         name: "Studio",
-        price: "2\u00a0490\u00a0₽ / мес",
-        note: "без лимитов, до 24 клипов из видео, ИИ-тексты и выгрузка пачкой — скоро. Или навсегда за 9\u00a0900\u00a0₽ — без подписки",
+        price: "2\u00a0490\u00a0₽",
+        per: "/ 30\u00a0дней",
+        note: "без водяного знака, до 24 клипов из видео, видео до 30 минут, 600 минут в месяц; ИИ-тексты и выгрузка пачкой — скоро",
         status: "можно купить",
         now: true,
         featured: false,
@@ -188,9 +206,10 @@ const ru = {
     ],
     proNote: "если выкладываете часто",
     receipt: {
-      head: "прайс · пока бета",
+      head: "прайс · оплата по СБП",
       foot: ["попробовать можно без регистрации", "цены в рублях"],
-      stamp: ["навсегда", "9\u00a0900\u00a0₽", "без подписки"] as [string, string, string],
+      // штамп — про платные тарифы: разовая оплата за 30 дней, сам не продлевается
+      stamp: ["доступ на", "30\u00a0дней", "без автосписаний"] as [string, string, string],
     },
     cta: "Начать бесплатно",
   },
@@ -203,26 +222,30 @@ const ru = {
       ["А регистрация нужна?", "Чтобы попробовать — нет. Чтобы скачать клип — да, но она бесплатная и без карты."],
       [
         "Какие видео подходят?",
-        "Любые, где говорит человек: эфиры, подкасты, интервью, кружки, вебинары. Файлом (MP4, MOV, WEBM) или ссылкой с YouTube, VK Видео или Rutube.",
+        "Любые, где говорит человек: эфиры, подкасты, интервью, кружки, вебинары. Файлом (MP4, MOV, WEBM) до 2\u00a0ГБ или ссылкой с YouTube, VK Видео или Rutube. Длина — до 20 минут во Free и до 30 минут в Pro и Studio.",
       ],
       [
         "Сколько ждать?",
-        "Пока бета, движок считает на обычном процессоре, так что расшифровка займёт несколько минут. Если сервер спал, ему нужно около минуты, чтобы проснуться.",
+        "Движок считает на обычном процессоре, так что расшифровка займёт несколько минут. Если сервер спал, ему нужно около минуты, чтобы проснуться.",
+      ],
+      [
+        "Сколько видео можно нарезать?",
+        "Без регистрации — одно, на пробу. Во Free — 1 видео в день, из каждого можно скачать 2 клипа, а из первого — все. В Pro — до 8 видео в день и 300 минут видео в месяц, в Studio — 600 минут в месяц, дневного лимита нет. Минуты считаются по длине загруженного видео; если обработать его не удалось, они вернутся. Месячный лимит обновляется 1-го числа по московскому времени.",
       ],
       [
         "Чем отличается от Opus Clip?",
         "Clipzy делали с прицелом на русскую речь: он её понимает, вырезает «э-э», «ну» и «типа» и переводит субтитры с русского на английский и обратно.",
       ],
-      ["Как платить?", "В рублях, по СБП — кнопка «Купить Pro» в разделе цен. Pro действует 30 дней, повторная покупка продлевает срок. Автосписаний нет."],
+      [
+        "Как платить?",
+        "В рублях, по СБП — кнопка «Купить» в разделе цен. Pro и Studio действуют 30 дней: повторная покупка продлевает срок, а при переходе с Pro на Studio оставшиеся дни Pro зачтутся. Автосписаний нет: тариф сам не продлится.",
+      ],
+      [
+        "А если передумаю?",
+        "Напишите в поддержку: вернём деньги за неиспользованные дни за вычетом фактических расходов — тем же способом, которым вы платили.",
+      ],
       ["Кому принадлежат видео?", "Вам. Мы никому их не показываем и не учим на них нейросети."],
     ] as [string, string][],
-  },
-
-  early: {
-    title: "Ранний доступ",
-    before: "Первым трём покупателям — Studio навсегда за ",
-    price: "3\u00a0900\u00a0₽",
-    after: " вместо 9\u00a0900\u00a0₽. Без подписки, один платёж.",
   },
 
   final: {
@@ -285,7 +308,7 @@ const en: typeof ru = {
   seoNote: "This page is in Russian only. The main page and the editor are available in English.",
 
   hero: {
-    badge: "beta, free for now",
+    badge: "first video: every clip free",
     title: "Turns your streams into reels.",
     titleMarker: "On its own.",
     aside: "okay, almost: you might tweak the hook",
@@ -375,7 +398,7 @@ const en: typeof ru = {
     paragraphs: [
       "You know how it goes: you record a great hour-long stream, and not a single clip makes it to social. Because cutting, captioning and reframing for vertical eats an evening per clip.",
       "Clipzy takes the boring part. It won't replace an editor, but it'll leave you time for ideas.",
-      "It's a beta. If something works weird, write to me. I read every message.",
+      "It's a young service. If something works weird, write to me. I read every message.",
     ],
     signature: "— the person behind Clipzy",
     cta: "Message me on Telegram",
@@ -433,14 +456,32 @@ const en: typeof ru = {
   pricing: {
     title: "What it'll cost",
     mark: "cost",
-    lead: "The free plan works right away, no card. Pro and Studio are available now, paid via SBP.",
+    lead: "The free plan works right away, no card. Pro and Studio are 30-day passes paid in rubles via SBP, with no auto-renewal.",
+    // оплата только в рублях по СБП — и в английской версии цены в рублях
     plans: [
-      { name: "Free", price: "$0", note: "1 video a day, download 2 clips per video, watermark on the edges", status: "live now", now: true, featured: false },
-      { name: "Pro", price: "$15 / mo", note: "no watermark, up to 8 videos a day and 300 minutes a month, every clip", status: "available now", now: true, featured: true },
+      {
+        name: "Free",
+        price: "0\u00a0₽",
+        per: "",
+        note: "1 video a day up to 20 minutes, download 2 clips per video, watermark on the edges",
+        status: "live now",
+        now: true,
+        featured: false,
+      },
+      {
+        name: "Pro",
+        price: "990\u00a0₽",
+        per: "/ 30\u00a0days",
+        note: "no watermark, videos up to 30 minutes, 300 minutes a month, up to 8 videos a day, every clip",
+        status: "available now",
+        now: true,
+        featured: true,
+      },
       {
         name: "Studio",
-        price: "$39 / mo",
-        note: "no limits, up to 24 clips per video; AI captions and batch download coming soon. Or $149 once, no subscription",
+        price: "2\u00a0490\u00a0₽",
+        per: "/ 30\u00a0days",
+        note: "no watermark, up to 24 clips per video, videos up to 30 minutes, 600 minutes a month; AI-written post text for each clip and batch download coming soon",
         status: "available now",
         now: true,
         featured: false,
@@ -448,9 +489,9 @@ const en: typeof ru = {
     ],
     proNote: "if you post a lot",
     receipt: {
-      head: "price list · still in beta",
-      foot: ["try it with no sign-up", "prices in US dollars"],
-      stamp: ["forever", "$149", "no subscription"],
+      head: "price list · paid via SBP",
+      foot: ["try it with no sign-up", "prices in rubles"],
+      stamp: ["access for", "30\u00a0days", "no auto-renewal"],
     },
     cta: "Start for free",
   },
@@ -463,26 +504,30 @@ const en: typeof ru = {
       ["Do I need an account?", "Not to try it. To download a clip, yes, but it's free and there's no card involved."],
       [
         "What kind of videos work?",
-        "Anything with someone talking: streams, podcasts, interviews, talking-head clips, webinars. As a file (MP4, MOV, WEBM) or a YouTube, VK Video or Rutube link.",
+        "Anything with someone talking: streams, podcasts, interviews, talking-head clips, webinars. As a file (MP4, MOV, WEBM) up to 2\u00a0GB, or a YouTube, VK Video or Rutube link. Length: up to 20 minutes on Free, up to 30 minutes on Pro and Studio.",
       ],
       [
         "How long does it take?",
-        "During the beta the engine runs on a regular CPU, so transcription takes a few minutes. If the server was asleep, give it about a minute to wake up.",
+        "The engine runs on a regular CPU, so transcription takes a few minutes. If the server was asleep, give it about a minute to wake up.",
+      ],
+      [
+        "How many videos can I clip?",
+        "One to try without an account. On Free, 1 video a day, and you can download 2 clips from each, or every clip from your first one. Pro gives you up to 8 videos a day and 300 minutes of video a month; Studio gives you 600 minutes a month with no daily cap. Minutes count by the length of the uploaded video; if we couldn't process it, you get them back. The monthly allowance resets on the 1st, Moscow time.",
       ],
       [
         "How is it different from Opus Clip?",
         "It's built for Russian as well as English: it understands both, cuts filler words in both, and translates captions from one to the other.",
       ],
-      ["How do I pay?", "In rubles via SBP — the \"Buy Pro\" button in the pricing section. Pro lasts 30 days; buying again extends it. No automatic charges."],
+      [
+        "How do I pay?",
+        "In rubles via SBP — the \"Buy\" button in the pricing section. Pro and Studio last 30 days: buying the same plan again extends it, and if you move from Pro to Studio, your remaining Pro days carry over. No automatic charges: nothing renews by itself.",
+      ],
+      [
+        "What if I change my mind?",
+        "Write to support: we'll refund the unused days minus the costs we've actually incurred, back the same way you paid.",
+      ],
       ["Who owns my videos?", "You do. We don't show them to anyone and we don't train AI on them."],
     ],
-  },
-
-  early: {
-    title: "Early access",
-    before: "The first three buyers get Studio forever for ",
-    price: "3\u00a0900\u00a0₽",
-    after: " instead of 9\u00a0900\u00a0₽. No subscription, one payment.",
   },
 
   final: {

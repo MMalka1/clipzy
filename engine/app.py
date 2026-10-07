@@ -15,6 +15,7 @@ import threading
 import time
 import traceback
 import uuid
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -59,7 +60,9 @@ MAX_UPLOAD_GB = float(os.environ.get("CLIPZY_MAX_UPLOAD_GB") or 4)
 MAX_UPLOAD = int(MAX_UPLOAD_GB * 1024**3)
 # Бесплатный режим (Vercel Sandbox): сеанс машины — до 45 минут, поэтому видео ограничиваем по длине,
 # а старые проекты удаляем, чтобы снимок диска оставался маленьким. 0 — без ограничений (свой компьютер).
-MAX_MINUTES = float(os.environ.get("CLIPZY_MAX_MINUTES") or 0)
+MAX_MINUTES = float(os.environ.get("CLIPZY_MAX_MINUTES") or 0)  # гость и Free
+# Pro, Studio и создатель — видео подлиннее. Без лимита для Free (свой компьютер) — и у них без лимита
+PAID_MAX_MINUTES = float(os.environ.get("CLIPZY_PAID_MAX_MINUTES") or (30 if MAX_MINUTES else 0))
 JOB_TTL_HOURS = float(os.environ.get("CLIPZY_JOB_TTL_HOURS") or 0)
 MAX_ATTEMPTS = 3  # столько раз обработку может прервать перезапуск машины — дальше честная ошибка
 RENDERS_PER_DAY = int(os.environ.get("CLIPZY_RENDERS_PER_DAY") or 0)  # экспортов в сутки во Free; 0 — без лимита
@@ -173,8 +176,18 @@ INTERRUPTED: list[str] = []  # обработка оборвалась пере�
 GAVE_UP: list[str] = []  # прерывалась слишком часто — ошибку сохраним на диск
 
 
-def too_long_text() -> str:
-    return f"Видео длиннее {int(MAX_MINUTES)} минут. В бесплатном режиме загрузите кусок покороче."
+PAID_PLANS = ("pro", "studio", "creator")
+
+
+def max_minutes(plan: str | None) -> float:
+    """Самое длинное видео плана в минутах (0 — без ограничений)."""
+    return PAID_MAX_MINUTES if plan in PAID_PLANS else MAX_MINUTES
+
+
+def too_long_text(plan: str | None) -> str:
+    if plan in PAID_PLANS:
+        return f"Видео длиннее {PAID_MAX_MINUTES:g} минут. Загрузите кусок покороче."
+    return f"Видео длиннее {MAX_MINUTES:g} минут. Во Free — до {MAX_MINUTES:g} минут, в Pro и Studio — до {PAID_MAX_MINUTES:g}."
 
 
 def restore_jobs():
@@ -214,12 +227,18 @@ def restore_jobs():
             name = re.search(r'"name": "([^"]*)"', raw)
             owner = re.search(r'"owner": "([^"]*)"', raw)
             created = re.search(r'"created": ([0-9.]+)', raw)
+            tier = re.search(r'"tier": "([a-z]+)"', raw)
+            charged = re.search(r'"charged": \["([0-9-]+)", ([0-9.]+)\]', raw)
             jobs[d] = {"id": d, "dir": folder, "source": os.path.join(folder, sources[0]),
                        "name": name.group(1) if name else sources[0], "status": "queued", "stage": "queued",
                        "progress": 0.0, "created": float(created.group(1)) if created else os.path.getmtime(path),
                        "language": None}
             if owner:
                 jobs[d]["owner"] = owner.group(1)
+            if tier:  # от плана зависят лимит длины и число клипов
+                jobs[d]["tier"] = tier.group(1)
+            if charged:  # минуты месяца уже списаны — второй раз не спишем
+                jobs[d]["charged"] = [charged.group(1), float(charged.group(2))]
             BROKEN.append(d)
             print(f"[restore] проект {d} повреждён — обработаю заново", flush=True)
             continue
@@ -306,6 +325,8 @@ def update(store: dict, key: str, **kw):
 # ——— пользователи и лимиты ———
 FREE_PER_DAY = 1  # видео в сутки во Free
 PRO_PER_DAY = 8  # и в Pro; Studio и создатель — без лимита
+# Минут видео в календарный месяц (по Москве, с 1-го числа). Free, гость и создатель минуты не тратят
+MONTH_MINUTES = {"pro": 300, "studio": 600}
 FREE_EXPORT_CLIPS = 2  # во Free из одного видео можно скачать столько клипов (первое видео — без ограничений)
 GUEST_TOTAL = 1
 GUEST_PER_IP_DAY = 3
@@ -349,6 +370,14 @@ def current_user(request: Request) -> dict:
     if payload is None:
         raise HTTPException(401, "Сессия истекла — обновите страницу")
     return payload
+
+
+def plan_of(user: dict) -> str:
+    """План для лимитов: guest | free | pro | studio | creator (незнакомый — как Free)."""
+    if user.get("anon"):
+        return "guest"
+    plan = user.get("plan") or "free"
+    return plan if plan in PAID_PLANS else "free"
 
 
 def owned_job(job_id: str, user: dict) -> dict:
@@ -409,6 +438,105 @@ def _save_firsts():
     os.replace(tmp, FIRSTS_FILE)
 
 
+# Минуты месяца: {uid: {"ГГГГ-ММ": секунды}}. Списываем длину видео, когда его приняли в работу,
+# возвращаем, если видео отклонили или не обработали по нашей вине; удаление проекта минуты не возвращает
+MINUTES_FILE = os.path.join(DATA, "minutes.json")
+MSK = timezone(timedelta(hours=3))
+MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
+          "ноября", "декабря")
+try:
+    with open(MINUTES_FILE, encoding="utf-8") as _f:
+        minutes: dict[str, dict[str, float]] = json.load(_f)
+    if not isinstance(minutes, dict):
+        minutes = {}
+except (OSError, ValueError):
+    minutes = {}
+
+
+def _save_minutes():
+    tmp = MINUTES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(minutes, f)
+    os.replace(tmp, MINUTES_FILE)
+
+
+def month_key(now: float | None = None) -> str:
+    """Календарный месяц по Москве: лимит минут обновляется 1-го числа."""
+    return datetime.fromtimestamp(now or time.time(), MSK).strftime("%Y-%m")
+
+
+def month_reset(now: float | None = None) -> date:
+    d = datetime.fromtimestamp(now or time.time(), MSK)
+    return date(d.year + d.month // 12, d.month % 12 + 1, 1)
+
+
+def month_used(uid: str, now: float | None = None) -> float:
+    """Сколько секунд видео списано в этом месяце."""
+    return float((minutes.get(uid) or {}).get(month_key(now), 0))
+
+
+def month_text(plan: str, left: float) -> str:
+    reset = month_reset()
+    return (f"В {plan.capitalize()} — {MONTH_MINUTES[plan]} минут видео в месяц, осталось {int(max(left, 0) // 60)} мин. "
+            f"Лимит обновится {reset.day} {MONTHS[reset.month - 1]}.")
+
+
+class MonthLimit(Exception):
+    """Не хватает минут месяца на платном плане."""
+
+
+def charge_minutes(uid: str, plan: str | None, seconds: float) -> list | None:
+    """Проверка месячного лимита и списание минут — одним шагом, как reserve(): две загрузки сразу
+    не проскочат проверку. Возвращает [месяц, секунды] для возврата; None — план минуты не считает."""
+    cap = MONTH_MINUTES.get(plan or "")
+    if not cap or seconds <= 0:
+        return None
+    with limits_lock:
+        key = month_key()
+        mine = minutes.setdefault(uid, {})
+        used = float(mine.get(key, 0))
+        if used + seconds > cap * 60 + 5:
+            raise MonthLimit(month_text(plan, cap * 60 - used))
+        # Храним этот и прошлый месяц: возврат за видео, принятое 31-го, придёт уже после смены месяца
+        keep = month_key(time.time() - 32 * 86400)
+        for k in [k for k in mine if k < keep]:
+            del mine[k]
+        mine[key] = used + seconds
+        _save_minutes()
+        return [key, seconds]
+
+
+def charge_job(job: dict, seconds: float):
+    """Минуты за видео проекта. Уже списаны (по ссылке — по данным сайта) — поправляем на настоящую длину."""
+    was = job.get("charged")
+    if was and was[1] == seconds:
+        return  # загрузка файлом: длину уже знали точно
+    if was:
+        with limits_lock:
+            mine = minutes.setdefault(job["owner"], {})
+            mine[was[0]] = max(float(mine.get(was[0], 0)) + seconds - was[1], 0.0)
+            _save_minutes()
+        charged = [was[0], seconds]
+    else:
+        charged = charge_minutes(job.get("owner", ""), job.get("tier"), seconds)
+    with lock:  # save_snapshot перебирает поля проекта под этой блокировкой
+        job["charged"] = charged
+
+
+def refund_minutes(job: dict):
+    """Возврат минут месяца за проект (повторный вызов ничего не делает)."""
+    with lock:
+        charged = job.pop("charged", None)
+    if not charged:
+        return
+    key, seconds = charged
+    with limits_lock:
+        mine = minutes.get(job.get("owner", ""), {})
+        if key in mine:
+            mine[key] = max(float(mine[key]) - seconds, 0.0)
+            _save_minutes()
+
+
 def reserve(user: dict, ip: str) -> float:
     """Проверка лимита и запись попытки — одним шагом: иначе десяток одновременных загрузок
     проскочит проверку до того, как первая запишется. Не получилось — refund_usage."""
@@ -454,24 +582,36 @@ def check_limits(user: dict, ip: str):
         if user["plan"] == "free":
             raise HTTPException(429, f"Во Free — {FREE_PER_DAY} видео в сутки. Следующее — через {wait} ч. "
                                      f"Или перейдите на Pro: до {PRO_PER_DAY} видео в день без водяного знака.")
-        raise HTTPException(429, f"В Pro — до {PRO_PER_DAY} видео в сутки. Следующее — через {wait} ч. Без лимита — в Studio.")
+        raise HTTPException(429, f"В Pro — до {PRO_PER_DAY} видео в сутки. Следующее — через {wait} ч. Больше — в Studio.")
+    # Минуты месяца кончились совсем — отказываем сразу, не дожидаясь загрузки или скачивания.
+    # Хватит ли их на само видео, проверит charge_minutes, когда узнаем длину
+    cap = MONTH_MINUTES.get(plan_of(user))
+    if cap and month_used(user["uid"], now) >= cap * 60:
+        raise HTTPException(429, month_text(plan_of(user), 0))
 
 
 class TooLong(Exception):
-    """Видео длиннее лимита бесплатного режима."""
+    """Видео длиннее лимита плана."""
 
 
 def refund_job(job: dict):
+    """Видео отклонено не по вине пользователя (длиннее лимита, не хватило минут): попытку, пробное видео
+    и минуты возвращаем."""
     if job.get("owner") and job.get("created"):
         refund_usage(job["owner"], job["created"])
         if job.get("ip"):
             refund_usage("ip:" + job["ip"], job["created"])
+    if job.get("trial"):
+        with limits_lock:
+            firsts.discard(job.get("owner", ""))
+            _save_firsts()
+    refund_minutes(job)
 
 
 def friendly_error(e: Exception) -> str:
     """Ошибка человеческим языком, а не трассировка."""
     text = str(e)
-    if isinstance(e, TooLong):
+    if isinstance(e, (TooLong, MonthLimit)):
         return text
     if isinstance(e, subprocess.CalledProcessError) or "ffprobe" in text or "Invalid data" in text:
         return "Не удалось прочитать видео: файл повреждён или этот формат не поддерживается. Попробуйте MP4 или MOV."
@@ -527,10 +667,18 @@ def process_job(job_id: str):
     try:
         update(jobs, job_id, status="processing", stage="audio", progress=0.02)
         meta = render.probe(job["source"])
-        if MAX_MINUTES and meta["duration"] > MAX_MINUTES * 60 + 5:
+        limit = max_minutes(job.get("tier"))
+        if limit and meta["duration"] > limit * 60 + 5:
             refund_job(job)
-            raise TooLong(too_long_text())
+            raise TooLong(too_long_text(job.get("tier")))
+        # Минуты месяца: по ссылке без длины в данных сайта — списываем здесь, с длиной — поправляем на настоящую
+        try:
+            charge_job(job, meta["duration"])
+        except MonthLimit:
+            refund_job(job)
+            raise
         update(jobs, job_id, **{k: meta[k] for k in ("duration", "width", "height")}, meta=meta)
+        save_snapshot(job_id)  # списание — на диск: после перезапуска машины второй раз не спишем
         wav = os.path.join(d, "audio.wav")
         if meta["has_audio"]:
             render.extract_audio(job["source"], wav)
@@ -578,6 +726,7 @@ def process_job(job_id: str):
         save_snapshot(job_id)
     except Exception as e:
         traceback.print_exc()
+        refund_minutes(job)  # клипов не получилось — минуты месяца возвращаем
         update(jobs, job_id, status="error", error=friendly_error(e))
         save_snapshot(job_id)
 
@@ -621,9 +770,11 @@ def requeue_broken():
         elif job.get("url"):
             download_pool.submit(download_job, jid, job["url"])
         else:
+            refund_minutes(job)
             job.update(status="error", error="Обработка прервалась. Загрузите видео ещё раз.")
         save_snapshot(jid)
     for jid in GAVE_UP:
+        refund_minutes(jobs[jid])  # обработку обрывали перезапуски машины — это наша вина
         save_snapshot(jid)
 
 
@@ -637,7 +788,27 @@ def health():
         busy = sum(j.get("status") in ("queued", "processing") for j in jobs.values()) + \
             sum(r.get("status") in ("queued", "rendering") for r in renders.values()) + inflight
     return {"ok": True, "ffmpeg": bool(ff), "nvenc": render.has_nvenc() if ff else False, "busy": busy,
-            "version": os.environ.get("CLIPZY_VERSION", "dev"), "maxMinutes": MAX_MINUTES or None}
+            "version": os.environ.get("CLIPZY_VERSION", "dev"), "maxMinutes": MAX_MINUTES or None,
+            "paidMaxMinutes": PAID_MAX_MINUTES or None}
+
+
+@app.get("/usage")
+def get_usage(user: dict = Depends(current_user)):
+    """Сколько потрачено и сколько осталось: видео за сутки и минуты за месяц (для профиля и редактора)."""
+    plan = plan_of(user)
+    now = time.time()
+    mine = usage.get(user["uid"], [])
+    if plan == "guest":
+        day = {"used": len(mine), "cap": GUEST_TOTAL, "resetsInHours": None}
+    else:
+        recent = [t for t in mine if now - t < 86400]
+        cap = {"free": FREE_PER_DAY, "pro": PRO_PER_DAY}.get(plan)
+        # Сутки скользящие: место освобождается через 24 ч после самой ранней попытки
+        resets = int((min(recent) + 86400 - now) / 3600) + 1 if cap and recent else None
+        day = {"used": len(recent), "cap": cap, "resetsInHours": resets}
+    return {"plan": plan, "maxVideoMinutes": max_minutes(plan), "day": day,
+            "month": {"usedMinutes": round(month_used(user["uid"], now) / 60, 1), "capMinutes": MONTH_MINUTES.get(plan),
+                      "resetsAt": month_reset(now).isoformat()}}
 
 
 @app.post("/jobs")
@@ -669,19 +840,32 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
                 shutil.rmtree(d, ignore_errors=True)
                 raise HTTPException(413, upload_too_big_text())
             out.write(chunk)
-    if MAX_MINUTES:
+    plan = plan_of(user)
+    limit = max_minutes(plan)
+    charged = None
+    if limit or plan in MONTH_MINUTES:
         try:
             duration = (await run_in_threadpool(render.probe, src))["duration"]
         except Exception:
             duration = 0  # не прочиталось — понятную ошибку покажет обработка
-        if duration > MAX_MINUTES * 60 + 5:
+        if limit and duration > limit * 60 + 5:
             shutil.rmtree(d, ignore_errors=True)
-            raise HTTPException(400, too_long_text())
+            raise HTTPException(400, too_long_text(plan))
+        try:
+            charged = charge_minutes(user["uid"], plan, duration)
+        except MonthLimit as e:
+            shutil.rmtree(d, ignore_errors=True)
+            raise HTTPException(429, str(e)) from e
     jobs[job_id] = {"id": job_id, "dir": d, "source": src, "name": file.filename, "status": "queued",
                     "stage": "queued", "progress": 0.0, "created": now, "language": language,
                     "owner": user["uid"], "ip": ip if user["anon"] else None, "trial": trial,
-                    "tier": user.get("plan", "free")}  # не "plan": это поле — монтажный план (edit_plan)
-    save_snapshot(job_id)
+                    "tier": user.get("plan", "free"),  # не "plan": это поле — монтажный план (edit_plan)
+                    "charged": charged}  # [месяц, секунды] — минуты месяца, списанные за это видео
+    try:
+        save_snapshot(job_id)
+    except BaseException:
+        refund_minutes(jobs.pop(job_id))  # попытку дня вернёт release() в create_job
+        raise
     gpu_queue.submit(process_job, job_id)
     return {"id": job_id}
 
@@ -739,7 +923,7 @@ def download_job(job_id: str, url: str):
             total = st.get("total_bytes") or st.get("total_bytes_estimate")
             if total:
                 if total > MAX_UPLOAD:
-                    raise LinkError("Видео больше 4 ГБ — загрузите файл поменьше.")
+                    raise LinkError(f"Видео больше {MAX_UPLOAD_GB:g} ГБ — загрузите файл поменьше.")
                 update(jobs, job_id, progress=round(min(st.get("downloaded_bytes", 0) / total, 1.0) * 0.95, 3))
 
     opts = {
@@ -763,12 +947,22 @@ def download_job(job_id: str, url: str):
                 raise LinkError("Это плейлист — вставьте ссылку на одно видео.")
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise LinkError("Трансляция ещё идёт. Дождитесь записи и вставьте ссылку снова.")
-            if (info.get("duration") or 0) > MAX_LINK_DURATION:
+            duration = info.get("duration") or 0
+            if duration > MAX_LINK_DURATION:
                 raise LinkError("Видео длиннее 3 часов. Загрузите нужный кусок файлом.")
-            if MAX_MINUTES and (info.get("duration") or 0) > MAX_MINUTES * 60 + 5:
+            limit = max_minutes(job.get("tier"))
+            if limit and duration > limit * 60 + 5:
                 refund_job(job)
-                raise LinkError(too_long_text())
+                raise LinkError(too_long_text(job.get("tier")))
+            # Минуты месяца — до скачивания, по длине из данных сайта (нет её — спишет обработка по файлу)
+            if duration:
+                try:
+                    charge_job(job, duration)
+                except MonthLimit as e:
+                    refund_job(job)
+                    raise LinkError(str(e)) from e
             update(jobs, job_id, name=(info.get("title") or url)[:200])
+            save_snapshot(job_id)
             ydl.process_info(info)
         src = next((os.path.join(d, f) for f in os.listdir(d) if f.startswith("source.")), None)
         if not src or not os.path.getsize(src):
@@ -777,10 +971,12 @@ def download_job(job_id: str, url: str):
         save_snapshot(job_id)
         gpu_queue.submit(process_job, job_id)
     except LinkError as e:
+        refund_minutes(job)  # не скачали — минуты месяца возвращаем
         update(jobs, job_id, status="error", error=str(e))
         save_snapshot(job_id)
     except Exception as e:
         traceback.print_exc()
+        refund_minutes(job)
         update(jobs, job_id, status="error", error=link_error_text(e))
         save_snapshot(job_id)
 
@@ -1125,6 +1321,7 @@ class CoverRequest(BaseModel):
     frameScale: float = 1.0
     layout: str = "single"
     aspect: str = "9:16"
+    badge: bool = False  # водяной знак по желанию на платном тарифе — как у клипа
 
 
 @app.post("/jobs/{job_id}/cover")
@@ -1142,6 +1339,7 @@ def create_cover(job_id: str, req: CoverRequest, user: dict = Depends(current_us
     body = req.model_dump()
     body["t"] = min(max(req.t, 0.0), max(float(job.get("duration") or 0) - 0.05, 0.0))
     body["title"] = req.title[:120]
+    # Водяной знак: во Free — всегда, на платном — если включён badge (render_cover рисует при любом из двух)
     body["watermark"] = user.get("plan", "free") == "free"
     now = time.time()
     with limits_lock:

@@ -7,7 +7,7 @@ type T = (typeof landing)["ru"]["pricing"];
 
 /**
  * Прайс чеком: при появлении «печатается» сверху вниз, точки-заполнители дорисовываются по строке,
- * и на чек падает штамп «навсегда». Статусы честные: сейчас работает только бесплатный план.
+ * и на чек падает штамп «доступ на 30 дней · без автосписаний». Цена — сумма, срок оплаты — мелко рядом.
  * Без JS и с reduced-motion — готовый чек со штампом.
  */
 export default function PriceReceipt({ t }: { t: T }) {
@@ -24,8 +24,9 @@ export default function PriceReceipt({ t }: { t: T }) {
             <div className="flex items-baseline gap-3">
               <span className="text-[19px] font-bold">{p.name}</span>
               <span className="leader" style={cssVars({ "--i": i })} aria-hidden="true" />
-              <span className={`whitespace-nowrap font-mono text-[16px] font-bold tabular-nums sm:text-[18px] ${p.featured ? "marker" : ""}`}>
-                {p.price}
+              <span className="whitespace-nowrap font-mono tabular-nums">
+                <span className={`text-[16px] font-bold sm:text-[18px] ${p.featured ? "marker" : ""}`}>{p.price}</span>
+                {p.per && <span className="ml-1 text-[12px] text-dim sm:text-[13px]">{p.per}</span>}
               </span>
             </div>
             <p className="mt-1 text-[15px] text-dim">{p.note}</p>

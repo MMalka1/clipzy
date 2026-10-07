@@ -153,14 +153,21 @@ const ERR = {
     engine: (status: number) => `Ошибка движка (${status})`,
     upload: "Не удалось загрузить файл",
     offline: "Движок недоступен",
-    tooLong: (m: number) => `Видео длиннее ${m} минут. В бесплатном режиме загрузите кусок покороче.`,
+    /** paidMax — лимит Pro и Studio: его показываем только во Free и гостю */
+    tooLong: (m: number, paidMax: number | null) =>
+      paidMax
+        ? `Видео длиннее ${m} минут. Во Free — до ${m} минут, в Pro и Studio — до ${paidMax}.`
+        : `Видео длиннее ${m} минут. Загрузите кусок покороче.`,
     fromUrl: "Не удалось добавить видео по ссылке",
   },
   en: {
     engine: (status: number) => `Engine error (${status})`,
     upload: "Couldn't upload the file",
     offline: "The engine is unavailable",
-    tooLong: (m: number) => `The video is longer than ${m} minutes. In free mode, upload a shorter part.`,
+    tooLong: (m: number, paidMax: number | null) =>
+      paidMax
+        ? `The video is longer than ${m} minutes. Free allows up to ${m} minutes, Pro and Studio up to ${paidMax}.`
+        : `The video is longer than ${m} minutes. Upload a shorter part.`,
     fromUrl: "Couldn't add the video from this link",
   },
 };
@@ -178,11 +185,12 @@ async function json<T>(res: Response): Promise<T> {
 export type EngineUser = { name: string; email: string | null; anon: boolean; plan: string };
 let session: { token: string; exp: number; user: EngineUser } | null = null;
 
-/** Токен и пользователь. Если никто не вошёл — тихо создаём гостя (первое видео без регистрации). */
-export async function engineSession(force = false) {
+/** Токен и пользователь. Если никто не вошёл — тихо создаём гостя (первое видео без регистрации).
+ *  guest=false — гостя не создаём: без входа будет ошибка 401. */
+export async function engineSession(force = false, guest = true) {
   if (!force && session && session.exp - Date.now() / 1000 > 60) return session;
   let res = await fetch("/api/engine-token", { cache: "no-store" });
-  if (res.status === 401) {
+  if (res.status === 401 && guest) {
     const { authClient } = await import("./auth-client");
     await authClient.signIn.anonymous();
     res = await fetch("/api/engine-token", { cache: "no-store" });
@@ -221,7 +229,7 @@ async function efetch(path: string, init: RequestInit = {}, retry = true, fresh 
 
 /* ——— Движок в Vercel Sandbox: машина спит, пока не нужна ——— */
 export type WakeState =
-  | { state: "online"; url: string; busy: number; maxMinutes: number | null }
+  | { state: "online"; url: string; busy: number; maxMinutes: number | null; paidMaxMinutes: number | null }
   | { state: "asleep" }
   | { state: "installing"; step: string }
   | { state: "starting" }
@@ -229,8 +237,20 @@ export type WakeState =
   | { state: "quota"; detail?: string }
   | { state: "unavailable"; detail: string };
 
-/** Ограничения бесплатного сервера: видео длиннее — не берём (узнаём, когда движок проснётся). */
-export const engineLimits: { maxMinutes: number | null } = { maxMinutes: null };
+/** Ограничения сервера: видео длиннее — не берём (узнаём, когда движок проснётся).
+ *  maxMinutes — для гостя и Free, paidMaxMinutes — для Pro, Studio и создателя; null — без ограничения или ещё не знаем. */
+export const engineLimits: { maxMinutes: number | null; paidMaxMinutes: number | null } = {
+  maxMinutes: null,
+  paidMaxMinutes: null,
+};
+
+/** Pro, Studio и создатель — видео длиннее, чем во Free (как PAID_PLANS в движке). */
+const paidPlan = (plan?: string | null, anon?: boolean) => !anon && ["pro", "studio", "creator"].includes(plan ?? "");
+
+/** Самое длинное видео плана в минутах (как max_minutes в движке). */
+export function maxMinutesFor(plan?: string | null, anon?: boolean): number | null {
+  return paidPlan(plan, anon) ? engineLimits.paidMaxMinutes : engineLimits.maxMinutes;
+}
 
 let waking: Promise<boolean> | null = null;
 let failedAt = 0; // последняя неудача: пару десятков секунд не дёргаем сервер снова
@@ -250,6 +270,7 @@ async function askEngine(body: { peek?: boolean; retry?: boolean }): Promise<{ s
       if (state.state === "online") {
         ENGINE_URL = state.url.replace(/\/+$/, "");
         engineLimits.maxMinutes = state.maxMinutes;
+        engineLimits.paidMaxMinutes = state.paidMaxMinutes ?? null; // сайт новее движка — поля может не быть
       }
       return { status: res.status, state };
     }
@@ -345,7 +366,7 @@ export function subscribeWake(fn: (s: WakeState) => void) {
 
 /** Работает ли движок прямо сейчас — не будя машину. Заодно продлевает её сеанс, пока человек активен. */
 export async function peekEngine(): Promise<WakeState> {
-  if (!SANDBOX) return { state: "online", url: ENGINE_URL, busy: 0, maxMinutes: null };
+  if (!SANDBOX) return { state: "online", url: ENGINE_URL, busy: 0, maxMinutes: null, paidMaxMinutes: null };
   try {
     await engineSession();
   } catch (e) {
@@ -373,7 +394,12 @@ export async function engineHealth(
   }
   try {
     const res = await fetch(`${ENGINE_URL}/health`, { cache: "no-store" });
-    return res.ok ? res.json() : null;
+    if (!res.ok) return null;
+    const h = await res.json();
+    // Свой сервер: лимиты длины видео — тоже из /health (в режиме sandbox их приносит /api/engine)
+    engineLimits.maxMinutes = h.maxMinutes ?? null;
+    engineLimits.paidMaxMinutes = h.paidMaxMinutes ?? null;
+    return h;
   } catch {
     return null;
   }
@@ -399,12 +425,14 @@ export function fileDuration(file: File): Promise<number | null> {
 /** Загрузка через XHR — ради прогресса. Токен свежий: лимиты зависят от плана, а план могли сменить. */
 export async function uploadVideo(file: File, onProgress: (p: number) => void): Promise<{ id: string }> {
   if (!(await wakeEngine())) throw new Error(err().offline);
-  const max = engineLimits.maxMinutes;
+  const { token, user } = await engineSession(true);
+  // Лимит длины — по плану: заведомо длинное видео не грузим (движок всё равно проверит сам)
+  const max = maxMinutesFor(user.plan, user.anon);
   if (max) {
     const d = await fileDuration(file);
-    if (d && d > max * 60 + 5) throw new EngineError(err().tooLong(max), 400);
+    const paidMax = paidPlan(user.plan, user.anon) ? null : engineLimits.paidMaxMinutes;
+    if (d && d > max * 60 + 5) throw new EngineError(err().tooLong(max, paidMax), 400);
   }
-  const { token } = await engineSession(true);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${ENGINE_URL}/jobs`);
@@ -452,6 +480,8 @@ export type CoverOptions = {
   frameScale: number;
   layout: "single" | "split";
   aspect: Aspect;
+  /** Водяной знак по желанию на платном тарифе — как у клипа */
+  badge: boolean;
 };
 
 /** Обложка рилса (JPG 1080×1920): кадр в момент t с кадрированием клипа и крупный заголовок. */
@@ -467,6 +497,31 @@ export async function makeCover(jobId: string, opts: CoverOptions): Promise<Blob
     throw new EngineError(body?.detail || `Engine error (${res.status})`, res.status);
   }
   return res.blob();
+}
+
+/** Лимиты и расход из движка (GET /usage): видео за сутки и минуты видео за календарный месяц (по Москве). */
+export type EngineUsage = {
+  /** guest | free | pro | studio | creator */
+  plan: string;
+  /** Самое длинное видео плана в минутах; 0 — без ограничения (движок на своём компьютере) */
+  maxVideoMinutes: number;
+  day: { used: number; cap: number | null; resetsInHours: number | null };
+  month: { usedMinutes: number; capMinutes: number | null; resetsAt: string };
+};
+
+/**
+ * Сколько видео и минут потрачено — не будя машину: спит или недоступна — null. Без входа тоже null:
+ * гостя ради цифр не создаём. Токен свежий — план могли сменить (оплата, промокод).
+ */
+export async function engineUsage(): Promise<EngineUsage | null> {
+  try {
+    await engineSession(true, false);
+    if (SANDBOX && (await peekEngine()).state !== "online") return null;
+    const res = await efetch("/usage", {}, false); // retry=false: спящую машину efetch не будит
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Ошибка движка с HTTP-статусом: 403/429 — упёрлись в лимит, нужна регистрация или Pro. */

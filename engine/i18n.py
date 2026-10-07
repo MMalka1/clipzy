@@ -29,7 +29,6 @@ EN = {
     "Видео недоступно или удалено.": "The video is unavailable or was removed.",
     "Не удалось скачать видео по ссылке. Попробуйте ещё раз или загрузите файл.":
         "Couldn't download the video from the link. Try again or upload the file.",
-    "Видео больше 4 ГБ — загрузите файл поменьше.": "The video is larger than 4 GB — upload a smaller file.",
     "Это плейлист — вставьте ссылку на одно видео.": "That's a playlist — paste a link to a single video.",
     "Трансляция ещё идёт. Дождитесь записи и вставьте ссылку снова.":
         "The stream is still live. Wait for the recording and paste the link again.",
@@ -66,20 +65,33 @@ EN = {
         "Processing was interrupted several times. Try a shorter video.",
 }
 
+# Месяцы в родительном падеже («обновится 1 ноября») — по-английски
+MONTHS = dict(zip(("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
+                   "ноября", "декабря"),
+                  ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                   "November", "December")))
+
 # Сообщения с числами и вставками
 PATTERNS = [
     (re.compile(r"^Во Free — (\d+) видео в сутки\. Следующее — через (\d+) ч\. Или перейдите на Pro: до (\d+) видео в день без водяного знака\.$"),
      lambda m: f"Free includes {m[1]} video a day. Next one in {m[2]} h — or go Pro: up to {m[3]} videos a day, no watermark."),
-    (re.compile(r"^В Pro — до (\d+) видео в сутки\. Следующее — через (\d+) ч\. Без лимита — в Studio\.$"),
-     lambda m: f"Pro includes up to {m[1]} videos a day. Next one in {m[2]} h. Studio has no limit."),
+    (re.compile(r"^В Pro — до (\d+) видео в сутки\. Следующее — через (\d+) ч\. Больше — в Studio\.$"),
+     lambda m: f"Pro includes up to {m[1]} videos a day. Next one in {m[2]} h. Studio allows more."),
+    (re.compile(r"^В (Pro|Studio) — (\d+) минут видео в месяц, осталось (\d+) мин\. Лимит обновится (\d+) (\w+)\.$"),
+     lambda m: f"{m[1]} includes {m[2]} minutes of video a month, {m[3]} min left. "
+               f"The limit resets on {MONTHS.get(m[5], m[5])} {m[4]}."),
     (re.compile(r"^Во Free из одного видео можно скачать (\d+) клипа\. Все клипы — в Pro\.$"),
      lambda m: f"On Free you can download {m[1]} clips per video. All clips are in Pro."),
     (re.compile(r"^Не удалось обработать видео: (.*)$", re.S), lambda m: f"Couldn't process the video: {m[1]}"),
     (re.compile(r"^Файл больше ([\d.]+) ГБ$"), lambda m: f"The file is larger than {m[1]} GB"),
     (re.compile(r"^Во Free — (\d+) экспортов в сутки\. Завтра лимит обновится\.$"),
      lambda m: f"Free includes {m[1]} exports a day. The limit resets tomorrow."),
-    (re.compile(r"^Видео длиннее (\d+) минут\. В бесплатном режиме загрузите кусок покороче\.$"),
-     lambda m: f"The video is longer than {m[1]} minutes. In free mode, upload a shorter part."),
+    (re.compile(r"^Видео длиннее ([\d.]+) минут\. Во Free — до ([\d.]+) минут, в Pro и Studio — до ([\d.]+)\.$"),
+     lambda m: f"The video is longer than {m[1]} minutes. Free allows up to {m[2]} minutes, Pro and Studio up to {m[3]}."),
+    (re.compile(r"^Видео длиннее ([\d.]+) минут\. Загрузите кусок покороче\.$"),
+     lambda m: f"The video is longer than {m[1]} minutes. Upload a shorter part."),
+    (re.compile(r"^Видео больше ([\d.]+) ГБ — загрузите файл поменьше\.$"),
+     lambda m: f"The video is larger than {m[1]} GB — upload a smaller file."),
 ]
 
 

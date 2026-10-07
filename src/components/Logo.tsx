@@ -3,7 +3,8 @@ import { ICON_Z, STICKER, WORDMARK, WORDMARK_CLIP, WORDMARK_PLAY, WORDMARK_ZY_LE
 
 /**
  * «zy», «play» и плейхед — отдельными слоями: внутри ссылки с классом logo-hover на наведении логотип
- * проигрывается как заставка «clip → clipzy» (анимация — в globals.css, .lz-*).
+ * проигрывается как заставка «clip → clipzy» (анимация — в globals.css, .lz-*). Вспышка — только на самом
+ * логотипе (.lz-logo), не на соседних иконках в той же ссылке.
  */
 function Animated({ zy }: { zy: string }) {
   return (
@@ -23,7 +24,7 @@ export function Wordmark({ className = "h-6" }: { className?: string }) {
   return (
     <svg
       viewBox={`${WORDMARK.x} ${WORDMARK.y} ${WORDMARK.w} ${WORDMARK.h}`}
-      className={`w-auto ${className}`}
+      className={`lz-logo w-auto ${className}`}
       role="img"
       aria-label="clipzy"
     >
@@ -54,7 +55,7 @@ export function Sticker({ className = "h-9", style }: { className?: string; styl
   return (
     <svg
       viewBox={`0 0 ${STICKER.w} ${STICKER.h}`}
-      className={`w-auto ${className}`}
+      className={`lz-logo w-auto ${className}`}
       style={style}
       role="img"
       aria-label="clipzy"
