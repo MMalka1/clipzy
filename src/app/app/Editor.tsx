@@ -1520,7 +1520,9 @@ export default function Editor() {
               </button>
             ))}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          {/* relative — у прокручиваемых панелей: скрытые для глаз элементы (sr-only, absolute) иначе
+              привязываются к странице и растягивают её вниз пустым чёрным полем */}
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
             {tab === "clips" ? (
               <ul>
                 {(exportLimit != null || job?.trial) && (
@@ -1698,7 +1700,7 @@ export default function Editor() {
         </section>
 
         {/* Настройки */}
-        <aside aria-label={t.settings} className="order-2 overflow-y-auto border-line lg:order-3 lg:border-l">
+        <aside aria-label={t.settings} className="relative order-2 overflow-y-auto border-line lg:order-3 lg:border-l">
           <Inspector
             s={s}
             set={set}
