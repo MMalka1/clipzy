@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { authClient, authErrorText } from "@/lib/auth-client";
 import { useLocale } from "@/i18n/client";
@@ -8,6 +8,49 @@ import auth from "@/i18n/dict/auth";
 
 export type Providers = { google: boolean; telegram: boolean; telegramBot: string | null };
 type Mode = "signin" | "signup" | "forgot";
+
+/** Код ошибки сервера «имя занято» (src/lib/names.ts). */
+export const NAME_TAKEN = "NAME_TAKEN";
+
+/**
+ * Подсказка «имя занято», пока человек печатает (регистрация, профиль): через 0,4 с после последней буквы
+ * спрашиваем /api/auth/name-available. Это только подсказка — решает проверка на сервере при сохранении.
+ * takenName — значение поля, про которое известно «занято»: сравнивайте с текущим, тогда старый ответ
+ * не повиснет под уже исправленным именем. markTaken — отметить по ответу сервера при сохранении.
+ */
+export function useNameCheck() {
+  const [takenName, setTakenName] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      request.current?.abort();
+    },
+    [],
+  );
+
+  const check = useCallback((value: string) => {
+    clearTimeout(timer.current);
+    request.current?.abort();
+    if (!value.trim()) return;
+    timer.current = setTimeout(async () => {
+      const ctrl = new AbortController();
+      request.current = ctrl;
+      try {
+        const res = await fetch(`/api/auth/name-available?name=${encodeURIComponent(value)}`, { signal: ctrl.signal });
+        if (!res.ok) return; // лимит или сбой — без подсказки, сервер всё равно проверит
+        const { available } = (await res.json()) as { available?: boolean };
+        setTakenName((cur) => (available === false ? value : cur === value ? null : cur));
+      } catch {
+        // запрос отменён новой буквой или сеть пропала — подсказка не обязательна
+      }
+    }, 400);
+  }, []);
+
+  return { takenName, check, markTaken: setTakenName };
+}
 
 const input =
   "h-11 w-full rounded-lg border border-line-strong bg-panel px-3.5 text-[15px] outline-none transition-colors placeholder:text-faint focus:border-dim";
@@ -34,6 +77,10 @@ export default function AuthForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const { takenName, check: checkName, markTaken } = useNameCheck();
+  // Имя занято — пишем под полем имени, а не общей ошибкой; почта и пароль остаются в полях
+  const nameTaken = mode === "signup" && takenName !== null && takenName === name;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,15 +93,22 @@ export default function AuthForm({
         setSent(true);
         return;
       }
+      // Пустое имя сервер заменит началом почты, а если такое занято — свободным вариантом («ivan 2»)
       const { error } =
         mode === "signup"
-          ? await authClient.signUp.email({ name: name.trim() || email.split("@")[0], email, password, callbackURL: "/login?verified=1" })
+          ? await authClient.signUp.email({ name: name.trim(), email, password, callbackURL: "/login?verified=1" })
           : await authClient.signIn.email({ email, password });
       if (error) throw error;
       if (onSuccess) onSuccess();
       else window.location.href = callbackURL;
     } catch (err) {
-      setError(authErrorText(err as { code?: string; message?: string; status?: number }, locale));
+      const failure = err as { code?: string; message?: string; status?: number };
+      if (mode === "signup" && failure.code === NAME_TAKEN) {
+        markTaken(name);
+        nameInput.current?.focus();
+      } else {
+        setError(authErrorText(failure, locale));
+      }
     } finally {
       setBusy(false);
     }
@@ -134,7 +188,26 @@ export default function AuthForm({
         {mode === "signup" && (
           <div>
             <label htmlFor="auth-name" className="sr-only">{t.name}</label>
-            <input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t.name} autoComplete="name" className={input} />
+            <input
+              id="auth-name"
+              ref={nameInput}
+              value={name}
+              maxLength={60}
+              onChange={(e) => {
+                setName(e.target.value);
+                checkName(e.target.value);
+              }}
+              placeholder={t.name}
+              autoComplete="name"
+              aria-invalid={nameTaken || undefined}
+              aria-describedby={nameTaken ? "auth-name-error" : undefined}
+              className={nameTaken ? input.replace("border-line-strong", "border-rec").replace("focus:border-dim", "focus:border-rec") : input}
+            />
+            {nameTaken && (
+              <p id="auth-name-error" role="alert" className="mt-1.5 text-sm text-rec">
+                {auth[locale].errors[NAME_TAKEN]}
+              </p>
+            )}
           </div>
         )}
         <div>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Check, Crown, LoaderCircle, LogOut, Film } from "lucide-react";
+import { NAME_TAKEN, useNameCheck } from "@/components/AuthForm";
 import Avatar, { UserAvatar, avatarsFor, initialOf, parseUserImage, presetImage } from "@/components/Avatar";
 import { Note } from "@/components/Hand";
 import LangSwitch from "@/components/LangSwitch";
@@ -92,7 +93,11 @@ function SignedIn({
   const [picked, setPicked] = useState<string | null>(user.image ?? null);
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
   const [name, setName] = useState(user.name ?? "");
-  const [nameStatus, setNameStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const [nameStatus, setNameStatus] = useState<"" | "saving" | "saved" | "error" | "taken">("");
+  const { takenName, check: checkName } = useNameCheck();
+  // Имя занято другим: ответ сервера при сохранении или подсказка, пока печатают (своё имя — не в счёт)
+  const nameTaken =
+    nameStatus === "taken" || (nameStatus === "" && takenName !== null && takenName === name && name.trim() !== user.name);
   const [promo, setPromo] = useState("");
   const [promoStatus, setPromoStatus] = useState<"" | "saving" | "done" | "error">("");
   const [promoText, setPromoText] = useState("");
@@ -142,7 +147,7 @@ function SignedIn({
     if (!clean || clean === user.name) return;
     setNameStatus("saving");
     const { error } = await authClient.updateUser({ name: clean });
-    setNameStatus(error ? "error" : "saved");
+    setNameStatus(error ? (error.code === NAME_TAKEN ? "taken" : "error") : "saved");
     if (!error) onChanged();
   }
 
@@ -306,9 +311,14 @@ function SignedIn({
                 onChange={(e) => {
                   setName(e.target.value);
                   setNameStatus("");
+                  if (e.target.value.trim() !== user.name) checkName(e.target.value);
                 }}
                 placeholder={t.namePlaceholder}
-                className="h-11 min-w-0 flex-1 rounded-lg border border-line-strong bg-ink px-3.5 text-[15px] outline-none focus:border-dim"
+                aria-invalid={nameTaken || undefined}
+                aria-describedby="profile-name-status"
+                className={`h-11 min-w-0 flex-1 rounded-lg border bg-ink px-3.5 text-[15px] outline-none ${
+                  nameTaken ? "border-rec focus:border-rec" : "border-line-strong focus:border-dim"
+                }`}
               />
               <button
                 disabled={!name.trim() || name.trim() === user.name || nameStatus === "saving"}
@@ -317,9 +327,10 @@ function SignedIn({
                 {nameStatus === "saving" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : t.save}
               </button>
             </div>
-            <p className="mt-1.5 min-h-5 text-sm" role="status">
+            <p id="profile-name-status" className="mt-1.5 min-h-5 text-sm" role="status">
               {nameStatus === "saved" && <span className="text-dim">{t.saved}</span>}
               {nameStatus === "error" && <span className="text-rec">{t.saveFailed}</span>}
+              {nameTaken && <span className="text-rec">{t.nameTaken}</span>}
             </p>
           </form>
 
