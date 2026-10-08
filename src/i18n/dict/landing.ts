@@ -238,7 +238,7 @@ const ru = {
       ],
       [
         "Как платить?",
-        "В рублях, по СБП — кнопка «Купить» в разделе цен. Pro и Studio действуют 30 дней: повторная покупка продлевает срок, а при переходе с Pro на Studio оставшиеся дни Pro зачтутся. Автосписаний нет: тариф сам не продлится.",
+        "В рублях, по СБП — кнопка «Купить» в разделе цен. Pro и Studio действуют 30 дней: повторная покупка продлевает срок, а при переходе с Pro на Studio оставшиеся дни Pro зачтутся. Автосписаний нет: тариф сам не продлится. Платёжный сервис добавляет к цене комиссию за перевод — около 6%, точную сумму видно на странице оплаты до подтверждения.",
       ],
       [
         "А если передумаю?",
@@ -525,7 +525,7 @@ const en: typeof ru = {
       ],
       [
         "How do I pay?",
-        "In rubles via SBP — the \"Buy\" button in the pricing section. Pro and Studio last 30 days: buying the same plan again extends it, and if you move from Pro to Studio, your remaining Pro days carry over. No automatic charges: nothing renews by itself.",
+        "In rubles via SBP — the \"Buy\" button in the pricing section. Pro and Studio last 30 days: buying the same plan again extends it, and if you move from Pro to Studio, your remaining Pro days carry over. No automatic charges: nothing renews by itself. The payment service adds a transfer fee of about 6% — the exact total is shown on the payment page before you confirm.",
       ],
       [
         "What if I change my mind?",
