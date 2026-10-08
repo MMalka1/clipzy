@@ -743,25 +743,63 @@ def friendly_error(e: Exception) -> str:
     return f"Не удалось обработать видео: {text[:200]}"
 
 
-def track_for(job: dict, on_progress=lambda p: None, words: list[dict] | None = None) -> dict | None:
-    """Путь кадра за спикером по всему ролику (считается один раз).
-    Если в кадре двое и больше — камера режет на того, кто говорит (по губам во время каждой фразы)."""
-    if "track" in job:
-        return job["track"]
+def _faces_path(job: dict) -> str:
+    """Сырые лица и склейки исходника: по ним путь камеры пересчитывается без детектора."""
+    return os.path.join(job["dir"], "faces.json")
+
+
+def _apply_track(job: dict, frames: list, cuts: list, words: list[dict] | None) -> None:
+    """Путь кадра и участники — по сырым лицам (только что из детектора или из faces.json)."""
     meta = job["meta"]
-    sw, sh = meta["width"], meta["height"]
-    cw = sh * 9 / 16 if sw / sh > 9 / 16 else sw
-    frames = face_track.detect_faces(job["source"], meta, render.tool("ffmpeg"), on_progress)
+    frac = face_track.track_frac(meta["width"], meta["height"])
     job["people_v"] = face_track.PEOPLE_VERSION  # участников считали нынешней логикой
     samples = face_track.pick_track(frames)
-    job["track"] = face_track.camera_path(samples, cw / sw)
+    job["track"] = face_track.camera_path(samples, frac, cuts)
     job["faces"] = [s for s in samples if s]
-    sp = face_track.speaker_path(frames, words or [], meta, cw / sw)
+    sp = face_track.speaker_path(frames, words or [], meta, frac)
     if sp:
         job["speakers"] = sp["speakers"]  # для «экрана пополам»
         if sp.get("points") and job["track"]:
-            job["track"] = {"points": sp["points"], "fy": sp["fy"], "mode": "speaker", "shots": sp["shots"]}
+            job["track"] = {"points": sp["points"], "fy": sp["fy"], "mode": "speaker", "shots": sp["shots"],
+                            "v": face_track.TRACK_VERSION}
+
+
+def track_for(job: dict, on_progress=lambda p: None, words: list[dict] | None = None) -> dict | None:
+    """Путь кадра за спикером по всему ролику (детектор — один раз).
+    Если в кадре двое и больше — камера режет на того, кто говорит (по губам во время каждой фразы)."""
+    if "track" in job:
+        retrack(job, words)
+        return job["track"]
+    cuts: list = []
+    frames = face_track.detect_faces(job["source"], job["meta"], render.tool("ffmpeg"), on_progress, cuts=cuts)
+    # 4 знака — доли пикселя; путь считаем по тем же числам, что сохраняем: пересчёт из файла даст тот же путь
+    frames = [[[round(v, 4) for v in face] for face in fr] for fr in frames]
+    try:
+        with open(_faces_path(job), "w", encoding="utf-8") as f:
+            json.dump({"frames": frames, "cuts": cuts}, f)
+    except OSError:
+        pass  # без файла всё работает, просто новую логику оператора этот проект получит по готовому пути
+    _apply_track(job, frames, cuts, words)
     return job["track"]
+
+
+def retrack(job: dict, words: list[dict] | None = None) -> bool:
+    """Путь камеры посчитан прежней логикой (face_track.TRACK_VERSION) — пересчитываем. True — пересчитали.
+    Есть faces.json — по сырым лицам, как у нового проекта. Нет (проекты до него) — успокаиваем прежний путь:
+    детектор заново не гоняем, это мгновенно, и превью с рилсом сразу получают один и тот же новый путь."""
+    track = job.get("track")
+    if not track or track.get("v") == face_track.TRACK_VERSION:
+        return False
+    try:
+        with open(_faces_path(job), encoding="utf-8") as f:
+            raw = json.load(f)
+        if words is None:
+            words = [w for p in job.get("phrases") or [] for w in p["words"]]
+        _apply_track(job, raw["frames"], raw.get("cuts") or [], words)
+    except (OSError, ValueError, KeyError, TypeError):
+        meta = job["meta"]
+        job["track"] = face_track.recalm(track, face_track.track_frac(meta["width"], meta["height"]), meta["duration"])
+    return True
 
 
 def face_in_range(job: dict, start: float, end: float) -> tuple[float | None, float | None]:
@@ -1174,6 +1212,7 @@ def get_job(job_id: str, request: Request, user: dict = Depends(current_user)):
     job = owned_job(job_id, user)
     with lock:
         changed = annotate(job)
+        changed = retrack(job) or changed  # путь камеры прежней версии — пересчитываем до того, как его увидит превью
         out = {k: job.get(k) for k in PUBLIC_JOB}
     if changed:  # иначе пересчёт (и заголовки клипов) повторялся бы после каждого перезапуска
         threading.Thread(target=save_snapshot, args=(job_id,), daemon=True).start()
@@ -1246,6 +1285,9 @@ def run_render(rid: str):
         words = json.load(open(os.path.join(job["dir"], "words.json"), encoding="utf-8"))
         with lock:
             annotate(job)
+            moved = retrack(job, words)  # путь камеры прежней версии — тот же пересчёт, что и для превью
+        if moved:
+            save_snapshot(r["job"])
         if r["request"].get("faceX") is not None and "track" not in job:
             update(renders, rid, status="rendering", progress=0.0)
             track_for(job, words=words)  # проекты, обработанные до слежения за лицом
@@ -1470,6 +1512,8 @@ def create_cover(job_id: str, req: CoverRequest, user: dict = Depends(current_us
             raise HTTPException(429, "Слишком много обложек подряд — подождите пару минут")
         cover_calls[user["uid"]] = recent + [now]
     out = os.path.join(job["dir"], f"cover_{uuid.uuid4().hex[:8]}.jpg")
+    with lock:
+        retrack(job)  # кадр обложки — по тому же пути камеры, что превью и рилс
     render.render_cover(job["source"], job["meta"], body, out, track=job.get("track"),
                         speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None)
     return FileResponse(out, media_type="image/jpeg", filename="clipzy-cover.jpg",

@@ -1,17 +1,24 @@
 """Слежение за лицом по ходу видео и «виртуальный оператор» для кадра 9:16.
 
 1. Лицо ищется нейросетью YuNet 5 раз в секунду по всему ролику (кадры уменьшенные, декодирует FFmpeg).
+   Тем же проходом FFmpeg (scdet) отмечает склейки исходника — с точностью до кадра.
 2. Если людей несколько — держимся за того же человека, а не прыгаем на соседа.
-3. «Ленивая камера»: пока лицо в мёртвой зоне около центра, кадр стоит; вышло — плавно догоняем.
-4. Резкий перескок лица (монтажная склейка в исходнике) — кадр перескакивает сразу, без проезда.
-5. Путь сглаживается без запаздывания (видео уже целиком известно) и упрощается до опорных точек.
-6. Если в кадре двое и больше (подкаст), камера режет на того, кто говорит: говорящего видно по губам.
+3. «Спокойный оператор»: пока лицо в удобной зоне около центра, кадр стоит намертво. Ушло надолго
+   (не жест, не поворот головы, не сбой детектора) — один плавный проезд с разгоном и торможением,
+   лицо снова по центру, и опять стоим. Ни ползания, ни мелкой дрожи.
+4. Склейка в исходнике — кадр перескакивает вместе с ней, без проезда.
+5. Если в кадре двое и больше (подкаст), камера режет на того, кто говорит: говорящего видно по губам.
 
 Результат — точки [время исходника, p], где p — положение кадра 0..1 (как object-position на сайте).
+Между точками и FFmpeg, и превью ведут кадр по прямой: проезд — несколько точек по косинусу.
 """
 
+import math
 import os
+import re
 import subprocess
+import tempfile
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -47,9 +54,22 @@ def _mouth_patch(big: np.ndarray, f, k: float) -> np.ndarray | None:
     return (g - g.mean()) / (g.std() + 1e-3)
 
 
-def detect_faces(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p: None) -> list[list[list[float]]]:
+SCENE_SOFT = 2.5  # оценка scdet: ниже — обычное движение в кадре
+SCENE_HARD = 8.0  # выше — точно склейка; между — «может быть» (наезд монтажёра, похожий план): решает лицо
+
+
+@lru_cache(maxsize=2)
+def _has_scdet(ffmpeg: str) -> bool:
+    """scdet есть в FFmpeg с 4.4; в старой сборке ищем склейки только по лицу, как раньше."""
+    out = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+    return " scdet " in out
+
+
+def detect_faces(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p: None,
+                 cuts: list | None = None) -> list[list[list[float]]]:
     """Все лица в каждом сэмпле: [cx, cy, size, score, motion] (доли кадра).
-    motion — насколько изменился рот с прошлого сэмпла: у говорящего губы двигаются, у слушающего — нет (-1 — не видно)."""
+    motion — насколько изменился рот с прошлого сэмпла: у говорящего губы двигаются, у слушающего — нет (-1 — не видно).
+    cuts (если передан список) — сюда попадут склейки исходника [время, сила] с точностью до кадра."""
     if not os.path.exists(MODEL):
         return []
     sw, sh = meta["width"], meta["height"]
@@ -58,10 +78,20 @@ def detect_faces(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p:
     h = max(2, int(round(SMALL_W * sh / sw / 2)) * 2)
     k = bw / SMALL_W
     det = cv2.FaceDetectorYN.create(MODEL, "", (SMALL_W, h), score_threshold=0.6, nms_threshold=0.3, top_k=20)
+    vf = f"fps={FPS},scale={bw}:{bh}"
+    scene = cuts is not None and _has_scdet(ffmpeg)
+    if scene:
+        # Вторая ветка — каждый кадр крошечной копией в scdet: он пишет в журнал склейки с точным временем.
+        # Декодирование общее, так что это почти бесплатно (+4% к CPU прохода)
+        args = ["-filter_complex", f"[0:v]split[a][b];[a]{vf}[det];"
+                f"[b]scale=64:36:flags=fast_bilinear,scdet=threshold={SCENE_SOFT},nullsink", "-map", "[det]"]
+    else:
+        args = ["-vf", vf]
+    log = tempfile.TemporaryFile() if scene else None  # журнал — в файл: из трубы его пришлось бы читать параллельно
     proc = subprocess.Popen(
-        [ffmpeg, "-v", "error", "-i", video_path, "-an", "-vf", f"fps={FPS},scale={bw}:{bh}",
+        [ffmpeg, "-hide_banner", "-nostats", "-v", "info" if scene else "error", "-i", video_path, "-an", *args,
          "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
-        stdout=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=log,
     )
     frame_bytes = bw * bh * 3
     total = max(1, int(meta["duration"] * FPS))
@@ -92,6 +122,14 @@ def detect_faces(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p:
         if i % 25 == 0:
             on_progress(min(i / total, 1.0))
     proc.wait()
+    if log is not None:
+        log.seek(0)
+        text = log.read().decode("utf-8", "replace")
+        log.close()
+        found = re.findall(r"lavfi\.scd\.score: ([\d.]+), lavfi\.scd\.time: ([\d.]+)", text)
+        # время — вниз до миллисекунды: точка перескока не позже первого кадра нового плана
+        cuts.extend([math.floor(float(t) * 1000 + 1e-6) / 1000, round(float(s), 1)]  # type: ignore[union-attr]
+                    for s, t in found if float(t) > 0.05)
     return frames
 
 
@@ -270,46 +308,63 @@ def speaker_path(frames: list, words: list[dict], meta: dict, crop_frac: float) 
             shots.append([max(0.0, a - 0.12), who])
     if not shots:
         return {"points": None, "speakers": people}
-    shots[0][0] = 0.0
-    # Короткие планы (реплика «угу») не показываем — остаёмся на предыдущем
-    merged: list[list] = []
-    for k, (t, who) in enumerate(shots):
-        nxt = shots[k + 1][0] if k + 1 < len(shots) else n / FPS
-        if merged and (nxt - t < 1.4 or merged[-1][1] == who):
-            continue
-        merged.append([t, who])
-
+    merged = calm_shots(shots, n / FPS)
     lo, hi = crop_frac / 2, 1 - crop_frac / 2
     pos = [(min(max(p["x"], lo), hi) - lo) / ((hi - lo) or 1) for p in people]
-    points: list[list[float]] = []
-    for t, who in merged:
-        if points:
-            points.append([round(t - 0.001, 3), points[-1][1]])
-        points.append([round(t, 3), round(pos[who], 4)])
     return {
-        "points": points,
+        "points": _shot_points(merged, pos),
         "fy": round(float(np.median([p["y"] for p in people])), 4),
         "speakers": people,
         "shots": [[round(t, 2), w] for t, w in merged],
         "mode": "speaker",
+        "v": TRACK_VERSION,
     }
+
+
+SHOT_MIN = 2.5  # план говорящего не короче 2.5 с: чаще — камера мечется
+SHOT_BOUNCE = 4.0  # вставка другого человека короче 4 с между планами одного и того же — не показываем (без пинг-понга)
+
+
+def calm_shots(shots: list[list], end: float) -> list[list]:
+    """Планы [начало, кто] без суеты: короткие реплики («угу», «да») и возвраты туда-обратно убираем —
+    остаёмся на том, кто говорит дольше. Повторяем, пока есть что убрать: после склейки двух планов
+    в один может появиться новый «пинг-понг»."""
+    out = [[float(t), int(w)] for t, w in shots]
+    while True:
+        out = [s for k, s in enumerate(out) if k == 0 or s[1] != out[k - 1][1]]  # подряд один и тот же — один план
+        drop = None
+        for k in range(len(out)):
+            dur = (out[k + 1][0] if k + 1 < len(out) else end) - out[k][0]
+            bounce = 0 < k < len(out) - 1 and out[k - 1][1] == out[k + 1][1] and dur < SHOT_BOUNCE
+            if len(out) > 1 and (dur < SHOT_MIN or bounce):
+                # самый короткий — первым: длинные планы вокруг него остаются как были
+                if drop is None or dur < drop[1]:
+                    drop = (k, dur)
+        if drop is None:
+            break
+        k = drop[0]
+        if k == 0:
+            out[1][0] = out[0][0]  # первый план короткий — с начала показываем следующего
+        del out[k]
+    if out:
+        out[0][0] = 0.0
+    return out
+
+
+def _shot_points(shots: list[list], pos: list[float]) -> list[list[float]]:
+    """Планы → точки пути: на смене говорящего кадр перескакивает (склейка, как на монтаже подкаста)."""
+    points: list[list[float]] = []
+    for t, who in shots:
+        if points:
+            points.append([round(t - 0.001, 3), points[-1][1]])
+        points.append([round(t, 3), round(pos[who], 4)])
+    return points
 
 
 def _median(xs: np.ndarray, k: int = 5) -> np.ndarray:
     pad = k // 2
     padded = np.pad(xs, pad, mode="edge")
     return np.array([np.median(padded[i : i + k]) for i in range(len(xs))])
-
-
-def _smooth(xs: np.ndarray, sigma: float) -> np.ndarray:
-    """Гауссово сглаживание без сдвига во времени."""
-    if len(xs) < 3:
-        return xs
-    r = int(sigma * 3)
-    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
-    k /= k.sum()
-    padded = np.pad(xs, r, mode="edge")
-    return np.convolve(padded, k, mode="valid")
 
 
 def _simplify(points: list[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
@@ -328,54 +383,204 @@ def _simplify(points: list[tuple[float, float]], tol: float) -> list[tuple[float
     return _simplify(points[: idx + 1], tol)[:-1] + _simplify(points[idx:], tol)
 
 
-def camera_path(samples: list, crop_frac: float) -> dict | None:
-    """Путь кадра: {"points": [[t, p]...], "fy": высота лица}. None — лиц нет."""
+def thin(points: list[list[float]], limit: int = 300) -> list[list[float]]:
+    """Не больше limit точек — для выражения FFmpeg (длина командной строки). Обычному клипу хватает с запасом;
+    у очень длинного проезды становятся чуть грубее, склейки остаются склейками."""
+    tol = 0.002
+    while len(points) > limit:
+        points = [[t, v] for t, v in _simplify([(t, v) for t, v in points], tol)]
+        tol *= 2
+    return points
+
+
+# Версия пути камеры: поменяли логику — app.py пересчитывает путь старых проектов (детектор заново не гоняем)
+TRACK_VERSION = 2
+HOLD_ZONE = 0.15  # лицо гуляет ±15% ширины кадра от центра — камера стоит намертво
+SAFE_ZONE = 0.3  # дальше лицо уже уходит за край — едем сразу, не дожидаясь паузы
+SUSTAIN = 1.0  # лицо вне зоны дольше 1 с — значит, сместилось; короче — жест, поворот головы, сбой детектора
+SETTLE = 1.6  # куда ехать — туда, где лицо будет ближайшие 1.6 с (видео известно целиком)
+MIN_HOLD = 1.2  # после проезда стоим хотя бы столько: без пинг-понга
+REVERSE_GAP = 3.0  # назад, откуда только что приехали, — не раньше чем через 3 с (если лицо не уходит за край)
+MOVE_MIN, MOVE_MAX = 0.5, 0.9  # проезд с разгоном и торможением: 0.5 с на короткий, 0.9 с на длинный
+MOVE_SMALL = 0.08  # ближе 8% ширины кадра не едем вовсе
+WHIP = 1.0  # проезд дальше ширины кадра выглядел бы «вжухом» — вместо него режем
+JUMP = 0.2  # перескок лица больше 0.2 ширины исходника — склейка, даже если scdet её не заметил
+
+
+def _eased(t0: float, p0: float, t1: float, p1: float, px: float) -> list[list[float]]:
+    """Плавный проезд p0 → p1 (разгон и торможение по косинусу) — точками, между ними по прямой.
+    Точек тем больше, чем длиннее проезд в пикселях готового кадра (px): 6–12 отрезков — скорость
+    нарастает ступеньками не больше 2–3 px за кадр, рывка на старте нет."""
+    n = min(max(math.ceil(px / 30), 6), 12)
+    return [[round(t0 + (t1 - t0) * k / n, 3), round(p0 + (p1 - p0) * (1 - math.cos(math.pi * k / n)) / 2, 4)]
+            for k in range(n + 1)]
+
+
+def _scene_starts(xs: np.ndarray, cuts: list | None, step: float) -> list[tuple[int, float]]:
+    """Склейки исходника: (первый сэмпл нового плана, точное время перескока кадра).
+    Сильные склейки scdet — всегда. Слабая отметка scdet (наезд монтажёра, похожий план) — склейка, если лицо
+    в этот момент перескочило больше чем на step. Перескок лица больше JUMP — склейка и без scdet (время — по сэмплу).
+    Сэмпл i — последний кадр исходника до (i + 0.5) / FPS (так отдаёт кадры фильтр fps), поэтому
+    склейка в момент t уже видна в сэмпле ceil(t·FPS − 0.5)."""
+    marks = sorted((float(t), float(s)) for t, s in (cuts or []))
+    out: dict[int, float] = {}
+    for t, s in marks:
+        if s >= SCENE_HARD:
+            out.setdefault(max(1, math.ceil(t * FPS - 0.5 + 1e-6)), t)
+    x3, x5 = _median(xs, 3), _median(xs, 5)  # одиночный промах детектора — не склейка
+    for k in range(1, len(xs)):
+        if any(abs(j - k) <= 1 for j in out):
+            continue
+        near = [t for t, _ in marks if (k - 1) / FPS + 0.03 < t <= k / FPS + 0.1]
+        if near and abs(x3[k] - x3[k - 1]) > step:  # scdet подтверждает — хватит и короткого плана в 2 сэмпла
+            out[k] = near[-1]
+        elif abs(x5[k] - x5[k - 1]) > JUMP:
+            out[k] = k / FPS
+    return sorted((k, t) for k, t in out.items() if k < len(xs))
+
+
+def camera_path(samples: list, crop_frac: float, cuts: list | None = None, hold: float = HOLD_ZONE) -> dict | None:
+    """Путь кадра: {"points": [[t, p]...], "fy": высота лица, "v": TRACK_VERSION}. None — лиц нет.
+    cuts — склейки исходника [время, сила] от scdet (detect_faces), если есть; hold — удобная зона (доля кадра)."""
     found = [s for s in samples if s]
     if not found or len(found) < max(3, len(samples) * 0.08):
         return None
     fy = float(np.median([s[2] for s in found]))
     if crop_frac >= 0.999:  # вертикальное видео — ехать некуда
-        return {"points": [[0.0, 0.5]], "fy": round(fy, 4)}
+        return {"points": [[0.0, 0.5]], "fy": round(fy, 4), "v": TRACK_VERSION}
 
     # Пропуски: держим последнее известное положение (камера не дёргается, пока лицо потерялось)
-    xs = np.empty(len(samples))
+    n = len(samples)
+    xs = np.empty(n)
     last = found[0][1]
     for k, s in enumerate(samples):
         if s:
             last = s[1]
         xs[k] = last
-    xs = _median(xs, 5)
+    w = crop_frac
+    lo, hi = w / 2, 1 - w / 2
+    # Центр кадра дальше lo/hi не уходит (упирается в край исходника) — там и считаем, где лицо:
+    # лицо у самого края исходника двигается, а кадр всё равно стоит
+    xs = np.clip(xs, lo, hi)
+    zone, safe = hold * w, SAFE_ZONE * w
+    sustain = max(1, round(SUSTAIN * FPS))
 
-    # Резкий перескок (склейка в исходнике) — новый отрезок пути
-    cuts = [0] + [k for k in range(1, len(xs)) if abs(xs[k] - xs[k - 1]) > 0.2] + [len(xs)]
-    dz = 0.18 * crop_frac  # мёртвая зона: лицо может гулять ±18% ширины кадра
-    path = np.empty(len(xs))
-    for a, b in zip(cuts, cuts[1:]):
-        c = xs[a]
-        seg = np.empty(b - a)
-        for k in range(a, b):
-            if xs[k] > c + dz:
-                c = xs[k] - dz
-            elif xs[k] < c - dz:
-                c = xs[k] + dz
-            seg[k - a] = c
-        path[a:b] = _smooth(seg, sigma=FPS * 0.6)
-
-    lo, hi = crop_frac / 2, 1 - crop_frac / 2
-    p = (np.clip(path, lo, hi) - lo) / ((hi - lo) or 1)
+    def pos(c: float) -> float:
+        return round((c - lo) / ((hi - lo) or 1), 4)
 
     points: list[list[float]] = []
-    for a, b in zip(cuts, cuts[1:]):
-        seg = [(k / FPS, float(p[k])) for k in range(a, b)]
-        simple = _simplify(seg, tol=0.004)
-        if points and simple:  # склейка: мгновенный перескок
-            points.append([round(simple[0][0] - 0.001, 3), points[-1][1]])
-        points += [[round(t, 3), round(v, 4)] for t, v in simple]
-    tol = 0.004
-    while len(points) > 400:  # для выражения FFmpeg держим разумное число точек
-        tol *= 2
-        points = [[round(t, 3), round(v, 4)] for t, v in _simplify([tuple(x) for x in points], tol)]
-    return {"points": points, "fy": round(fy, 4)}
+    bounds = [(0, 0.0)] + _scene_starts(xs, cuts, zone) + [(n, n / FPS)]
+    c = 0.0
+    last_dir, last_end = 0.0, -1e9  # куда и когда закончился прошлый проезд
+    for (a, ta), (b, tb) in zip(bounds, bounds[1:]):
+        if b <= a:
+            continue
+        x3 = _median(xs[a:b], 3)  # одиночные выбросы детектора не в счёт
+        xr = _median(xs[a:b], 2 * sustain - 1)  # без отлучек короче SUSTAIN — по нему выбираем, где встать
+
+        def target_at(i: int) -> float:
+            """Куда встать: туда, где лицо будет ближайшие SETTLE секунд, — но так, чтобы оно и дальше
+            как можно дольше оставалось в зоне (лицо качается туда-сюда — встаём посередине, а не гоняемся)."""
+            ahead = xr[i : i + round(6 * FPS)]
+            j = 1
+            while j < len(ahead) and ahead[: j + 1].max() - ahead[: j + 1].min() <= 2 * zone:
+                j += 1
+            settle = float(np.median(x3[i : i + max(2, round(SETTLE * FPS))]))
+            return float(min(max(settle, ahead[:j].max() - zone), ahead[:j].min() + zone))
+
+        # Начало плана. На склейке кадр перескакивает, только если лицо вне зоны
+        # или само лицо сменило место (новый план того же человека) — иначе склейка в контенте за спиной
+        # (запись экрана, вставка) дёрнула бы неподвижного человека
+        target = target_at(0)
+        if not points:
+            c = target
+            points.append([0.0, pos(c)])
+        else:
+            before = float(np.median(xs[max(0, a - 3) : a]))
+            jumped = abs(float(np.median(xs[a : a + 3])) - before) > 0.04 * w
+            if abs(target - c) > zone or (jumped and abs(target - c) > 0.03 * w):
+                # проезд, не доехавший до склейки, обрываем там, где его застала склейка
+                at = round(position_at(ta - 0.001, points), 4)
+                points = [p for p in points if p[0] < ta - 0.001]
+                points += [[round(ta - 0.001, 3), at], [round(ta, 3), pos(target)]]
+                c, last_dir = target, 0.0
+        free = ta  # раньше этого времени новый проезд не начинаем
+        k = 0
+        while k < b - a:
+            t = (a + k) / FPS
+            # «Надолго»: лицо вне зоны все ближайшие SUSTAIN секунд (до склейки их должно хватить)
+            away = k + sustain <= b - a and all(abs(v - c) > zone for v in x3[k : k + sustain])
+            danger = k + 2 <= b - a and all(abs(v - c) > safe for v in x3[k : k + 2])  # почти за краем — хватит 0.4 с
+            if not (danger or (away and t >= free)):
+                k += 1
+                continue
+            target = target_at(k)
+            d = target - c
+            # Обратно туда, откуда только что приехали, — не сразу: так камера не качается за лицом
+            back = d * last_dir < 0 and t - last_end < REVERSE_GAP
+            t0 = max(t - 0.1, points[-1][0], 0.0 if danger else free)
+            # подвинуться чуть-чуть — та же дрожь; перед самой склейкой не едем — склейка и так переставит кадр
+            if abs(d) < MOVE_SMALL * w or (back and not danger) or (b < n and tb - t0 < MOVE_MIN + 0.1):
+                k += 1
+                continue
+            if abs(d) > WHIP * w:
+                points += [[round(t0, 3), pos(c)], [round(t0 + 0.001, 3), pos(target)]]
+                t1 = t0
+            else:
+                t1 = t0 + min(max(MOVE_MIN + 0.5 * abs(d) / w, MOVE_MIN), MOVE_MAX)
+                moved = _eased(t0, pos(c), t1, pos(target), abs(d) / w * 1080)
+                points += moved[1:] if points[-1][0] >= moved[0][0] else moved
+            c, last_dir, last_end = target, math.copysign(1.0, d), t1
+            free = t1 + MIN_HOLD
+            k = max(k + 1, math.ceil(t1 * FPS) - a)  # пока едем, лицо не проверяем
+    # Точка между двумя такими же — лишняя (кадр стоит и так)
+    slim: list[list[float]] = []
+    for k, p in enumerate(points):
+        if 0 < k < len(points) - 1 and p[1] == slim[-1][1] == points[k + 1][1]:
+            continue
+        slim.append(p)
+    if len(slim) == 1:  # весь ролик кадр стоит — путь всё равно путь (render.py и превью ведут кадр по нему)
+        slim.append([round(n / FPS, 3), slim[0][1]])
+    return {"points": slim, "fy": round(fy, 4), "v": TRACK_VERSION}
+
+
+# Прежний путь сглажен и отстаёт от лица (догоняет его ~1 с): смотрим по нему на секунду вперёд.
+# Зона — та же, что у нового пути: уже (0.12) — на 0a67b8156719 лишний проезд, а лицо к центру ближе не становится
+RECALM_ZONE, RECALM_LEAD = HOLD_ZONE, 1.0
+
+
+def recalm(track: dict | None, crop_frac: float, duration: float) -> dict | None:
+    """Путь, посчитанный прежней логикой, — заново, «спокойным оператором». Для проектов, где сырых лиц
+    не сохранили: прежний путь и есть сглаженное положение лица, а его склейки — склейки исходника.
+    Детектор заново не гоняем — пересчёт мгновенный, превью и рилс получают один и тот же путь."""
+    if not track or track.get("v") == TRACK_VERSION:
+        return track
+    pts = track.get("points") or []
+    out = {**track, "v": TRACK_VERSION}
+    if len(pts) < 2:
+        return out
+    if track.get("mode") == "speaker":
+        shots = track.get("shots") or []
+        if not shots:
+            return out
+        spot = {}  # где стоял кадр на каждом участнике
+        for t, who in shots:
+            # shots хранятся с точностью 0.01 с, а перескок в points — 0.001: смотрим на 0.01 с позже — уже после
+            # перескока (план до следующего — не короче 1.4 с), иначе участнику достался бы кадр предыдущего
+            spot.setdefault(int(who), position_at(float(t) + 0.01, pts))
+        merged = calm_shots(shots, duration)
+        pos = [spot.get(k, 0.5) for k in range(max(spot) + 1)]
+        return {**out, "points": _shot_points(merged, pos), "shots": [[round(t, 2), w] for t, w in merged]}
+    lo, hi = crop_frac / 2, 1 - crop_frac / 2
+    cuts = [[t1, 99.0] for (t0, _), (t1, _) in zip(pts, pts[1:]) if t1 - t0 <= 0.0015]
+
+    def ahead(t: float) -> float:  # где прежний кадр будет через RECALM_LEAD — но не через склейку
+        nxt = [c for c, _ in cuts if t < c <= t + RECALM_LEAD]
+        return position_at(nxt[0] - 0.001 if nxt else t + RECALM_LEAD, pts)
+
+    samples = [[k / FPS, lo + ahead(k / FPS) * (hi - lo), track.get("fy", 0.4), 0.0] for k in range(int(duration * FPS) + 1)]
+    fresh = camera_path(samples, crop_frac, cuts, hold=RECALM_ZONE)
+    return {**out, "points": fresh["points"]} if fresh else out
 
 
 def position_at(t: float, points: list[list[float]]) -> float:

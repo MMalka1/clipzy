@@ -148,6 +148,17 @@ function mapTime(t: number, intervals: Range[]) {
   return acc;
 }
 
+/**
+ * Наезд на лицо: при увеличении z окно кадра (ширина 1/z) сдвигается так, чтобы точка f (лицо) встала в g, —
+ * насколько позволяет кадр (окно не выходит за края). Это zoom_window из render.py; здесь — та же точка
+ * в виде transform-origin для scale(z): origin o остаётся на месте, (o − начало окна)·z = o.
+ */
+function zoomOrigin(f: number, g: number, z: number) {
+  if (z <= 1.0001) return f;
+  const lo = Math.min(Math.max(f - g / z, 0), 1 - 1 / z);
+  return (lo * z) / (z - 1);
+}
+
 export default function Editor() {
   const t = editor[useLocale()];
   const [stage, setStage] = useState<Stage>("upload");
@@ -581,9 +592,9 @@ export default function Editor() {
 
   const faceX = clip?.faceX ?? job?.faceX ?? null;
   const faceY = clip?.faceY ?? job?.faceY ?? null;
-  // Кадр 9:16 и точка, в которую наезжает зум, — та же математика, что в render.py
+  // Кадр 9:16 и куда наезжает зум (на лицо), — та же математика, что в render.py
   const canvas = CANVAS[s.aspect];
-  const { objectPosition, focus, frame, faceOut, follow } = useMemo(() => {
+  const { objectPosition, aim, frame, faceOut, follow } = useMemo(() => {
     const sw = job?.width ?? 1920;
     const sh = job?.height ?? 1080;
     const r = canvas.w / canvas.h;
@@ -603,15 +614,18 @@ export default function Editor() {
     const cx = auto ? Math.min(Math.max(faceX! * sw - cw / 2, 0), sw - cw) : ((sw - cw) * s.cropX) / 100;
     // Слежение: кадр ведёт спикера; путь считался для окна 9:16 — пересчитываем под текущее окно
     const p = follow ? retarget(trackAt(time, points), trackFrac(sw, sh), cw / sw) : sw - cw < 1 ? 0.5 : cx / (sw - cw);
-    const fx = auto && !follow ? Math.min(Math.max((faceX! * sw - cx) / cw, 0.15), 0.85) : 0.5;
     // По вертикали окно держит лицо, если есть запас (вертикальное видео в горизонтальном кадре)
     const cy = faceY != null && sh - ch > 2 ? Math.min(Math.max(faceY * sh - ch * 0.42, 0), sh - ch) : (sh - ch) / 2;
     const py = sh - ch > 0.5 ? cy / (sh - ch) : 0.5;
     const fyRaw = ((faceY ?? 0.38) * sh - cy) / ch;
-    const fy = k < 0.999 ? Math.min(Math.max(fyRaw, 0.05), 0.95) : Math.min(Math.max(fyRaw, 0.2), 0.7);
+    // Наезд — на лицо (zoom_focus в render.py): где лицо в кадре (fx, fy) и куда встаёт при наезде (gx, gy).
+    // При слежении кадр сам держит лицо около центра
+    const fx = auto && !follow ? Math.min(Math.max((faceX! * sw - cx) / cw, 0), 1) : 0.5;
+    const fy = Math.min(Math.max(fyRaw, 0), 1);
+    const gy = k < 0.999 ? Math.min(Math.max(fy, 0.05), 0.95) : Math.min(Math.max(fy, 0.2), 0.7);
     // Где лицо в готовом кадре — по нему хук обходит лицо (как в render.py)
     const faceOut = faceY == null ? null : (1 - frame.h) / 2 + fyRaw * frame.h;
-    return { objectPosition: `${p * 100}% ${py * 100}%`, focus: `${fx * 100}% ${fy * 100}%`, frame, faceOut, follow };
+    return { objectPosition: `${p * 100}% ${py * 100}%`, aim: { fx, fy, gx: 0.5, gy }, frame, faceOut, follow };
   }, [s.autoCrop, s.cropX, s.frameScale, faceX, faceY, job?.width, job?.height, job?.track, time, canvas]);
 
   /* ——— Звук превью: эффекты через WebAudio, музыка через <audio> ——— */
@@ -730,6 +744,8 @@ export default function Editor() {
     return { shots: toOut(job?.plan?.shots ?? []), accents: toOut(job?.plan?.accents ?? []) };
   }, [job?.plan, intervals, range.start, range.end]);
   const zoom = s.zoom ? zoomAt(outNow, outPlan.shots, outPlan.accents) : 1;
+  // Точка, вокруг которой превью увеличивает кадр (transform-origin): лицо встаёт туда же, что и в рилсе
+  const focus = `${zoomOrigin(aim.fx, aim.gx, zoom) * 100}% ${zoomOrigin(aim.fy, aim.gy, zoom) * 100}%`;
   // «Экран пополам» — только если движок нашёл двоих участников
   const speakers = job?.speakers;
   // Окна участников — как split_panels в движке: в 16:9 рядом (половина ширины), иначе друг над другом

@@ -142,6 +142,55 @@ def map_time(t: float, intervals) -> float:
     return acc
 
 
+def video_clock(src: str, intervals, audio: bool, fps: int = 30):
+    """Где кадры исходника оказываются в готовом рилсе — с точностью до кадра. None — не вышло (тогда map_time).
+    map_time — время звука, а картинка от него на кадр-другой отходит: trim начинает кусок с первого кадра не раньше
+    границы (setpts=PTS-STARTPTS), concat ставит следующий кусок туда, где кончилась более длинная из дорожек,
+    fps=30 кладёт кадр в ближайший слот. Повторяем ровно это по меткам кадров исходника (ffprobe читает пакеты
+    без декодирования — около 0.1 с). Нужно камере: перескок на склейке исходника — ровно на её кадре, а не кадром
+    раньше или позже (вспышка: новый план в старом окне).
+    Возвращает (at(k, s) — момент рилса для времени исходника s внутри куска k; cut(k, s) — момент между последним
+    кадром рилса до кадра s и первым с ним; None — кадра s в куске нет)."""
+    import bisect
+
+    lo, hi = intervals[0][0], intervals[-1][1]
+    try:
+        out = subprocess.run(
+            [tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-read_intervals", f"{max(lo - 2, 0):.3f}%{hi + 1:.3f}",
+             "-show_entries", "packet=pts_time:format=start_time", "-of", "json", src],
+            capture_output=True, text=True, timeout=60,
+        )
+        info = json.loads(out.stdout)
+        t0 = float(info.get("format", {}).get("start_time") or 0)  # FFmpeg отсчитывает время от начала файла
+        times = sorted(float(p["pts_time"]) - t0 for p in info.get("packets", []) if p.get("pts_time") not in (None, "N/A"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if len(times) < 2:
+        return None
+    segs = []
+    reel = 0.0
+    for a, b in intervals:
+        fr = times[bisect.bisect_left(times, a - 1e-6) : bisect.bisect_left(times, b - 1e-6)]  # trim: a ≤ t < b
+        segs.append((reel, fr))
+        n = len(fr)
+        vend = (fr[-1] - fr[0]) * n / (n - 1) if n > 1 else 0.0  # конец куска у concat: средняя длительность кадра
+        reel += max(vend, b - a) if audio else vend
+
+    def at(k: int, s: float) -> float:
+        r, fr = segs[k]
+        return r + max(s - fr[0], 0.0) if fr else r + max(s - intervals[k][0], 0.0)
+
+    def cut(k: int, s: float) -> float | None:
+        r, fr = segs[k]
+        i = bisect.bisect_left(fr, s - 1e-6)
+        if i >= len(fr):
+            return None
+        slot = math.floor((r + fr[i] - fr[0]) * fps + 0.5)  # fps=30: в ближайший слот (половина — вверх)
+        return (slot - 0.5) / fps
+
+    return at, cut
+
+
 # ——— субтитры ———
 def build_caption_track(phrases, intervals, opts, workdir) -> tuple[str, list[tuple[float, float]]]:
     """PNG на каждое состояние субтитра + ffconcat-файл с длительностями. Возвращает путь и окна фраз."""
@@ -233,6 +282,42 @@ def frame_window(sw: int, sh: int, ow: int, oh: int, req: dict) -> dict:
     else:
         cy = int((sh - ch) / 2)
     return {"cw": cw, "ch": ch, "cx": cx, "cy": cy, "fg_w": fg_w, "fg_h": fg_h, "k": k}
+
+
+def zoom_focus(req: dict, sw: int, sh: int, fw: dict) -> tuple[float, float, float, float]:
+    """Наезд — на лицо. (fx, fy) — где лицо в кадре до наезда, (gx, gy) — куда его поставить при наезде (доли кадра):
+    по горизонтали — в центр, по вертикали — на ту же высоту, но не выше 20% и не ниже 70% кадра (в режиме «целиком» —
+    5–95%: лицо может быть где угодно). Без лица — центр кадра и 38% высоты. При слежении render_clip ставит fx = 0.5:
+    кадр сам держит лицо около центра. Та же математика — в Editor.tsx (aim в расчёте кадра)."""
+    face_y = float(req["faceY"]) if req.get("faceY") is not None else 0.38
+    fy = min(max((face_y * sh - fw["cy"]) / fw["ch"], 0.0), 1.0)
+    fx = min(max((float(req["faceX"]) * sw - fw["cx"]) / fw["cw"], 0.0), 1.0) if req.get("faceX") is not None else 0.5
+    band = (0.2, 0.7) if fw["k"] >= 0.999 else (0.05, 0.95)
+    return fx, fy, 0.5, min(max(fy, band[0]), band[1])
+
+
+def zoom_window(f: float, g: float, z: float) -> float:
+    """Начало окна наезда (доля кадра) при увеличении z: точка f кадра (лицо) встаёт в точку g, насколько позволяет
+    кадр — окно шириной 1/z не выходит за края. f == g — лицо стоит на месте, кадр растёт вокруг него.
+    Та же формула — zoomOrigin() в Editor.tsx; в рилсе её считает выражение zoom_crop()."""
+    return min(max(f - g / z, 0.0), 1 - 1 / z)
+
+
+def zoom_crop(scaled: str, size: int, f: float, g: float) -> str:
+    """Выражение FFmpeg для x (или y) кропа после scale: zoom_window в пикселях увеличенного кадра.
+    scaled — размер увеличенного кадра выражением (zoom_size, то же, что у scale), а не iw/ih: у crop это размер ПЕРВОГО
+    кадра — когда scale с eval=frame меняет размер на ходу, FFmpeg их не обновляет, и наезд съезжал в левый верхний угол.
+    По настоящему (чётному) размеру лицо встаёт в g точно, без ошибки округления."""
+    return f"'st(0,{scaled});clip({f:.4f}*ld(0)-{g * size:.2f},0,ld(0)-{size})'"
+
+
+def zoom_size(z: str, w: int, h: int) -> tuple[str, str]:
+    """Размер кадра w×h, увеличенного в z раз: ширина — до чётного (центр кадра — в целом пикселе, лицо при слежении
+    не дрожит на ±0.5 px; с нечётными размерами подрагивало чаще), высота — по этой ширине, тоже до чётного.
+    Высота от ширины, а не от z: размер меняется только вместе с шириной — вдвое реже, а на каждую смену размера scale
+    заново настраивает масштабирование. С высотой от z рилс собирался на 12–18% дольше, а лицо и края стоят так же."""
+    zw = f"trunc({w}*({z})/2)*2"
+    return zw, f"trunc({zw}*{h}/{w}/2)*2"
 
 
 HOOK_FADE = 0.15  # хук уходит за 0.15 с (как hookOpacity в превью)
@@ -352,24 +437,39 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     fw = frame_window(sw, sh, OW, OH, req)
     cw, ch, cx, cy, fg_w, fg_h, k = fw["cw"], fw["ch"], fw["cx"], fw["cy"], fw["fg_w"], fw["fg_h"], fw["k"]
     blur_bg = fg_w < OW - 1 or fg_h < OH - 1
-    # Точка, в которую наезжает зум: лицо внутри кадра (0..1)
-    face_y = float(req["faceY"]) if req.get("faceY") is not None else 0.38
-    focus_x = min(max((float(req["faceX"]) * sw - cx) / cw, 0.15), 0.85) if req.get("faceX") is not None else 0.5
+    # Наезд — на лицо (zoom_focus): где оно в кадре и куда встаёт при наезде
+    fx, fy, gx, gy = zoom_focus(req, sw, sh, fw)
     # Слежение за лицом: кадр ведёт спикера по ходу клипа
     follow = req.get("faceX") is not None and track and len(track.get("points", [])) > 1 and sw - cw > 2
-    crop_x = str(cx)
+    fg_chain = f"crop={cw}:{ch}:{cx}:{cy},scale={fg_w}:{fg_h}:flags=lanczos"
     if follow:
         pts = []
-        for a, b in intervals:
+        jumps = any(q[0] - p[0] <= 0.0015 and start < q[0] < end for p, q in zip(track["points"], track["points"][1:]))
+        # Кадр ведём по времени картинки (video_clock), а перескоки — ровно между кадрами: на склейке исходника
+        # окно сменится вместе с планом. Без перескоков в клипе кадр на кадр не влияет — хватает map_time
+        clock = video_clock(src, intervals, meta.get("has_audio", True)) if jumps else None
+        for ki, (a, b) in enumerate(intervals):
             inner = [p for p in track["points"] if a < p[0] < b]
-            for t, p in [(a, face_track.position_at(a, track["points"]))] + inner + [(b, face_track.position_at(b, track["points"]))]:
-                # путь считался для окна 9:16 — для другого формата сохраняем центр кадра на лице
-                pts.append([round(map_time(t, intervals), 3), face_track.retarget(p, face_track.track_frac(sw, sh), cw / sw)])
-        crop_x = f"'{sw - cw}*({face_track.position_expr(pts)})'"
-        focus_x = 0.5  # лицо и так около центра кадра
-    focus_y = min(max((face_y * sh - cy) / ch, 0.2), 0.7)
-    if k < 0.999:  # в режиме «целиком» лицо может быть где угодно в кадре — наезжаем точно на него
-        focus_y = min(max((face_y * sh - cy) / ch, 0.05), 0.95)
+            seg = [[a, face_track.position_at(a, track["points"])]] + [list(p) for p in inner] + [[b, face_track.position_at(b, track["points"])]]
+            # путь считался для окна 9:16 — для другого формата сохраняем центр кадра на лице
+            out = [[clock[0](ki, t) if clock else map_time(t, intervals),
+                    face_track.retarget(p, face_track.track_frac(sw, sh), cw / sw)] for t, p in seg]
+            for j in range(2, len(seg) - 1):
+                if clock and seg[j][0] - seg[j - 1][0] <= 0.0015:  # перескок (склейка): [t − 0.001, было], [t, стало]
+                    at = clock[1](ki, seg[j][0])
+                    if at is not None:
+                        at = min(max(at, out[j - 2][0] + 0.002), out[j + 1][0] - 0.001)
+                        out[j - 1][0], out[j][0] = at - 0.001, at
+            pts += [[round(t, 3), p] for t, p in out]
+        x = f"{sw - cw}*({face_track.position_expr(face_track.thin(pts))})"
+        # Кадр едет с точностью до пикселя готового видео, а не исходника: окно на 2 px шире режем по чётному x,
+        # масштабируем и остаток добираем вторым кропом уже в готовом масштабе (exact — без округления до чётного).
+        # Одним кропом проезд шагал бы рывками по 2 px исходника — до 5 px на экране
+        x0 = f"min(2*floor(ld(0)/2),{(sw - cw - 2) // 2 * 2})"
+        w2 = math.ceil((cw + 2) * fg_w / cw / 2) * 2
+        fg_chain = (f"crop={cw + 2}:{ch}:'st(0,{x});{x0}':{cy},scale={w2}:{fg_h}:flags=lanczos,"
+                    f"crop={fg_w}:{fg_h}:'st(0,{x});min(max((ld(0)-{x0})*{w2 / (cw + 2):.6f},0),{w2 - fg_w})':0:exact=1")
+        fx = 0.5  # кадр сам держит лицо около центра
     plan = plan or {"shots": [], "accents": []}
     # «Экран пополам»: двое участников — друг над другом (вертикаль, квадрат) или рядом (горизонталь)
     split = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
@@ -447,17 +547,20 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
             f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={OH // 2 - 3}:w={OW}:h=6:color=black@0.85:t=fill[vb]")
     else:
         f.append(f"[vc]fps=30,setsar=1" + ("[vsrc];[vsrc]split[vfg0][vbg0]" if blur_bg else "[vfg0]"))
-        f.append(f"[vfg0]crop={cw}:{ch}:{crop_x}:{cy},scale={fg_w}:{fg_h}:flags=lanczos[vfg]")
+        f.append(f"[vfg0]{fg_chain}[vfg]")
     fg = "vfg"
 
     if split:
         pass
     elif req.get("zoom") and (plan["shots"] or plan["accents"]):
-        # Монтажный ритм: планы (джамп-кат), медленный наезд и плавные наезды на акцентах — к лицу
+        # Монтажный ритм: планы (джамп-кат), медленный наезд и плавные наезды на акцентах — к лицу.
+        # Кадр увеличиваем в z раз (zoom_size) и вырезаем окно по zoom_window (zoom_crop); кроп без округления
+        # до чётного (exact) — лицо встаёт в свою точку с точностью до пикселя
         z = edit_plan.zoom_expr(to_out(plan["shots"], start, end, intervals), to_out(plan["accents"], start, end, intervals))
+        zw, zh = zoom_size(z, fg_w, fg_h)
         f.append(
-            f"[{fg}]scale=w='trunc({fg_w}*({z})/2)*2':h='trunc(ow*{fg_h}/{fg_w}/2)*2':eval=frame:flags=bicubic,"
-            f"crop={fg_w}:{fg_h}:'(iw-{fg_w})*{focus_x:.3f}':'(ih-{fg_h})*{focus_y:.3f}'[vfgz]"
+            f"[{fg}]scale=w='{zw}':h='trunc(ow*{fg_h}/{fg_w}/2)*2':eval=frame:flags=bicubic,"
+            f"crop={fg_w}:{fg_h}:{zoom_crop(zw, fg_w, fx, gx)}:{zoom_crop(zh, fg_h, fy, gy)}:exact=1[vfgz]"
         )
         fg = "vfgz"
 
