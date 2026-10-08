@@ -24,7 +24,8 @@ const API = process.env.PLATEGA_API || "https://app.platega.io"; // PLATEGA_API 
 
 /** Что можно купить: только тарифы на 30 дней, без автопродления. */
 export const OFFERS = {
-  pro: { plan: "pro", days: 30, amount: 990, title: "Clipzy Pro на 30 дней" },
+  // ВРЕМЕННО 1 ₽ — проверка живой оплаты; после проверки вернуть 990
+  pro: { plan: "pro", days: 30, amount: 1, title: "Clipzy Pro на 30 дней" },
   studio: { plan: "studio", days: 30, amount: 2490, title: "Clipzy Studio на 30 дней" },
 } as const;
 export type OfferKey = keyof typeof OFFERS;
