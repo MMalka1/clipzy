@@ -114,7 +114,7 @@ def _groq(wav_path: str, on_progress, language: str | None) -> dict | None:
     try:
         import asr_groq
 
-        return asr_groq.transcribe(wav_path, on_progress=on_progress, language=language)
+        return asr_groq.transcribe(wav_path, on_progress=on_progress, language=language, local=_gap)
     except Exception as e:
         print(f"[whisper] Groq недоступен ({type(e).__name__}: {str(e).replace(key, '***')[:160]}), считаю локально",
               flush=True)
@@ -137,6 +137,11 @@ def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None =
     if shown[0]:  # Groq сдался на середине — локальный проход ведёт полосу дальше с того же места, а не с нуля
         base = shown[0]
         on_progress = lambda p: report(base + (1 - base) * p)  # noqa: E731
+    return _local(wav_path, on_progress, language)
+
+
+def _local(wav_path: str, on_progress, language: str | None) -> dict:
+    """Локальный faster-whisper: видеокарта, при любой ошибке CUDA — процессор."""
     for attempt in range(0 if DEVICE == "cpu" else 2):
         try:
             return _run(_load("cuda"), wav_path, on_progress, language)
@@ -150,3 +155,9 @@ def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None =
             print(f"[whisper] видеокарта недоступна ({e}), считаю на CPU", flush=True)
             break
     return _run(_load("cpu"), wav_path, on_progress, language)
+
+
+def _gap(wav_path: str, language: str | None) -> dict:
+    """Пропуск речи, который Groq не смог перераспознать (починка в asr_groq), — локально. Это секунды звука:
+    процессор почти не тратится. asr_groq получает эту функцию параметром — сам transcribe он не импортирует."""
+    return _local(wav_path, lambda p: None, language)
