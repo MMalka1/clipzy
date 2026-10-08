@@ -605,7 +605,10 @@ def _parse(data: dict, language: str | None, echo: str = "") -> tuple[list[dict]
         it["p"] = it["prob"] if it["prob"] is not None else _seg_p(segs[it["seg"]] if it["seg"] is not None else None)
         kept.append(it)
     dropped = [(s["start"] + s["end"]) / 2 for s, b in zip(segs, bad) if b]
-    return _glue(kept), dropped
+    # Groq бывает отдаёт сегменты внахлёст и не по порядку: сегменты — по времени, слова внутри — как у Whisper
+    order = {i: (s["start"], i) for i, s in enumerate(segs)}
+    kept.sort(key=lambda it: order.get(it["seg"], (it["start"], len(segs))))
+    return _monotonic(_glue(kept)), dropped
 
 
 def _merge(prev: list[dict], nxt: list[dict], lo: float, hi: float) -> list[dict]:
@@ -845,6 +848,32 @@ def _fit(part: list[dict], offset: float, lo: float, hi: float, words: list[dict
     return out
 
 
+def _monotonic(words: list[dict]) -> list[dict]:
+    """Начала слов — строго по возрастанию (на этом держится остальной движок), но без перестановки слов:
+    слово, которое Whisper поставил раньше предыдущего (так бывает у чисел), подтягиваем вплотную к нему."""
+    out, last = [], -1.0
+    for w in words:
+        if w["start"] <= last:
+            s = round(last + 0.001, 3)
+            w = {**w, "start": s, "end": max(w["end"], s)}
+        out.append(w)
+        last = w["start"]
+    return out
+
+
+def _splice(words: list[dict], blocks: list[list[dict]]) -> list[dict]:
+    """Дописанные куски — целыми блоками в порядке Whisper, каждый — после последнего слова, начавшегося до него.
+    Таймкоды чисел и коротких слов у Whisper бывают не по порядку: сортировка всех слов по времени переставляла
+    «до 2015 года» в «2015 до года» и перемешивала слова двух сегментов внахлёст."""
+    out = list(words)
+    for block in sorted((b for b in blocks if b), key=lambda b: b[0]["start"]):
+        i = len(out)
+        while i > 0 and out[i - 1]["start"] > block[0]["start"]:
+            i -= 1
+        out[i:i] = block
+    return out
+
+
 def _cut(wav: str, out: str, start: float, dur: float):
     """Кусок WAV для локального распознавания — тот же формат, что у render.extract_audio."""
     subprocess.run([_ffmpeg(), "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", wav, "-vn",
@@ -887,6 +916,7 @@ def _repair(wav: str, res: dict, total: float, tmp: str, vad: _Vad, st: dict, on
     status = st["status"]  # в главной строке журнала — код основного прохода, а не последней починки
     n_gaps = n_req = n_retry = n_local = n_lost = n_dropped = 0
     gap_sec, local_sec, added, skipped, errors = 0.0, 0.0, [], [], collections.Counter()
+    blocks: list[list[dict]] = []  # дописанные куски — для вставки целиком (_splice)
     try:
         speech = vad.result()
         gaps = _gaps(speech, words, total)
@@ -942,6 +972,7 @@ def _repair(wav: str, res: dict, total: float, tmp: str, vad: _Vad, st: dict, on
                 n_lost += 1
                 continue
             added += best[0]
+            blocks.append(best[0])
             n_dropped += best[1]
             if best[0]:
                 known = sorted(known + best[0], key=lambda w: w["start"])
@@ -956,7 +987,7 @@ def _repair(wav: str, res: dict, total: float, tmp: str, vad: _Vad, st: dict, on
     finally:
         st["status"] = status
     if added or n_dropped:
-        res = {**res, "words": sorted(words + added, key=lambda w: w["start"]), "dropped": res["dropped"] + n_dropped}
+        res = {**res, "words": _monotonic(_splice(res["words"], blocks)), "dropped": res["dropped"] + n_dropped}
     tail = ""
     if skipped:
         tail += f" · не чинили {len(skipped)}: " + ", ".join(f"{a:.0f}–{b:.0f}" for a, b in sorted(skipped)[:4])

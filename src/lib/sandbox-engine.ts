@@ -86,11 +86,10 @@ function engineEnv(): Record<string, string> {
     CLIPZY_RENDERS_PER_DAY: process.env.CLIPZY_RENDERS_PER_DAY || "30",
     CLIPZY_JOB_TTL_HOURS: "48",
     ...(process.env.GOOGLE_TRANSLATE_KEY ? { GOOGLE_TRANSLATE_KEY: process.env.GOOGLE_TRANSLATE_KEY } : {}),
-    // Расшифровка через Groq; нет ключа или Groq недоступен — движок считает сам.
-    // Пока Groq местами пропускает речь (лучшие моменты портятся) — по умолчанию считаем сами: CLIPZY_ASR=local.
-    // Включить Groq: в Vercel задать CLIPZY_ASR=groq
+    // Расшифровка через Groq (+ дорасшифровка пропущенных кусков); нет ключа или Groq недоступен — движок
+    // считает сам. Аварийно выключить Groq: в Vercel задать CLIPZY_ASR=local
     ...(process.env.GROQ_API_KEY ? { GROQ_API_KEY: process.env.GROQ_API_KEY.trim() } : {}),
-    CLIPZY_ASR: process.env.CLIPZY_ASR || "local",
+    CLIPZY_ASR: process.env.CLIPZY_ASR || "groq",
   };
 }
 
