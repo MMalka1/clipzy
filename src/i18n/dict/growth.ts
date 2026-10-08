@@ -3,11 +3,14 @@ import type { Dict } from "../config";
 /** Реклама и её измерение: баннер промокода, уведомление о cookie, страница /admin. */
 
 // 1 день, 2 дня, 5 дней, 11 дней, 21 день
-const ruDays = (n: number) => {
+const ruPlural = (n: number, one: string, few: string, many: string) => {
   const a = n % 10;
   const b = n % 100;
-  return a === 1 && b !== 11 ? "день" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "дня" : "дней";
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
 };
+const ruDays = (n: number) => ruPlural(n, "день", "дня", "дней");
+const ruPayments = (n: number) => `${n} ${ruPlural(n, "оплата", "оплаты", "оплат")}`;
+const enPayments = (n: number) => `${n} ${n === 1 ? "payment" : "payments"}`;
 const planName = (plan: string) => (plan ? plan[0].toUpperCase() + plan.slice(1) : "Pro");
 
 const ru = {
@@ -80,6 +83,92 @@ const ru = {
   admin: {
     metaTitle: "Статистика — Clipzy",
     title: "Статистика",
+    // Деньги: выручка, прибыль, подписчики (src/lib/revenue.ts)
+    money: {
+      title: "Деньги",
+      note: "Выручка — оплаты минус возвраты банка, по дате оплаты; дни и месяцы — по Москве. Проверочные оплаты создателя не считаются.",
+      asOf: (time: string) => `на ${time} МСК`,
+      kpi: {
+        revenue: (month: string) => `Выручка за ${month}`,
+        profit: (month: string) => `Прибыль за ${month}`,
+        profitNote: "после комиссии, налога и расходов",
+        payers: "Платящих сейчас",
+        mrr: "MRR",
+        mrrNote: "если все продлят по цене 30 дней",
+        conversion: "Конверсия в оплату",
+        conversionNote: (paying: number, registered: number) => `${paying} из ${registered} зарегистрированных`,
+      },
+      payments: ruPayments,
+      refunds: (n: number, sum: string) => `возвратов ${n} на ${sum}`,
+      byPlans: (pro: number, studio: number) => `Pro ${pro} · Studio ${studio}`,
+      trialToo: (n: number) => `ещё ${n} по промокоду`,
+      periods: { today: "Сегодня", week: "7 дней", d30: "30 дней", month: "Этот месяц", all: "За всё время" },
+      chart: {
+        title: "Выручка по дням",
+        note: "30 дней, включая сегодня. Наведите на столбик, нажмите на него или выберите клавишей Tab — появится сумма.",
+        total: (sum: string) => `${sum} за 30 дней`,
+        today: "сегодня",
+        empty: "За 30 дней оплат не было",
+        table: "Таблица по дням",
+        cols: { day: "День", revenue: "Выручка", payments: "Оплат" },
+        payments: ruPayments,
+      },
+      byPlan: {
+        title: "По тарифам",
+        cols: { plan: "Тариф", month: "Этот месяц", d30: "30 дней", all: "Всё время" },
+        total: "Итого",
+      },
+      details: {
+        title: "Платежи и клиенты",
+        payments30: "Оплат за 30 дней",
+        firstRepeat: (first: number, repeat: number) => `первых ${first} · повторных ${repeat}`,
+        payers30: "Платили за 30 дней",
+        payersAll: (n: number) => `за всё время — ${n}`,
+        arppu: "ARPPU за 30 дней",
+        arppuNote: (all: string) => `средняя выручка на платящего; за всё время — ${all}`,
+        refunds30: "Возвраты банка за 30 дней",
+        refundsNote: (sum: string, n: number, sumAll: string) => `${sum}; за всё время — ${n} на ${sumAll}`,
+        checkout: "Дошли до оплаты",
+        checkoutNote: (paid: number, created: number) => `${paid} из ${created} открытых платёжек за 30 дней`,
+        registered: "Зарегистрированы",
+        registeredNote: (n: number) => `+${n} за 30 дней, без гостей`,
+        trial: "По промокоду сейчас",
+        lifetime: "Тариф без срока",
+        lifetimeNote: "выдан вручную или куплен навсегда; в MRR не входит",
+        creatorTests: "Проверки создателя",
+        creatorTestsNote: (sum: string) => `${sum}, в выручку не входят`,
+      },
+      profit: {
+        title: "Прибыль",
+        month: "Этот месяц",
+        monthDays: (days: number, of: number) => `${days} из ${of} ${of % 10 === 1 && of % 100 !== 11 ? "дня" : "дней"}`,
+        d30: "30 дней",
+        revenue: "Выручка",
+        fee: (pct: string) => `Комиссия Platega, ${pct}`,
+        tax: (pct: string) => `Налог, ${pct}`,
+        fixed: "Постоянные расходы",
+        profit: "Прибыль",
+        formula:
+          "Прибыль = выручка − комиссия Platega − налог − постоянные расходы. Комиссия и налог — проценты от выручки. Постоянные расходы делятся по дням: день стоит месячную сумму, делённую на число дней в его месяце. Например, за 9 дней октября берётся 9/31 суммы; сегодняшний день считается целым.",
+      },
+      costs: {
+        title: "Расходы",
+        fill: "Заполните, чтобы прибыль была точной",
+        fee: "Комиссия Platega, %",
+        feeHint: "Сколько Platega удерживает с оплаты — в договоре или личном кабинете",
+        tax: "Налог, %",
+        taxHint: "Например, самозанятый платит 4 % с оплат физлиц и 6 % — с юрлиц. Ставку выбираете вы",
+        fixed: "Постоянные расходы в месяц, ₽",
+        fixedHint: "Сервер, домен, сервисы — всё, за что платите каждый месяц",
+        save: "Сохранить",
+        saved: "Сохранено, прибыль пересчитана",
+        errors: {
+          fee: "Комиссия — число от 0 до 50",
+          tax: "Налог — число от 0 до 50",
+          fixed: "Расходы — число от 0 до 10 000 000",
+        } as Record<string, string>,
+      },
+    },
     funnelTitle: "Воронка по источникам",
     funnelNote:
       "Регистрации, гостей и промокоды считает сервер, остальное присылает браузер — блокировщики рекламы могут немного занижать.",
@@ -217,6 +306,91 @@ const en: typeof ru = {
   admin: {
     metaTitle: "Stats — Clipzy",
     title: "Stats",
+    money: {
+      title: "Money",
+      note: "Revenue is payments minus bank refunds, by payment date; days and months are in Moscow time. The creator's test payments aren't counted.",
+      asOf: (time: string) => `as of ${time} Moscow time`,
+      kpi: {
+        revenue: (month: string) => `Revenue in ${month}`,
+        profit: (month: string) => `Profit in ${month}`,
+        profitNote: "after fees, tax and costs",
+        payers: "Paying now",
+        mrr: "MRR",
+        mrrNote: "if everyone renews at the 30-day price",
+        conversion: "Paid conversion",
+        conversionNote: (paying: number, registered: number) => `${paying} of ${registered} registered users`,
+      },
+      payments: enPayments,
+      refunds: (n: number, sum: string) => `${n} refunded, ${sum}`,
+      byPlans: (pro: number, studio: number) => `Pro ${pro} · Studio ${studio}`,
+      trialToo: (n: number) => `plus ${n} on a promo code`,
+      periods: { today: "Today", week: "7 days", d30: "30 days", month: "This month", all: "All time" },
+      chart: {
+        title: "Revenue by day",
+        note: "30 days including today. Hover over a bar, tap it or Tab to it to see the amount.",
+        total: (sum: string) => `${sum} in 30 days`,
+        today: "today",
+        empty: "No payments in the last 30 days",
+        table: "Table by day",
+        cols: { day: "Day", revenue: "Revenue", payments: "Payments" },
+        payments: enPayments,
+      },
+      byPlan: {
+        title: "By plan",
+        cols: { plan: "Plan", month: "This month", d30: "30 days", all: "All time" },
+        total: "Total",
+      },
+      details: {
+        title: "Payments and customers",
+        payments30: "Payments, 30 days",
+        firstRepeat: (first: number, repeat: number) => `${first} first · ${repeat} repeat`,
+        payers30: "Paid in 30 days",
+        payersAll: (n: number) => `all time: ${n}`,
+        arppu: "ARPPU, 30 days",
+        arppuNote: (all: string) => `average revenue per paying user; all time: ${all}`,
+        refunds30: "Bank refunds, 30 days",
+        refundsNote: (sum: string, n: number, sumAll: string) => `${sum}; all time: ${n}, ${sumAll}`,
+        checkout: "Completed checkout",
+        checkoutNote: (paid: number, created: number) => `${paid} of ${created} payment pages opened in 30 days`,
+        registered: "Registered",
+        registeredNote: (n: number) => `+${n} in 30 days, guests excluded`,
+        trial: "On a promo code now",
+        lifetime: "Plan with no end date",
+        lifetimeNote: "granted manually or bought for life; not in MRR",
+        creatorTests: "Creator's test payments",
+        creatorTestsNote: (sum: string) => `${sum}, not counted as revenue`,
+      },
+      profit: {
+        title: "Profit",
+        month: "This month",
+        monthDays: (days: number, of: number) => `${days} of ${of} days`,
+        d30: "30 days",
+        revenue: "Revenue",
+        fee: (pct: string) => `Platega fee, ${pct}`,
+        tax: (pct: string) => `Tax, ${pct}`,
+        fixed: "Fixed costs",
+        profit: "Profit",
+        formula:
+          "Profit = revenue − Platega fee − tax − fixed costs. The fee and tax are percentages of revenue. Fixed costs are split by day: each day costs the monthly amount divided by the number of days in its month. For example, 9 days of October take 9/31 of the amount; today counts as a full day.",
+      },
+      costs: {
+        title: "Costs",
+        fill: "Fill these in so profit is accurate",
+        fee: "Platega fee, %",
+        feeHint: "What Platega keeps from each payment — see your contract or dashboard",
+        tax: "Tax, %",
+        taxHint: "For example, a self-employed person in Russia pays 4% on payments from individuals and 6% from companies. You choose the rate",
+        fixed: "Fixed costs per month, ₽",
+        fixedHint: "Server, domain, services — everything you pay for monthly",
+        save: "Save",
+        saved: "Saved, profit recalculated",
+        errors: {
+          fee: "Fee: a number from 0 to 50",
+          tax: "Tax: a number from 0 to 50",
+          fixed: "Costs: a number from 0 to 10,000,000",
+        },
+      },
+    },
     funnelTitle: "Funnel by source",
     funnelNote: "Sign-ups, guests and promo codes are counted by the server, the rest comes from the browser — ad blockers may lower it a bit.",
     period: (days: number) => `Last ${days} ${days === 1 ? "day" : "days"}`,

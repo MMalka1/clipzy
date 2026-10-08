@@ -10,8 +10,10 @@ import { getLocale } from "@/i18n/server";
 import { normalizeCode } from "@/lib/attribution";
 import { auth, authReady } from "@/lib/auth";
 import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPayments, listPromoCodes } from "@/lib/db";
+import { getCosts, parseCosts, revenueStats, saveCosts } from "@/lib/revenue";
 import { SITE_URL } from "@/lib/support";
 import CopyLink from "./CopyLink";
+import Revenue from "./Revenue";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: growth[await getLocale()].admin.metaTitle, robots: { index: false, follow: false } };
@@ -98,17 +100,30 @@ async function endCode(formData: FormData) {
   revalidatePath("/admin");
 }
 
-/** Статистика рекламы и промокоды — только для создателя сервиса. Остальным страница «не найдена». */
+/** Комиссия, налог и постоянные расходы — для расчёта прибыли. */
+async function saveCostsAction(formData: FormData) {
+  "use server";
+  await requireCreator();
+  const parsed = parseCosts({ fee: formData.get("fee"), tax: formData.get("tax"), fixed: formData.get("fixed") });
+  if (!parsed.ok) redirect(`/admin?costs=${parsed.error}#costs`);
+  await saveCosts(parsed.costs);
+  revalidatePath("/admin");
+  redirect("/admin?costs=saved#costs");
+}
+
+/** Деньги, статистика рекламы и промокоды — только для создателя сервиса. Остальным страница «не найдена». */
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   await requireCreator();
   const locale = await getLocale();
   const t = growth[locale].admin;
   const params = await searchParams;
-  const [week, month, codes, payments] = await Promise.all([
+  const [week, month, codes, payments, money, costs] = await Promise.all([
     funnel(daysAgo(7)),
     funnel(daysAgo(30)),
     listPromoCodes(),
     listPayments(50),
+    revenueStats(),
+    getCosts(),
   ]);
   const date = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium", timeZone: "Europe/Moscow" });
   const dateTime = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
@@ -118,11 +133,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   });
   const rub = new Intl.NumberFormat("ru-RU");
   const created = typeof params.created === "string" ? normalizeCode(params.created) : null;
-  const error = typeof params.error === "string" ? t.errors[params.error] : undefined;
+  // Только свои ключи: ?error=constructor иначе достал бы метод объекта
+  const error = typeof params.error === "string" && Object.hasOwn(t.errors, params.error) ? t.errors[params.error] : undefined;
+  const costsNotice = typeof params.costs === "string" ? params.costs : undefined;
   const field = "h-10 w-full rounded-lg border border-line-strong bg-ink px-3 text-[15px] outline-none focus:border-dim";
 
   return (
-    <main className="paper min-h-dvh px-5 pb-16">
+    <main className="paper min-h-dvh px-4 pb-16 sm:px-5">
       <header className="mx-auto flex max-w-5xl items-center justify-between gap-4 py-5">
         <Logo label={landing[locale].logoHome} />
         <LangSwitch />
@@ -130,8 +147,11 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       <div className="mx-auto max-w-5xl">
         <h1 className="text-[34px] font-extrabold tracking-[-0.03em]">{t.title}</h1>
 
+        {/* Деньги: выручка, прибыль, подписчики */}
+        <Revenue stats={money} costs={costs} t={t.money} locale={locale} saveCostsAction={saveCostsAction} notice={costsNotice} />
+
         {/* Воронка: откуда пришли и до какого шага дошли */}
-        <section className="mt-8">
+        <section className="mt-12">
           <h2 className="text-xl font-bold">{t.funnelTitle}</h2>
           <p className="mt-1 max-w-2xl text-sm text-dim">{t.funnelNote}</p>
           <FunnelTable title={t.period(7)} rows={week} t={t} />

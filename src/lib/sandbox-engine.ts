@@ -57,12 +57,24 @@ function siteOrigins() {
   return [...new Set(urls.filter((u): u is string => Boolean(u)).map((u) => new URL(u).origin))].join(",");
 }
 
+/** Куда движок шлёт копию расхода (лимиты в профиле): только в продакшене, один адрес без пути и без переадресаций. */
+function siteUrl() {
+  if (process.env.CLIPZY_SITE_URL) return process.env.CLIPZY_SITE_URL;
+  if (ENV !== "production") return "";
+  const u =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.BETTER_AUTH_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  return u ? new URL(u).origin : "";
+}
+
 function engineEnv(): Record<string, string> {
   const secret = process.env.ENGINE_SECRET;
   if (!secret) throw new Error("ENGINE_SECRET не задан");
   return {
     ENGINE_SECRET: secret,
     CLIPZY_SITE_ORIGINS: siteOrigins(),
+    CLIPZY_SITE_URL: siteUrl(),
     CLIPZY_HOME: ROOT,
     HF_HOME: `${ROOT}/hf`,
     CLIPZY_DEVICE: "cpu",
@@ -74,6 +86,8 @@ function engineEnv(): Record<string, string> {
     CLIPZY_RENDERS_PER_DAY: process.env.CLIPZY_RENDERS_PER_DAY || "30",
     CLIPZY_JOB_TTL_HOURS: "48",
     ...(process.env.GOOGLE_TRANSLATE_KEY ? { GOOGLE_TRANSLATE_KEY: process.env.GOOGLE_TRANSLATE_KEY } : {}),
+    // Расшифровка через Groq; нет ключа или Groq недоступен — движок считает сам
+    ...(process.env.GROQ_API_KEY ? { GROQ_API_KEY: process.env.GROQ_API_KEY.trim() } : {}),
   };
 }
 
@@ -97,7 +111,11 @@ function loadBundle(): Promise<Bundle> {
     await walk("");
     files.sort((a, b) => a.path.localeCompare(b.path));
     const env = engineEnv();
-    const config = JSON.stringify({ ...env, ENGINE_SECRET: sha(env.ENGINE_SECRET) });
+    const config = JSON.stringify({
+      ...env,
+      ENGINE_SECRET: sha(env.ENGINE_SECRET),
+      ...(env.GROQ_API_KEY ? { GROQ_API_KEY: sha(env.GROQ_API_KEY) } : {}),
+    });
     const code = sha(...files.flatMap((f) => [f.path, f.content]), config);
     const req = files.find((f) => f.path === "requirements-cpu.txt")?.content ?? "";
     const setup = files.find((f) => f.path === "sandbox/setup.sh")?.content ?? "";

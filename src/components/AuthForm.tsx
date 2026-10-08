@@ -205,7 +205,8 @@ export default function AuthForm({
             {t.remembered}
           </button>
         )}
-        {mode === "signup" && (
+        {/* Вход через Google или Telegram тоже создаёт аккаунт — согласие показываем и там */}
+        {(mode === "signup" || (mode === "signin" && (providers.google || providers.telegram))) && (
           <p className="text-xs leading-relaxed text-faint">
             {t.terms[0]}
             <a href="/terms" target="_blank" className="underline hover:text-fg">

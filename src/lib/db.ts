@@ -17,7 +17,7 @@ let sqlite: DatabaseSync | null = null;
 // Работающий сайт на Vercel (не сборка): там файлы не сохраняются, SQLite нельзя
 const onVercelRuntime = Boolean(process.env.VERCEL) && process.env.NEXT_PHASE !== "phase-production-build";
 
-function localDb(): DatabaseSync {
+export function localDb(): DatabaseSync {
   if (onVercelRuntime) {
     throw new Error("DATABASE_URL не задан: подключите Neon (Storage → Neon) и сделайте Redeploy");
   }
@@ -205,7 +205,7 @@ export function clientIp(h: Headers) {
  * события пишутся на каждую загрузку и экспорт.
  */
 const created = new Set<string>();
-async function ensureTables(key: string, ddl: { pg: string[]; sqlite: string[] }) {
+export async function ensureTables(key: string, ddl: { pg: string[]; sqlite: string[] }) {
   if (created.has(key)) return;
   if (pg) for (const q of ddl.pg) await pg.query(q);
   else for (const q of ddl.sqlite) localDb().exec(q);

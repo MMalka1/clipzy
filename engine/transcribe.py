@@ -105,8 +105,38 @@ def _run(model: WhisperModel, wav_path: str, on_progress, language: str | None):
     return {"language": info.language, "words": words, "dropped": dropped}
 
 
+def _groq(wav_path: str, on_progress, language: str | None) -> dict | None:
+    """Облачный Whisper в Groq — процессор машины не тратится. None — считать локально: нет ключа,
+    CLIPZY_ASR=local или Groq не справился (GroqUnavailable и вообще любая ошибка)."""
+    key = os.environ.get("GROQ_API_KEY", "").strip().strip("\"'")
+    if not key or os.environ.get("CLIPZY_ASR", "").strip().lower() == "local":
+        return None
+    try:
+        import asr_groq
+
+        return asr_groq.transcribe(wav_path, on_progress=on_progress, language=language)
+    except Exception as e:
+        print(f"[whisper] Groq недоступен ({type(e).__name__}: {str(e).replace(key, '***')[:160]}), считаю локально",
+              flush=True)
+        return None
+
+
 def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None = None) -> dict:
-    """Пробуем видеокарту, при любой ошибке CUDA — откатываемся на процессор."""
+    """Сначала Groq (если задан GROQ_API_KEY); иначе или при сбое — видеокарта, при любой ошибке CUDA — процессор."""
+    global device_in_use
+    show, shown = on_progress, [0.0]
+
+    def report(p):  # полоса не откатывается назад
+        shown[0] = max(shown[0], p)
+        show(shown[0])
+
+    res = _groq(wav_path, report, language)
+    if res is not None:
+        device_in_use = "groq"
+        return res
+    if shown[0]:  # Groq сдался на середине — локальный проход ведёт полосу дальше с того же места, а не с нуля
+        base = shown[0]
+        on_progress = lambda p: report(base + (1 - base) * p)  # noqa: E731
     for attempt in range(0 if DEVICE == "cpu" else 2):
         try:
             return _run(_load("cuda"), wav_path, on_progress, language)

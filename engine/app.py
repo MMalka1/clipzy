@@ -10,10 +10,13 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.request
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -503,6 +506,7 @@ def charge_minutes(uid: str, plan: str | None, seconds: float) -> list | None:
             del mine[k]
         mine[key] = used + seconds
         _save_minutes()
+        push_usage(uid)  # MONTH_MINUTES — только Pro и Studio, гостей тут не бывает
         return [key, seconds]
 
 
@@ -516,6 +520,7 @@ def charge_job(job: dict, seconds: float):
             mine = minutes.setdefault(job["owner"], {})
             mine[was[0]] = max(float(mine.get(was[0], 0)) + seconds - was[1], 0.0)
             _save_minutes()
+        push_usage(job["owner"])
         charged = [was[0], seconds]
     else:
         charged = charge_minutes(job.get("owner", ""), job.get("tier"), seconds)
@@ -535,6 +540,119 @@ def refund_minutes(job: dict):
         if key in mine:
             mine[key] = max(float(mine[key]) - seconds, 0.0)
             _save_minutes()
+    push_usage(job.get("owner"))  # минуты списывают только Pro и Studio — гостей тут не бывает
+
+
+# ——— копия расхода на сайте ———
+# Меню и профиль сайта показывают лимиты из копии расхода в базе сайта, чтобы не будить движок ради цифр.
+# После каждого изменения расхода отправляем свежий снимок на POST {CLIPZY_SITE_URL}/api/engine/usage — в фоне:
+# запрос пользователя отправки не ждёт. Не дошло за две попытки — выбрасываем: следующее изменение или
+# GET /usage (редактор открыт) пришлёт снимок заново. Пустой CLIPZY_SITE_URL — ничего не отправляем.
+def _site_url(raw: str) -> str:
+    """Адрес сайта для копии расхода: только https (http — лишь для сайта на этом же компьютере), без пути, запроса
+    и логина в адресе. Не такой — ничего не шлём: ENGINE_SECRET подписывает токены, по открытой сети его не отправляем."""
+    raw = raw.strip().rstrip("/")
+    if not raw:
+        return ""
+    try:
+        u = urlparse(raw)
+        host, _ = u.hostname or "", u.port  # u.port — проверка, что порт — число
+    except ValueError:
+        u, host = None, ""
+    local = host in ("localhost", "127.0.0.1", "::1")
+    if (not u or not host or not (u.scheme == "https" or (u.scheme == "http" and local)) or "@" in u.netloc
+            or u.path or u.params or u.query or u.fragment or re.search(r"\s", raw)):
+        print("[usage] CLIPZY_SITE_URL должен быть адресом сайта вида https://example.com — копию расхода не шлём", flush=True)
+        return ""
+    return raw
+
+
+SITE_URL = _site_url(os.environ.get("CLIPZY_SITE_URL", ""))
+PUSH_TIMEOUT = 5  # секунд на попытку
+PUSH_UPLOADS = 200  # сайт принимает не больше 200 отметок загрузок
+_push_pending: set[str] = set()  # кому отправить; повторы, пока очередь не дошла, склеиваются в один снимок
+_push_cv = threading.Condition()
+_push_thread: threading.Thread | None = None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # переадресация унесла бы ключ на чужой адрес — считаем ошибкой (нужен точный адрес сайта)
+
+
+def _push_ssl() -> ssl.SSLContext:
+    """Системные сертификаты + certifi, если он есть: Python из uv на сервере может не найти системные (как в asr_groq)."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        ctx.load_verify_locations(certifi.where())
+    except (ImportError, OSError, ssl.SSLError):
+        pass
+    return ctx
+
+
+_push_opener: urllib.request.OpenerDirector | None = None  # собираем при первой отправке
+
+
+def usage_snapshot(uid: str) -> dict:
+    """Снимок расхода для сайта — на тех же данных, что GET /usage: месяц по Москве и секунды, списанные в нём;
+    принятые загрузки за 48 ч (скользящие сутки сайт отсчитывает сам — так же, как check_limits)."""
+    now = time.time()
+    uploads = sorted(t for t in list(usage.get(uid, [])) if now - t < 2 * 86400)[-PUSH_UPLOADS:]
+    return {"uid": uid, "month": month_key(now), "seconds": month_used(uid, now), "uploads": uploads, "at": now}
+
+
+def push_usage(uid: str | None, anon: bool = False):
+    """Отправить сайту свежий снимок расхода uid — в фоне, запрос не ждёт. Гостей не шлём: профиля у них нет."""
+    global _push_thread
+    if not SITE_URL or not ENGINE_SECRET or not uid or anon or uid.startswith(("ip:", "r:")):
+        return
+    with _push_cv:
+        _push_pending.add(uid)
+        if _push_thread is None:
+            _push_thread = threading.Thread(target=_push_loop, name="usage-push", daemon=True)
+            _push_thread.start()
+        _push_cv.notify()
+
+
+def _push_loop():
+    # Один поток: снимки одного человека уходят по порядку, и более поздний на сайте не затрётся ранним
+    while True:
+        with _push_cv:
+            while not _push_pending:
+                _push_cv.wait()
+            uid = _push_pending.pop()
+        try:
+            _send_usage(uid)
+        except Exception as e:  # поток не должен умереть: без него копия на сайте перестанет обновляться
+            print(f"[usage] снимок для {uid} не отправлен: {type(e).__name__}", flush=True)
+
+
+def _send_usage(uid: str):
+    global _push_opener
+    if _push_opener is None:
+        _push_opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_push_ssl()))
+    problem = ""
+    for attempt in range(2):  # одна повторная попытка
+        if attempt:
+            time.sleep(1)
+        # Снимок — на момент отправки: если расход успел ещё раз измениться, уйдёт уже свежий
+        req = urllib.request.Request(
+            SITE_URL + "/api/engine/usage", data=json.dumps(usage_snapshot(uid)).encode(), method="POST",
+            headers={"Content-Type": "application/json", "X-Engine-Secret": ENGINE_SECRET, "User-Agent": "clipzy-engine"})
+        try:
+            with _push_opener.open(req, timeout=PUSH_TIMEOUT):
+                return  # 204 — сайт принял (или у него уже есть снимок свежее)
+        except urllib.error.HTTPError as e:
+            e.close()
+            problem = f"HTTP {e.code}"
+            if e.code < 500 and e.code != 429:
+                break  # ключ, адрес или тело не те — повтор не поможет
+        except Exception as e:  # нет сети, таймаут, сайт оборвал ответ
+            problem = str(getattr(e, "reason", "") or type(e).__name__)[:80]
+    # Ключ в лог не попадает: в тексте ошибки только код ответа или причина сетевой ошибки
+    print(f"[usage] снимок для {uid} не отправлен: {problem}", flush=True)
 
 
 def reserve(user: dict, ip: str) -> float:
@@ -546,6 +664,7 @@ def reserve(user: dict, ip: str) -> float:
         record_usage(user["uid"], now)
         if user["anon"]:
             record_usage("ip:" + ip, now)
+        push_usage(user["uid"], user["anon"])
         return now
 
 
@@ -563,6 +682,7 @@ def release(user: dict, ip: str, now: float, trial: bool = False):
     refund_usage(user["uid"], now)
     if user["anon"]:
         refund_usage("ip:" + ip, now)
+    push_usage(user["uid"], user["anon"])
     if trial:
         with limits_lock:
             firsts.discard(user["uid"])
@@ -606,6 +726,7 @@ def refund_job(job: dict):
             firsts.discard(job.get("owner", ""))
             _save_firsts()
     refund_minutes(job)
+    push_usage(job.get("owner"), anon=bool(job.get("ip")))  # адрес сохраняем только у гостя (_create_job)
 
 
 def friendly_error(e: Exception) -> str:
@@ -806,6 +927,7 @@ def get_usage(user: dict = Depends(current_user)):
         # Сутки скользящие: место освобождается через 24 ч после самой ранней попытки
         resets = int((min(recent) + 86400 - now) / 3600) + 1 if cap and recent else None
         day = {"used": len(recent), "cap": cap, "resetsInHours": resets}
+        push_usage(user["uid"])  # редактор открыт — заодно освежаем копию на сайте (вдруг прошлый снимок не дошёл)
     return {"plan": plan, "maxVideoMinutes": max_minutes(plan), "day": day,
             "month": {"usedMinutes": round(month_used(user["uid"], now) / 60, 1), "capMinutes": MONTH_MINUTES.get(plan),
                       "resetsAt": month_reset(now).isoformat()}}

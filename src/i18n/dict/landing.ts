@@ -244,7 +244,12 @@ const ru = {
         "А если передумаю?",
         "Напишите в поддержку: вернём деньги за неиспользованные дни за вычетом фактических расходов — тем же способом, которым вы платили.",
       ],
-      ["Кому принадлежат видео?", "Вам. Мы никому их не показываем и не учим на них нейросети."],
+      ["Кому принадлежат видео?", "Вам. Мы не показываем их другим людям и не учим на них нейросети."],
+      // Где лежат данные — как в политике конфиденциальности (разделы 4–6, src/lib/legal.ts)
+      [
+        "Где обрабатываются мои видео?",
+        "На нашем сервере в Германии (Vercel, Франкфурт). Звуковую дорожку для расшифровки получает Groq в США; если он недоступен, расшифровка идёт на том же сервере в Германии. Текст для перевода субтитров уходит в Google. Проект удаляется сам после 48 часов без открытия — или сразу, если удалить его в редакторе. Подробнее — в политике конфиденциальности.",
+      ],
     ] as [string, string][],
   },
 
@@ -526,7 +531,11 @@ const en: typeof ru = {
         "What if I change my mind?",
         "Write to support: we'll refund the unused days minus the costs we've actually incurred, back the same way you paid.",
       ],
-      ["Who owns my videos?", "You do. We don't show them to anyone and we don't train AI on them."],
+      ["Who owns my videos?", "You do. We don't show them to other people and we don't train AI on them."],
+      [
+        "Where are my videos processed?",
+        "On our server in Germany (Vercel, Frankfurt). The audio track goes to Groq in the USA for transcription; if Groq is unavailable, transcription runs on the same server in Germany. Caption text you translate goes to Google. A project deletes itself after 48 hours without being opened, or right away if you delete it in the editor. Details are in the privacy policy.",
+      ],
     ],
   },
 

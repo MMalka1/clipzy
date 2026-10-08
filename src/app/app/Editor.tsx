@@ -1279,6 +1279,13 @@ export default function Editor() {
                 </label>
               </form>
             )}
+            <p className="mt-3 text-xs leading-relaxed text-faint">
+              {t.uploadConsent[0]}
+              <a href="/privacy" target="_blank" className="underline hover:text-fg">
+                {t.uploadConsent[1]}
+              </a>
+              {t.uploadConsent[2]}
+            </p>
             <input
               ref={inputRef}
               type="file"
@@ -1416,7 +1423,7 @@ export default function Editor() {
         <Film className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
         <span className="truncate text-sm">{fileName}</span>
         <span className="hidden font-mono text-xs text-faint sm:inline">
-          {formatTime(duration)} · {job?.language?.toUpperCase()} · {job?.device === "cuda" ? "GPU" : "CPU"}
+          {formatTime(duration)} · {job?.language?.toUpperCase()} · {job?.device === "cuda" ? "GPU" : job?.device === "groq" ? "Cloud" : "CPU"}
         </span>
         <div className="ml-auto flex items-center gap-2">
           <button

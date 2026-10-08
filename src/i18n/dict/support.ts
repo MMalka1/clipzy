@@ -37,7 +37,7 @@ const ru = {
   support: {
     metaTitle: "Поддержка — Clipzy",
     title: "Поддержка",
-    lead: "Не получилось загрузить видео, вопрос по оплате или возврату, нашли ошибку — напишите нам. Отвечаем на почту, обычно в течение дня.",
+    lead: "Не получилось загрузить видео, вопрос по оплате или возврату, нашли ошибку, хотите удалить аккаунт и данные или отозвать согласие на их обработку — напишите нам. Отвечаем на почту, обычно в течение дня.",
     contactsTitle: "Контакты",
     formTitle: "Обращение",
     email: "Ваша почта",
@@ -105,7 +105,7 @@ const en: typeof ru = {
   support: {
     metaTitle: "Support — Clipzy",
     title: "Support",
-    lead: "Upload didn't work, a question about payment or a refund, found a bug — write to us. We reply by email, usually within a day.",
+    lead: "Upload didn't work, a question about payment or a refund, found a bug, want your account and data deleted or to withdraw your consent to their processing — write to us. We reply by email, usually within a day.",
     contactsTitle: "Contacts",
     formTitle: "Request",
     email: "Your email",
