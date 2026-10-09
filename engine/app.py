@@ -18,6 +18,7 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
@@ -210,6 +211,13 @@ def restore_jobs():
         if JOB_TTL_HOURS and now - os.path.getmtime(path) > JOB_TTL_HOURS * 3600:
             shutil.rmtree(folder, ignore_errors=True)
             continue
+        # Архивы «Скачать все» после перезапуска никто не докачивает (сборку или отдачу оборвал сон машины)
+        for f in os.listdir(folder):
+            if f.startswith("bundle_"):
+                try:
+                    os.remove(os.path.join(folder, f))
+                except OSError:
+                    pass
         try:
             with open(path, encoding="utf-8") as f:
                 jobs[d] = json.load(f)
@@ -1220,7 +1228,11 @@ def get_job(job_id: str, request: Request, user: dict = Depends(current_user)):
     out["sfxKit"] = sfx_kit.public()
     # Free: из видео можно скачать FREE_EXPORT_CLIPS клипов (какие — решает пользователь); первое видео — все
     out["exportLimit"] = FREE_EXPORT_CLIPS if user.get("plan", "free") == "free" and not job.get("trial") else None
-    out["exported"] = list(job.get("exported") or [])
+    # Ключи клипов, скачанных до исправления, посчитаны по обрезанному концу — показываем их так, как считает сайт
+    dur = float(job.get("duration") or 0)
+    renamed = {clip_key(h["start"], min(h["end"], dur)): clip_key(h["start"], h["end"])
+               for h in job.get("highlights") or [] if dur and h["end"] > dur}
+    out["exported"] = [renamed.get(k, k) for k in job.get("exported") or []]
     out["trial"] = bool(job.get("trial"))  # звуки и правила — превью выбирает эффекты так же, как рендер
     # Участников старых проектов считали прежней логикой (путала людей с картинками) — «пополам» им не предлагаем
     if job.get("people_v") != face_track.PEOPLE_VERSION:
@@ -1242,8 +1254,8 @@ class Phrase(BaseModel):
 
 
 class RenderRequest(BaseModel):
-    start: float = Field(ge=0)
-    end: float = Field(ge=0)
+    start: float = Field(ge=0, le=86400)  # не длиннее суток: дальше ключ клипа не посчитать
+    end: float = Field(ge=0, le=86400)
     phrases: list[Phrase] = Field(max_length=4000)
     style: str = Field("beat", max_length=32)
     size: float = Field(24, ge=10, le=60)
@@ -1272,6 +1284,7 @@ class RenderRequest(BaseModel):
     badge: bool = False  # водяной знак по желанию на платном тарифе (кнопка «Добавить водяной знак»)
     layout: str = "single"  # single | split — «экран пополам»: двое участников сверху и снизу (в 16:9 — рядом)
     aspect: str = "9:16"  # формат готового видео: 9:16 (Reels/Shorts), 16:9 (YouTube), 1:1 (лента)
+    name: str | None = Field(None, max_length=2000)  # название клипа на сайте — имя файла в архиве «Скачать все»
 
 
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -1433,26 +1446,19 @@ def create_render(job_id: str, req: RenderRequest, user: dict = Depends(current_
         active = any(r.get("owner") == user["uid"] and r.get("status") in ("queued", "rendering") for r in renders.values())
     if active and RENDERS_PER_DAY:
         raise HTTPException(429, "Дождитесь, пока закончится предыдущий экспорт.")
+    # Ключ клипа — по границам, которые прислал сайт (до обрезки по длине видео): так же его считает Editor.tsx,
+    # а конец последнего клипа подборки бывает чуть дальше конца видео
+    asked = clip_key(req.start, req.end)
     req.end = min(req.end, float(job.get("duration") or req.end))
+    legacy = clip_key(req.start, req.end)  # так ключ считали раньше — по обрезанному концу
     if RENDERS_PER_DAY and user.get("plan", "free") == "free":
         done = [t for t in usage.get("r:" + user["uid"], []) if time.time() - t < 86400]
         if len(done) >= RENDERS_PER_DAY:
             raise HTTPException(429, f"Во Free — {RENDERS_PER_DAY} экспортов в сутки. Завтра лимит обновится.")
     if req.end - req.start < 1 or req.start < 0:
         raise HTTPException(400, "Неверный отрезок")
-    key = None
-    if user.get("plan", "free") == "free" and not job.get("trial"):
-        key = clip_key(req.start, req.end)
-        with lock:
-            done = job.setdefault("exported", [])
-            if key in done:
-                key = None  # этот клип уже скачивали — перерендер в другом стиле не считаем
-            elif len(done) >= FREE_EXPORT_CLIPS:
-                raise HTTPException(403, f"Во Free из одного видео можно скачать {FREE_EXPORT_CLIPS} клипа. Все клипы — в Pro.")
-            else:
-                done.append(key)
-        if key:
-            save_snapshot(job_id)
+    # Сначала проверяем запрос, потом списываем клип Free: из-за неверного цвета или пропавшей музыки
+    # бесплатный клип не должен сгорать
     for c in (req.accent, req.textColor):
         if c is not None and not HEX.match(c):
             raise HTTPException(400, "Цвет в формате #RRGGBB")
@@ -1464,11 +1470,28 @@ def create_render(job_id: str, req: RenderRequest, user: dict = Depends(current_
         music_path(req.music, user["uid"])
     except ValueError as e:
         raise HTTPException(400, str(e))
+    key = None
+    if user.get("plan", "free") == "free" and not job.get("trial"):
+        key = asked
+        with lock:
+            done = job.setdefault("exported", [])
+            if key in done or legacy in done:
+                key = None  # этот клип уже скачивали — перерендер в другом стиле не считаем
+            elif len(done) >= FREE_EXPORT_CLIPS:
+                raise HTTPException(403, f"Во Free из одного видео можно скачать {FREE_EXPORT_CLIPS} клипа. Все клипы — в Pro.")
+            else:
+                done.append(key)
+        if key:
+            save_snapshot(job_id)
     rid = uuid.uuid4().hex[:12]
     workdir = os.path.join(job["dir"], "render_" + rid)
+    # Название клипа — имя файла в архиве «Скачать все»: как в списке клипов на сайте (name), иначе хук,
+    # иначе заголовок клипа из подборки
+    title = (req.name or "").strip() or (req.hook or "").strip() or next(
+        (h.get("title") or "" for h in job.get("highlights") or [] if clip_key(h["start"], h["end"]) == asked), "")
     renders[rid] = {"id": rid, "job": job_id, "status": "queued", "progress": 0.0, "workdir": workdir,
                     "file": os.path.join(job["dir"], f"clip_{rid}.mp4"), "request": req.model_dump(),
-                    "owner": user["uid"], "clipKey": key}
+                    "owner": user["uid"], "clipKey": key, "title": title[:120]}
     if RENDERS_PER_DAY:
         record_usage("r:" + user["uid"])
     render_queue.submit(run_render, rid)
@@ -1540,3 +1563,93 @@ def render_file(rid: str, user: dict = Depends(current_user)):
     if not r or r.get("owner") != user["uid"] or r["status"] != "done":
         raise HTTPException(404, "Файл ещё не готов")
     return FileResponse(r["file"], media_type="video/mp4", filename=f"clipzy_{rid}.mp4")
+
+
+BUNDLE_PLANS = ("studio", "creator")  # «Скачать все клипы» одним архивом — возможность Studio
+BUNDLE_MAX = 30  # мест для клипов в архиве: в Studio из видео до 24
+BUNDLE_TTL = 3600  # архив живёт час: повторное скачивание и докачка берут готовый, потом удаляем
+BUNDLE_SPARE = 512 * 1024 * 1024  # свободного места после архива должно остаться столько
+BUNDLE_FRESH = 60  # архив моложе минуты не трогаем: его, возможно, только что собрали для другого запроса
+bundle_locks: dict[str, threading.Lock] = {}
+
+
+def _file_name(text: str | None, limit: int = 60) -> str:
+    """Название → имя файла: без символов, запрещённых в именах файлов Windows и macOS."""
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", text or "")
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    return name[:limit].rstrip(" .")
+
+
+def sweep_bundles(folder: str):
+    """Архивы старше BUNDLE_TTL удаляем. Файл, который ещё отдаётся, Linux удалит, когда отдача закончится."""
+    now = time.time()
+    for f in os.listdir(folder):
+        if not f.startswith("bundle_"):
+            continue
+        p = os.path.join(folder, f)
+        try:
+            if now - os.path.getmtime(p) > BUNDLE_TTL:
+                os.remove(p)
+        except OSError:
+            pass  # файл уже удалил параллельный запрос
+
+
+@app.get("/jobs/{job_id}/bundle")
+def render_bundle(job_id: str, ids: str = "", user: dict = Depends(current_user)):
+    """Готовые клипы проекта одним ZIP. ids — рендеры через запятую по местам клипов в списке (пустое место —
+    клип не собран): номер места и есть номер файла, как на сайте. Видео уже сжато — кладём без сжатия
+    (ZIP_STORED): архив собирается за секунды и почти не тратит процессор. Один набор клипов — один архив:
+    повторный клик, проверка сайта перед скачиванием и докачка (Range) берут уже собранный файл."""
+    job = owned_job(job_id, user)
+    if user.get("anon") or user.get("plan") not in BUNDLE_PLANS:
+        raise HTTPException(403, "Скачать все клипы одним архивом можно в Studio.")
+    slots = ids.split(",")
+    picked: list[tuple[int, str]] = []
+    for n, x in enumerate(slots, 1):
+        if not x:
+            continue
+        if not re.fullmatch(r"[0-9a-f]{12}", x):
+            raise HTTPException(400, "Неверный список клипов")
+        if all(x != y for _, y in picked):  # тот же рендер дважды — оставляем первое место
+            picked.append((n, x))
+    if not picked or len(slots) > BUNDLE_MAX:
+        raise HTTPException(400, "Неверный список клипов")
+    with lock:
+        found = [(n, dict(renders.get(x) or {})) for n, x in picked]
+    for _, r in found:
+        if r.get("owner") != user["uid"] or r.get("job") != job_id or r.get("status") != "done"                 or not os.path.exists(r.get("file", "")):
+            raise HTTPException(404, "Часть клипов не найдена — соберите их ещё раз")
+    sweep_bundles(job["dir"])
+    sig = hashlib.sha1(",".join(f"{n}:{x}" for n, x in picked).encode()).hexdigest()[:16]
+    out = os.path.join(job["dir"], f"bundle_{sig}.zip")
+    with lock:
+        build_lock = bundle_locks.setdefault(out, threading.Lock())
+    with build_lock:  # два запроса одного архива не собирают его дважды
+        if not os.path.exists(out):
+            try:
+                need = sum(os.path.getsize(r["file"]) for _, r in found)
+                if shutil.disk_usage(job["dir"]).free < need + BUNDLE_SPARE:
+                    raise HTTPException(503, "На сервере не хватает места для архива — попробуйте позже")
+                tmp = out + ".tmp"
+                with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+                    for n, r in found:
+                        name = _file_name(r.get("title"))
+                        zf.write(r["file"], f"{n:02d} {name}.mp4" if name else f"{n:02d}.mp4")
+                os.replace(tmp, out)
+                # Прежние архивы проекта больше не нужны: иначе за сеанс машины (сон их тоже чистит) разные наборы
+                # клипов копились бы на общем диске. Файл, который ещё скачивают, Linux удалит после отдачи
+                for f in os.listdir(job["dir"]):
+                    p = os.path.join(job["dir"], f)
+                    if f.startswith("bundle_") and f.endswith(".zip") and p != out:
+                        try:
+                            if time.time() - os.path.getmtime(p) > BUNDLE_FRESH:
+                                os.remove(p)
+                        except OSError:
+                            pass
+            except OSError as e:
+                for p in (out + ".tmp", out):
+                    if os.path.exists(p):
+                        os.remove(p)
+                raise HTTPException(500, "Не удалось собрать архив — попробуйте ещё раз") from e
+    base = _file_name(os.path.splitext(job.get("name") or "")[0], 80) or "clipzy"
+    return FileResponse(out, media_type="application/zip", filename=f"{base} - clipzy.zip")

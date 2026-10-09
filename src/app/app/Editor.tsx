@@ -39,9 +39,12 @@ import {
   type RecentJob,
   type Aspect,
   type EngineUsage,
+  type RenderOptions,
   type RenderState,
   type WakeState,
   SANDBOX,
+  canBundle,
+  prepareBundle,
   engineUsage,
   fileDuration,
   peekEngine,
@@ -83,6 +86,31 @@ import editor from "@/i18n/dict/editor";
 
 type Stage = "upload" | "uploading" | "processing" | "editor";
 type Range = { start: number; end: number };
+/** «Скачать все»: клип из подборки и его рендер */
+type BatchItem = {
+  id: number;
+  title: string;
+  rid: string | null;
+  status: "waiting" | "rendering" | "done" | "error";
+  progress: number;
+  error?: string | null;
+};
+/**
+ * Сборка «Скачать все». sig — настройки всех клипов на момент нажатия: те же настройки — готовые клипы берём снова.
+ * stopped — сборку остановили (человек или отказ движка): остальные клипы ждут «Собрать оставшиеся».
+ * open — окно показано; закрытое окно сборку не забывает
+ */
+type Batch = {
+  jobId: string;
+  /** Номер запуска: новое окно на каждый запуск — без ошибки архива от прошлого */
+  run: number;
+  sig: string;
+  items: BatchItem[];
+  running: boolean;
+  stopped: boolean;
+  stopping?: boolean;
+  open: boolean;
+};
 
 const FALLBACK_PEAKS = fakePeaks(480, 5);
 const PAUSE_MIN = 0.45; // как в движке
@@ -180,9 +208,9 @@ export default function Editor() {
   // Лимиты тарифа от движка (видео за сутки, минуты за месяц); null — движок спит, не знаем
   const [usage, setUsage] = useState<EngineUsage | null>(null);
   // Окно регистрации: причина и что сделать после входа
-  const [authAsk, setAuthAsk] = useState<{ reason: string; then?: "export" | "cover" } | null>(null);
-  // Упёрлись в лимит тарифа — окно с объяснением и покупкой Pro/Studio
-  const [paywall, setPaywall] = useState<{ title: string; text: string } | null>(null);
+  const [authAsk, setAuthAsk] = useState<{ reason: string; then?: "export" | "cover" | "all" } | null>(null);
+  // Упёрлись в лимит тарифа — окно с объяснением и покупкой Pro/Studio (studio — сразу предложить Studio)
+  const [paywall, setPaywall] = useState<{ title: string; text: string; studio?: boolean } | null>(null);
   const [noteHidden, setNoteHidden] = useState(false);
 
   const [peaks, setPeaks] = useState<number[]>(FALLBACK_PEAKS);
@@ -204,6 +232,16 @@ export default function Editor() {
   const [outro, setOutro] = useState(false); // концовка-логотип играет поверх превью
   const [scale, setScale] = useState(1);
   const [render, setRender] = useState<RenderState | null>(null);
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const batchStop = useRef(false); // «Остановить»: текущий клип доделается, следующие не начнутся
+  const batchRun = useRef(0); // номер сборки: прежняя (другой проект) окно новой не трогает
+  // Ушли из редактора (Назад, переход по ссылке) — сборка дальше не идёт и машину не держит
+  useEffect(
+    () => () => {
+      batchRun.current++;
+    },
+    [],
+  );
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -290,11 +328,16 @@ export default function Editor() {
   useEffect(() => {
     live.current = {
       stage,
-      busy: stage === "uploading" || stage === "processing" || render?.status === "queued" || render?.status === "rendering",
+      busy:
+        stage === "uploading" ||
+        stage === "processing" ||
+        render?.status === "queued" ||
+        render?.status === "rendering" ||
+        Boolean(batch?.running),
       jobId: job?.id ?? "",
       engineVideo: Boolean(videoUrl && !videoUrl.startsWith("blob:")),
     };
-  }, [stage, render?.status, job?.id, videoUrl]);
+  }, [stage, render?.status, batch?.running, job?.id, videoUrl]);
   useEffect(() => {
     if (!SANDBOX) return;
     let last = Date.now();
@@ -1049,6 +1092,49 @@ export default function Editor() {
     text: t.paywallText(Math.max(highlights.length - exported.length, 0)),
   });
 
+  /** Настройки рендера клипа [start, end] — одни для «Экспорта» и «Скачать все», чтобы клипы архива
+   *  не отличались от скачанных по одному. Фразы — оригинал или перевод, как сейчас в редакторе */
+  function renderOptions(
+    start: number,
+    end: number,
+    hook: string,
+    fx: number | null,
+    fy: number | null,
+    u: EngineUser | null,
+  ): RenderOptions {
+    const src = lang === "orig" ? phrases : (translated[lang] ?? phrases);
+    return {
+      start,
+      end,
+      phrases: src
+        .filter((p) => p.end > start && p.start < end)
+        .map((p) => ({ words: p.words, emoji: p.emoji ?? null })),
+      style: s.style,
+      size: s.size,
+      captionY: s.captionY,
+      accent: s.accent,
+      textColor: s.textColor,
+      cropX: s.cropX,
+      faceX: s.autoCrop ? fx : null,
+      faceY: fy,
+      frameScale: s.frameScale,
+      layout: split ? "split" : "single",
+      aspect: s.aspect,
+      hook: s.hookOn && hook.trim() ? hook.trim() : null,
+      removePauses: s.removePauses,
+      zoom: s.zoom,
+      progressBar: s.progressBar,
+      emoji: s.emoji,
+      removeFillers: s.removeFillers,
+      sfx: s.sfx,
+      sfxMeme: s.sfxMeme,
+      sfxVolume: s.sfxVolume,
+      music: s.music,
+      musicVolume: s.musicVolume,
+      badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
+    };
+  }
+
   /** override — пользователь сразу после входа: в замыкании этого рендера ещё гость, и окно входа открылось бы снова */
   async function exportClip(override?: EngineUser) {
     if (!job) return;
@@ -1066,33 +1152,10 @@ export default function Editor() {
     setRender({ id: "", status: "queued", progress: 0 });
     const key = clipKey(range.start, range.end);
     try {
+      const name = clip ? (hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title).slice(0, 200) : null;
       const { id } = await startRender(job.id, {
-        start: range.start,
-        end: range.end,
-        phrases: captionPhrases.map((p) => ({ words: p.words, emoji: p.emoji ?? null })),
-        style: s.style,
-        size: s.size,
-        captionY: s.captionY,
-        accent: s.accent,
-        textColor: s.textColor,
-        cropX: s.cropX,
-        faceX: s.autoCrop ? faceX : null,
-        faceY,
-        frameScale: s.frameScale,
-        layout: split ? "split" : "single",
-        aspect: s.aspect,
-        hook: s.hookOn && hookText.trim() ? hookText.trim() : null,
-        removePauses: s.removePauses,
-        zoom: s.zoom,
-        progressBar: s.progressBar,
-        emoji: s.emoji,
-        removeFillers: s.removeFillers,
-        sfx: s.sfx,
-        sfxMeme: s.sfxMeme,
-        sfxVolume: s.sfxVolume,
-        music: s.music,
-        musicVolume: s.musicVolume,
-        badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
+        ...renderOptions(range.start, range.end, hookText, faceX, faceY, u ?? null),
+        name,
       });
       if (exportLimit != null && !exported.includes(key)) setJob((j) => (j ? { ...j, exported: [...(j.exported ?? []), key] } : j));
       let fails = 0;
@@ -1124,6 +1187,138 @@ export default function Editor() {
     }
   }
 
+  /** Ждём, пока движок соберёт рендер: прогресс — в onProgress, итог — done или error. alive() ложно — сборку
+   *  бросили (ушли со страницы, новый проект): перестаём спрашивать движок */
+  async function waitRender(id: string, onProgress: (p: number) => void, alive: () => boolean): Promise<RenderState> {
+    let fails = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, fails ? 2000 : 1000));
+      if (!alive()) return { id, status: "error", progress: 0, error: null };
+      try {
+        const r = await getRender(id);
+        fails = 0;
+        if (r.status === "done" || r.status === "error") return r;
+        onProgress(r.progress);
+      } catch (e) {
+        // Рендер пропал (машина уснула посреди сборки) или движок долго не отвечает
+        if ((e instanceof EngineError && e.status === 404) || ++fails > 60) {
+          return { id, status: "error", progress: 0, error: t.errRenderLost };
+        }
+      }
+    }
+  }
+
+  /**
+   * «Скачать все» (Studio): клипы подборки собираются по одному — с настройками редактора на момент нажатия, как
+   * при экспорте каждого, — и скачиваются одним ZIP. Готовые клипы лежат на диске движка и переживают его сон:
+   * те же клипы с теми же настройками («Собрать оставшиеся», окно закрыли и открыли снова) не пересобираем.
+   */
+  async function exportAll(override?: EngineUser) {
+    if (!job || !highlights.length) return;
+    let u = override ?? user;
+    if (u?.anon) {
+      setAuthAsk({ reason: t.authToAll, then: "all" });
+      return;
+    }
+    if (!canBundle(u)) {
+      // Тариф могли сменить в другой вкладке (купили Studio) — сверяемся со свежей сессией, прежде чем продавать его снова
+      const fresh = await engineSession(true).catch(() => null);
+      if (fresh) {
+        setUser(fresh.user);
+        u = fresh.user;
+      }
+      // Пока проверяли, вышли из аккаунта (сессия кончилась) — сначала вход, а не покупка
+      if (u?.anon) {
+        setAuthAsk({ reason: t.authToAll, then: "all" });
+        return;
+      }
+      if (!canBundle(u)) {
+        setPaywall({ title: t.allPaywallTitle, text: t.allPaywallText, studio: true });
+        return;
+      }
+    }
+    videoRef.current?.pause();
+    setOutro(false);
+    const jobId = job.id;
+    const clips = highlights.map((h) => {
+      const title = hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title;
+      const fx = h.faceX ?? job.faceX ?? null;
+      const fy = h.faceY ?? job.faceY ?? null;
+      return {
+        h,
+        title,
+        opts: { ...renderOptions(h.start, h.end, hooks[`${lang}:${h.id}`] ?? "", fx, fy, u ?? null), name: title.slice(0, 200) },
+      };
+    });
+    const sig = JSON.stringify(clips.map((c) => c.opts));
+    const prev = batch && batch.jobId === jobId && batch.sig === sig ? batch.items : [];
+    const done = new Map(prev.filter((i) => i.status === "done" && i.rid).map((i) => [i.id, i]));
+    let items: BatchItem[] = clips.map(
+      ({ h, title }) => done.get(h.id) ?? { id: h.id, title, rid: null, status: "waiting", progress: 0 },
+    );
+    const run = ++batchRun.current;
+    const mine = () => batchRun.current === run;
+    const patch = (id: number, p: Partial<BatchItem>) => {
+      items = items.map((i) => (i.id === id ? { ...i, ...p } : i));
+      if (mine()) setBatch((b) => (b ? { ...b, items } : b));
+    };
+    batchStop.current = false;
+    setBatch({ jobId, run, sig, items, running: true, stopped: false, open: true });
+    for (const { h, opts } of clips) {
+      if (batchStop.current || !mine()) break;
+      if (done.has(h.id)) continue;
+      patch(h.id, { status: "rendering", progress: 0, error: null });
+      try {
+        const { id } = await startRender(jobId, opts);
+        if (!mine()) return;
+        patch(h.id, { rid: id });
+        const r = await waitRender(id, (p) => patch(h.id, { progress: p }), mine);
+        if (!mine()) return;
+        if (r.status === "done") {
+          patch(h.id, { status: "done", progress: 1 });
+          trackGoal("export");
+        } else {
+          patch(h.id, { status: "error", progress: 0, error: r.error || t.errGeneric });
+        }
+      } catch (e) {
+        if (!mine()) return;
+        patch(h.id, { status: "error", progress: 0, error: e instanceof Error ? e.message : t.errGeneric });
+        // Движок недоступен или отказал (тариф, сессия, лимит) — с остальными клипами будет то же: останавливаемся,
+        // они подождут «Собрать оставшиеся». Сбой самой сборки клипа (5xx) — пробуем следующий
+        if (!(e instanceof EngineError) || e.status < 500) batchStop.current = true;
+      }
+    }
+    if (mine()) setBatch((b) => (b ? { ...b, items, running: false, stopped: batchStop.current } : b));
+  }
+
+  /** Архив ответил «часть клипов не найдена» (проект удалили, машина потеряла файлы): какие пропали — снова в
+   *  очередь, их дособерёт «Собрать оставшиеся» */
+  async function recheckBatch() {
+    const b = batch;
+    if (!b) return;
+    const gone = new Set<number>();
+    await Promise.all(
+      b.items
+        .filter((i) => i.status === "done" && i.rid)
+        .map(async (i) => {
+          try {
+            if ((await getRender(i.rid as string)).status !== "done") gone.add(i.id);
+          } catch (e) {
+            if (e instanceof EngineError && e.status === 404) gone.add(i.id);
+          }
+        }),
+    );
+    if (!gone.size) return;
+    setBatch((cur) =>
+      cur && cur.sig === b.sig
+        ? {
+            ...cur,
+            items: cur.items.map((i) => (gone.has(i.id) ? { ...i, status: "waiting", rid: null, progress: 0 } : i)),
+          }
+        : cur,
+    );
+  }
+
   async function afterAuth() {
     const next = authAsk?.then;
     setAuthAsk(null);
@@ -1134,6 +1329,7 @@ export default function Editor() {
     // Свежий пользователь — прямо в вызов: user в этом замыкании ещё гостевой
     if (next === "export") exportClip(sess.user);
     if (next === "cover") downloadCover(sess.user);
+    if (next === "all") exportAll(sess.user);
   }
 
   function reset() {
@@ -1148,6 +1344,8 @@ export default function Editor() {
     setDuration(0);
     setPlaying(false);
     setRender(null);
+    batchRun.current++; // новый проект — «Скачать все» прошлого дальше не собираем
+    setBatch(null);
     setPeaks(FALLBACK_PEAKS);
     setFromLink(false);
     setLink("");
@@ -1530,6 +1728,29 @@ export default function Editor() {
                     {job?.trial ? t.trialNote : t.freeCounter(Math.min(exported.length, exportLimit ?? 0), exportLimit ?? 0)}
                   </li>
                 )}
+                {highlights.length > 1 && (
+                  <li className="border-b border-line p-3">
+                    <button
+                      onClick={() => exportAll()}
+                      disabled={Boolean(batch?.running)}
+                      title={t.exportAllHint(highlights.length)}
+                      className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-signal/60 text-[13px] font-semibold transition-colors hover:bg-signal/10 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {canBundle(user) ? (
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {t.exportAll}
+                      <span className="font-mono text-[11px] font-normal text-faint">{highlights.length}</span>
+                      {!canBundle(user) && (
+                        <span className="rounded bg-raised px-1 font-mono text-[10px] font-normal uppercase tracking-wider text-dim">
+                          Studio
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )}
                 {highlights.map((h, i) => {
                   const on = h.id === selected;
                   const locked = lockedFor(h.start, h.end);
@@ -1799,7 +2020,27 @@ export default function Editor() {
       {render && (
         <ExportDialog render={render} aspect={s.aspect} wake={wake} onClose={() => setRender(null)} onRetry={() => exportClip()} />
       )}
-      {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
+      {batch?.open && (
+        <BatchDialog
+          key={batch.run}
+          batch={batch}
+          wake={wake}
+          onStop={() => {
+            batchStop.current = true;
+            setBatch((b) => (b ? { ...b, stopping: true } : b));
+          }}
+          onContinue={() => exportAll()}
+          onZip={() =>
+            prepareBundle(
+              batch.jobId,
+              batch.items.map((i) => (i.status === "done" && i.rid) || ""),
+            )
+          }
+          onMissing={recheckBatch}
+          onClose={() => setBatch((b) => (b ? { ...b, open: false } : b))}
+        />
+      )}
+      {paywall && <Paywall {...paywall} studio={paywall.studio ?? user?.plan === "pro"} onClose={() => setPaywall(null)} />}
     </div>
   );
 }
@@ -1925,6 +2166,179 @@ function ExportDialog({
             >
               <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retry}
             </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** «Скачать все»: клипы собираются по очереди, затем — один ZIP с готовыми. */
+function BatchDialog({
+  batch,
+  wake,
+  onStop,
+  onContinue,
+  onZip,
+  onMissing,
+  onClose,
+}: {
+  batch: Batch;
+  wake: WakeState | null;
+  onStop: () => void;
+  onContinue: () => void;
+  /** Будит движок, проверяет архив и отдаёт ссылку на скачивание */
+  onZip: () => Promise<string>;
+  /** Архив сказал «часть клипов не найдена» — перепроверить, какие пропали */
+  onMissing: () => void;
+  onClose: () => void;
+}) {
+  const t = editor[useLocale()];
+  const [zip, setZip] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const { items, running, stopping } = batch;
+  const n = items.length;
+  const done = items.filter((i) => i.status === "done" && i.rid);
+  const left = n - done.length;
+  const cur = items.findIndex((i) => i.status === "rendering");
+  const progress = (done.length + (cur >= 0 ? items[cur].progress : 0)) / Math.max(n, 1);
+  const down = !running && (wake?.state === "quota" || wake?.state === "failed") ? wake : null;
+  const failed = items.find((i) => i.status === "error" && i.error);
+  // Сборка идёт — уход со страницы её оборвёт: браузер переспросит
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [running]);
+
+  async function download() {
+    setZip({ busy: true, error: null });
+    try {
+      const url = await onZip();
+      // Ответ движка уже проверен — по ссылке придёт файл, и вкладка с редактором останется на месте
+      const a = document.createElement("a");
+      a.href = url;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      trackGoal("download");
+      setZip({ busy: false, error: null });
+    } catch (e) {
+      setZip({ busy: false, error: e instanceof Error ? e.message : t.errGeneric });
+      if (e instanceof EngineError && e.status === 404) onMissing();
+    }
+  }
+
+  const title = running
+    ? stopping
+      ? t.allStopping
+      : t.allBusy(cur >= 0 ? cur + 1 : Math.min(done.length + 1, n), n)
+    : left === 0
+      ? t.allDone(n)
+      : batch.stopped && !items.some((i) => i.status === "error")
+        ? t.allStopped
+        : t.allPartial(done.length, n);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.exportAll}
+      className="fixed inset-0 z-50 flex overflow-y-auto bg-black/70 p-5 backdrop-blur-sm"
+    >
+      {/* m-auto, а не items-center: на низком экране окно прокручивается целиком и верх не обрезается */}
+      <div className="m-auto w-full max-w-md rounded-2xl border border-line-strong bg-panel p-6">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-lg font-medium" aria-live="polite">
+            {title}
+          </h2>
+          {!running && (
+            <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-faint hover:text-fg">
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+        {running && <p className="mt-1 text-sm text-dim">{t.allNote}</p>}
+
+        <div className="mt-5 h-1 overflow-hidden rounded bg-line">
+          <div className="h-full bg-signal transition-[width] duration-300" style={{ width: `${progress * 100}%` }} />
+        </div>
+
+        <ul className="relative mt-4 max-h-[40vh] min-h-12 overflow-y-auto rounded-lg border border-line">
+          {items.map((it, i) => (
+            <li key={it.id} className="flex items-center gap-3 border-b border-line px-3 py-2.5 text-sm last:border-b-0">
+              <span className="font-mono text-[11px] text-faint">{String(i + 1).padStart(2, "0")}</span>
+              <span className={`min-w-0 flex-1 truncate ${it.status === "done" ? "text-fg" : "text-dim"}`} title={it.error ?? it.title}>
+                {it.title}
+              </span>
+              {it.status === "done" && <Check className="h-4 w-4 shrink-0 text-signal" aria-label={t.done} />}
+              {it.status === "rendering" && (
+                <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-dim">
+                  {Math.round(it.progress * 100)}%
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                </span>
+              )}
+              {it.status === "error" && <TriangleAlert className="h-4 w-4 shrink-0 text-signal" aria-label={it.error ?? t.failed} />}
+              {it.status === "waiting" && <Clock className="h-4 w-4 shrink-0 text-faint" aria-label={t.allWaiting} />}
+            </li>
+          ))}
+        </ul>
+
+        {down && (
+          <div className="mt-4 flex items-start gap-3">
+            <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-medium">{down.state === "quota" ? t.quotaTitle : t.setupFailedTitle}</p>
+              <p className="mt-1 text-sm leading-relaxed text-dim">{down.state === "quota" ? t.quotaText : t.setupFailedText}</p>
+            </div>
+          </div>
+        )}
+        {/* Почему не собралось или не скачалось: ошибка архива, иначе первая ошибка клипа (остальные — в подсказке у строки) */}
+        {!running && !down && (zip.error || failed?.error) && (
+          <p role="alert" className="mt-3 max-h-24 overflow-auto rounded-md bg-raised p-3 font-mono text-xs leading-relaxed text-dim">
+            {zip.error || failed?.error}
+          </p>
+        )}
+
+        {running ? (
+          <button
+            autoFocus
+            onClick={onStop}
+            disabled={stopping}
+            className="mt-5 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong text-sm hover:bg-raised disabled:cursor-wait disabled:opacity-60"
+          >
+            {stopping ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <X className="h-4 w-4" aria-hidden="true" />}
+            {t.allStop}
+          </button>
+        ) : (
+          <>
+            {done.length > 0 && (
+              <>
+                <button
+                  autoFocus
+                  onClick={download}
+                  disabled={zip.busy}
+                  className="mt-5 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-ink transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+                >
+                  {zip.busy ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {zip.busy ? t.allZipBusy : t.allZip(done.length)}
+                </button>
+                <p className="mt-2 text-center text-xs text-faint">{t.allZipHint}</p>
+              </>
+            )}
+            {left > 0 && (
+              <button
+                onClick={onContinue}
+                disabled={zip.busy}
+                className="mt-3 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong text-sm hover:bg-raised disabled:opacity-60"
+              >
+                <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.allContinue(left)}
+              </button>
+            )}
           </>
         )}
       </div>

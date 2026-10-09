@@ -133,6 +133,8 @@ export type RenderOptions = {
   aspect: Aspect;
   /** Водяной знак по желанию на платном тарифе */
   badge: boolean;
+  /** Название клипа, как в списке на сайте, — имя файла в архиве «Скачать все» */
+  name?: string | null;
 };
 
 export type RenderState = {
@@ -176,7 +178,8 @@ const err = () => ERR[uiLang()];
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new EngineError(body?.detail || err().engine(res.status), res.status);
+    // detail проверки запроса (422) — список полей, а не текст: тогда показываем общее сообщение
+    throw new EngineError(typeof body?.detail === "string" ? body.detail : err().engine(res.status), res.status);
   }
   return res.json();
 }
@@ -553,7 +556,8 @@ export async function startRender(jobId: string, opts: RenderOptions) {
   );
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new EngineError(body?.detail || err().engine(res.status), res.status);
+    // detail проверки запроса (422) — список полей, а не текст: тогда показываем общее сообщение
+    throw new EngineError(typeof body?.detail === "string" ? body.detail : err().engine(res.status), res.status);
   }
   return res.json() as Promise<{ id: string }>;
 }
@@ -569,6 +573,24 @@ export const translateJob = (id: string, target: string) =>
 export const getRender = (id: string) => efetch(`/renders/${id}`).then(json<RenderState>);
 
 export const renderFileUrl = (id: string) => withToken(`${ENGINE_URL}/renders/${id}/file`);
+
+/** «Скачать все» одним ZIP — в Studio (и у создателя); тот же список, что BUNDLE_PLANS в движке */
+export const canBundle = (u: EngineUser | null | undefined) => Boolean(u && !u.anon && ["studio", "creator"].includes(u.plan));
+
+/**
+ * Готовые клипы проекта одним ZIP. slots — рендеры по местам клипов в списке ("" — клип не собран): номер места
+ * и есть номер файла в архиве. Сначала будим движок и просим архив, но тело не читаем — смотрим только ответ:
+ * ошибку (клипы пропали, сменился тариф) покажет окно, а не страница ошибки вместо редактора. Движок собирает
+ * архив один раз, так что скачивание по возвращённой ссылке берёт уже готовый файл.
+ */
+export async function prepareBundle(jobId: string, slots: string[]): Promise<string> {
+  const path = `/jobs/${jobId}/bundle?ids=${slots.join(",")}`;
+  const ctrl = new AbortController();
+  const res = await efetch(path, { signal: ctrl.signal });
+  if (!res.ok) await json(res); // бросит EngineError с текстом движка
+  ctrl.abort();
+  return withToken(`${ENGINE_URL}${path}`);
+}
 
 /** Положение кадра в момент t — линейно между опорными точками, как в движке. */
 /** Формат готового видео и его размер в пикселях (короткая сторона всегда 1080 — как FORMATS в движке) */

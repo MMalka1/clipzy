@@ -5,6 +5,9 @@ type Note = { title: string; text: string };
 /** Названия платных тарифов в текстах лимитов (план приходит от движка: pro, studio…) */
 const PLAN_NAMES: Record<string, string> = { pro: "Pro", studio: "Studio", creator: "Creator" };
 const planName = (plan: string) => PLAN_NAMES[plan] ?? plan;
+/** 1 клип, 2 клипа, 5 клипов, 11 клипов, 21 клип */
+const clipsWord = (n: number) =>
+  n % 10 === 1 && n % 100 !== 11 ? "клип" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "клипа" : "клипов";
 
 /** Тексты редактора (/app): загрузка, обработка, монтажный стол, экспорт. */
 const ru = {
@@ -32,7 +35,7 @@ const ru = {
   linkRights: "Это моё видео, или у меня есть права его использовать",
   uploadConsent: ["Загружая видео, вы соглашаетесь на его обработку, в том числе на серверах в Германии и США — ", "политика конфиденциальности", "."],
   recentProjects: "Недавние проекты",
-  clipsCount: (n: number) => `${n} ${n === 1 ? "клип" : n < 5 ? "клипа" : "клипов"}`,
+  clipsCount: (n: number) => `${n} ${clipsWord(n)}`,
   deleteProjectAria: (name: string) => `Удалить проект ${name}`,
   deleteProject: "Удалить проект",
   deleteConfirm: (name: string) => `Удалить проект «${name}»? Исходник и готовые клипы удалятся с диска.`,
@@ -175,6 +178,25 @@ const ru = {
   showRecent: "Мои проекты",
   errEngineLost: "Сервер обработки не отвечает. Попробуйте ещё раз через минуту.",
   errRenderLost: "Сервер перезапустился, и экспорт прервался. Запустите его ещё раз.",
+
+  // «Скачать все»: клипы собираются по очереди и скачиваются одним ZIP (Studio)
+  exportAll: "Скачать все",
+  exportAllHint: (n: number) => `Все ${n} ${clipsWord(n)} одним ZIP-архивом`,
+  allBusy: (i: number, n: number) => `Собираю клип ${i} из ${n}…`,
+  allDone: (n: number) => `Готово: ${n} ${clipsWord(n)}`,
+  allPartial: (ok: number, n: number) => `Собрано ${ok} из ${n}`,
+  allStopped: "Остановлено",
+  allStopping: "Останавливаю — доделываю текущий клип…",
+  allNote: "Клипы собираются по очереди, с текущими настройками редактора. Не закрывайте вкладку.",
+  allStop: "Остановить",
+  allWaiting: "В очереди",
+  allContinue: (n: number) => `Собрать оставшиеся · ${n}`,
+  allZip: (n: number) => `Скачать ZIP · ${n} ${clipsWord(n)}`,
+  allZipBusy: "Готовлю архив…",
+  allZipHint: "Один ZIP-архив — откроется и на телефоне, и на компьютере.",
+  allPaywallTitle: "Все клипы одним архивом — в Studio",
+  allPaywallText: "В Studio все клипы из видео соберутся по очереди и скачаются одним ZIP-архивом. До 24 клипов из видео, без водяного знака.",
+  authToAll: "Скачать все клипы одним архивом можно в Studio. Войдите в аккаунт Studio или зарегистрируйтесь — проект сохранится.",
 };
 
 const en: typeof ru = {
@@ -340,6 +362,24 @@ const en: typeof ru = {
   showRecent: "My projects",
   errEngineLost: "The processing server isn't responding. Try again in a minute.",
   errRenderLost: "The server restarted and the export was interrupted. Start it again.",
+
+  exportAll: "Download all",
+  exportAllHint: (n: number) => `All ${n} ${n === 1 ? "clip" : "clips"} in one ZIP archive`,
+  allBusy: (i: number, n: number) => `Rendering clip ${i} of ${n}…`,
+  allDone: (n: number) => `Done: ${n} ${n === 1 ? "clip" : "clips"}`,
+  allPartial: (ok: number, n: number) => `${ok} of ${n} rendered`,
+  allStopped: "Stopped",
+  allStopping: "Stopping after the current clip…",
+  allNote: "Clips render one after another with the editor's current settings. Keep this tab open.",
+  allStop: "Stop",
+  allWaiting: "Queued",
+  allContinue: (n: number) => `Render ${n} more`,
+  allZip: (n: number) => `Download ZIP · ${n} ${n === 1 ? "clip" : "clips"}`,
+  allZipBusy: "Preparing the archive…",
+  allZipHint: "One ZIP archive — opens on any phone or computer.",
+  allPaywallTitle: "All clips in one archive — Studio",
+  allPaywallText: "On Studio, every clip from the video renders one after another and downloads as a single ZIP. Up to 24 clips per video, no watermark.",
+  authToAll: "Downloading all clips as one archive is part of Studio. Sign in to your Studio account or sign up — your project will be saved.",
 };
 
 const editor: Dict<typeof ru> = { ru, en };
