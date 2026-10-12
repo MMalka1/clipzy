@@ -1,1 +1,316 @@
 /* Бумажный стол монтажёра: desk — стили этого слоя (подключены в globals.css) */
+
+/* Листы на столе: контактный лист под рилсами, лист в точку под «Потыкайте стили», разметка режущего коврика
+   на графитовой полосе. Всё — декорация: aria-hidden, сквозь неё кликается, текст лежит поверх.
+   Базовые стили — финальный кадр (так видят без JS и с reduced-motion); движение — только transform/opacity. */
+
+/* ═══════════ Контактный лист под рилсами (ContactSheet, только с md) ═══════════ */
+.csheet {
+  /* перфорация: светлые окошки — сквозь них видно лист под плёнкой */
+  --holes: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><rect x='2.5' y='1' width='5' height='4' rx='1.2' fill='%23ece6d8'/></svg>");
+  position: absolute;
+  top: -42px;
+  right: -6px; /* на планшете колонка у самого края экрана — лист не вылезает за него */
+  width: 88%;
+  padding: 13px 12px 22px;
+  border-radius: 2px;
+  /* фотобумага: молочная, к углу чуть теплее — свет от окна */
+  background: linear-gradient(160deg, #fbf8f1 0%, var(--color-milk) 55%, #f1ebde 100%);
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.1),
+    0 3px 6px -3px rgba(60, 40, 10, 0.16),
+    0 20px 38px -22px rgba(60, 40, 10, 0.5);
+  transform: rotate(-4deg);
+  pointer-events: none;
+}
+/* шире — есть поле справа от колонки: лист выглядывает из-под правого рилса */
+@media (min-width: 1024px) {
+  .csheet {
+    right: -20px;
+  }
+}
+@media (min-width: 1100px) {
+  .csheet {
+    right: -38px;
+  }
+}
+.csheet-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 12px 5px 9px;
+  border-radius: 1px;
+  background:
+    var(--holes) 0 3px / 10px 6px repeat-x,
+    var(--holes) 0 calc(100% - 2px) / 10px 6px repeat-x,
+    linear-gradient(180deg, #1c1815, #110e0c);
+  box-shadow: 0 1px 1.5px rgba(40, 25, 5, 0.35);
+}
+/* полоски разложены руками — чуть вразнобой */
+.csheet-strip + .csheet-strip {
+  margin-top: 8px;
+}
+.csheet-strip:nth-child(2) {
+  transform: translateX(5px) rotate(0.6deg);
+}
+.csheet-strip:nth-child(3) {
+  transform: translateX(-2px) rotate(-0.4deg);
+}
+.csheet-frame {
+  position: relative;
+}
+.csheet-pic {
+  overflow: hidden;
+  aspect-ratio: 3 / 2;
+  background: #000;
+}
+.csheet-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* номера кадров на кромке, как у плёнки: «14 ▸14A» */
+.csheet-num {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  padding-inline: 1px;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 9px;
+  letter-spacing: 0.02em;
+  color: rgba(247, 243, 234, 0.62);
+}
+/* обводка восковым карандашом — шире кадра, заходит на бумагу */
+.csheet-ring {
+  position: absolute;
+  top: -9px;
+  left: -10px;
+  width: calc(100% + 20px);
+  height: calc(100% + 14px);
+  overflow: visible;
+}
+.csheet-ring-pick2 {
+  transform: rotate(3deg);
+}
+/* крест — по картинке, номера на кромке остаются видны */
+.csheet-x {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 17px);
+  overflow: visible;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* лист кладут на стол раньше, чем падают рилсы; потом монтажёр отмечает дубли */
+  .csheet {
+    animation: csheet-in 0.9s var(--ease-out) backwards;
+  }
+  .csheet-ring {
+    animation: csheet-mark 0.5s var(--ease-spring) 1.7s backwards;
+  }
+  .csheet-ring-pick2 {
+    animation-delay: 2s;
+  }
+  .csheet-x path {
+    animation: csheet-stroke 0.14s linear 2.35s backwards;
+  }
+  .csheet-x path + path {
+    animation-delay: 2.5s;
+  }
+}
+/* Рилс взяли в руки — лист под ним чуть съезжает, как от толчка по столу */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .csheet {
+    transition: transform 0.5s var(--ease-spring);
+  }
+  .hero-reels:has(.reel-slot:hover) .csheet {
+    transform: translate(6px, -5px) rotate(-3.2deg);
+  }
+}
+@keyframes csheet-in {
+  from {
+    opacity: 0;
+    transform: translate(22px, 30px) rotate(-9deg);
+  }
+}
+@keyframes csheet-mark {
+  from {
+    opacity: 0;
+    transform: scale(1.2) rotate(-6deg);
+  }
+}
+@keyframes csheet-stroke {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ═══════════ «Потыкайте стили»: лист дизайнерской бумаги в точку ═══════════
+   Лист — отдельный слой под контентом (.dotpad), поэтому сам контент не повёрнут и текст остаётся чётким.
+   Тень — на ::before с вырезом под загнутый угол, бумага — на ::after, загнутый уголок — .dotpad-ear */
+.dotsheet {
+  position: relative;
+  padding-block: 14px;
+}
+.dotpad {
+  --ear: 40px;
+  --cut: polygon(0 0, calc(100% - var(--ear)) 0, 100% var(--ear), 100% 100%, 0 100%);
+  position: absolute;
+  inset-block: 14px;
+  inset-inline: max(8px, calc(50% - 570px));
+  transform: rotate(-0.35deg);
+  pointer-events: none;
+}
+.dotpad::before,
+.dotpad::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+}
+/* тень листа: обрезана по линии сгиба, иначе на месте загнутого угла остался бы «призрак» угла */
+.dotpad::before {
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.08),
+    0 3px 8px -3px rgba(60, 40, 10, 0.14),
+    0 34px 54px -36px rgba(60, 40, 10, 0.55);
+  clip-path: polygon(
+    -80px -80px,
+    calc(100% - var(--ear)) -80px,
+    calc(100% - var(--ear)) 0,
+    100% var(--ear),
+    calc(100% + 80px) var(--ear),
+    calc(100% + 80px) calc(100% + 120px),
+    -80px calc(100% + 120px)
+  );
+}
+/* бумага: молочная, пепельные точки шагом 18px, едва заметный блик сверху */
+.dotpad::after {
+  background-color: var(--color-milk);
+  background-image:
+    radial-gradient(circle, rgba(174, 171, 163, 0.62) 0.95px, transparent 1.45px),
+    linear-gradient(172deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 38%, rgba(120, 95, 55, 0.035));
+  background-size: 18px 18px, 100% 100%;
+  background-position: 3px 3px, 0 0;
+  clip-path: var(--cut);
+}
+/* Загнутый уголок: треугольник обратной стороны листа (::before) и лицевая сторона (::after), которая видна
+   только пока уголок загибают. Ось сгиба — диагональ квадрата, поэтому rotate3d(1, 1, 0, …) */
+.dotpad-ear {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  width: var(--ear);
+  height: var(--ear);
+  filter: drop-shadow(-2px 3px 2.5px rgba(60, 40, 10, 0.2)); /* маленький уголок — фильтр тут дешёвый */
+}
+.dotpad-ear::before,
+.dotpad-ear::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+.dotpad-ear::before {
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+  /* у сгиба — светлая кромка, к кончику бумага уходит в тень */
+  background: linear-gradient(225deg, #fffdf8 50%, #f2ecdf 64%, #e2d8c3 100%);
+  transform: perspective(320px) rotate3d(1, 1, 0, 0deg);
+}
+.dotpad-ear::after {
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  background: var(--color-milk);
+  transform: perspective(320px) rotate3d(1, 1, 0, 180deg);
+}
+@media (min-width: 768px) {
+  .dotsheet {
+    padding-block: 26px;
+  }
+  .dotpad {
+    --ear: 58px;
+    inset-block: 26px;
+    inset-inline: max(14px, calc(50% - 570px));
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* лист выкладывают на стол: подъезжает снизу и доворачивается; потом кто-то загибает угол */
+  .motion .dotpad[data-reveal]:not([data-shown]) {
+    transform: translateY(26px) rotate(-1.2deg);
+  }
+  .dotpad-ear::before,
+  .dotpad-ear::after {
+    transition: transform 0.7s var(--ease-out) 0.45s;
+  }
+  .motion .dotpad[data-reveal]:not([data-shown]) .dotpad-ear::before {
+    transform: perspective(320px) rotate3d(1, 1, 0, 180deg);
+  }
+  .motion .dotpad[data-reveal]:not([data-shown]) .dotpad-ear::after {
+    transform: perspective(320px) rotate3d(1, 1, 0, 360deg);
+  }
+}
+
+/* ═══════════ Графитовая полоса «Что умеет»: разметка режущего коврика (CuttingMat) ═══════════
+   Сетка 1 см (38px) и 5 см (190px) пепельным на 4–7%, одна жёлтая направляющая 45°, линейка сверху.
+   Слой лежит под контентом (контейнер полосы — relative), карточки-листы его закрывают */
+.cmat {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-image:
+    linear-gradient(90deg, rgba(174, 171, 163, 0.07) 1px, transparent 1px),
+    linear-gradient(rgba(174, 171, 163, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(174, 171, 163, 0.04) 1px, transparent 1px),
+    linear-gradient(rgba(174, 171, 163, 0.04) 1px, transparent 1px);
+  background-size: 190px 190px, 190px 190px, 38px 38px, 38px 38px;
+}
+/* направляющая 45° из правого верхнего угла — вниз-влево, через всю полосу */
+.cmat-guide {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 260vmax;
+  height: 1px;
+  background: rgba(249, 220, 12, 0.15);
+  transform-origin: 100% 50%;
+  transform: rotate(-45deg);
+}
+.cmat-ruler {
+  display: none;
+}
+@media (min-width: 768px) {
+  /* линейка по внутреннему краю: штрих через 0,5 см, длинный — каждый см, самый длинный — каждые 5 см */
+  .cmat-ruler {
+    display: block;
+    position: absolute;
+    top: 26px;
+    left: 0;
+    right: 0;
+    height: 24px;
+    background:
+      linear-gradient(rgba(174, 171, 163, 0.22), rgba(174, 171, 163, 0.22)) 0 0 / 100% 1px no-repeat,
+      linear-gradient(90deg, rgba(174, 171, 163, 0.5) 1px, transparent 1px) 0 0 / 190px 13px repeat-x,
+      linear-gradient(90deg, rgba(174, 171, 163, 0.4) 1px, transparent 1px) 0 0 / 38px 8px repeat-x,
+      linear-gradient(90deg, rgba(174, 171, 163, 0.26) 1px, transparent 1px) 19px 0 / 38px 5px repeat-x;
+  }
+  .cmat-ruler span {
+    position: absolute;
+    top: 15px;
+    left: calc(var(--n) * 38px);
+    transform: translateX(-50%);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: rgba(174, 171, 163, 0.5);
+  }
+  .cmat-ruler .cmat-five {
+    color: rgba(247, 243, 234, 0.62);
+  }
+}
