@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowDown, Send } from "lucide-react";
+import ContactSheet, { CuttingMat } from "@/components/ContactSheet";
 import CtaIcon from "@/components/CtaIcon";
 import DemoReel from "@/components/DemoReel";
 import BeforeAfter from "@/components/BeforeAfter";
@@ -148,6 +149,8 @@ export default async function Home() {
           </div>
 
           <div className="hero-reels relative mx-auto h-[440px] w-full max-w-[330px] sm:h-[548px] sm:max-w-[400px]">
+            {/* Под рилсами — контактный лист с отбором дублей; первым в разметке, чтобы лежал снизу */}
+            <ContactSheet className="hidden md:block" />
             <div className="reel-slot drop-in absolute left-0 top-6 w-[58%] -rotate-[5deg]" style={cssVars({ "--drop": "120ms" })}>
               <span className="tape tape-stick -top-3 left-8 -rotate-6" style={cssVars({ "--tape-d": "780ms" })} aria-hidden="true" />
               <DemoReel {...reel(1)} label={t.hero.reel1Label} slate={t.hero.slate1} />
@@ -232,7 +235,9 @@ export default async function Home() {
         {/* Что умеет: четыре живых демо и компактный список */}
         <section id="features" className="torn scroll-mt-20">
           <div className="graphite torn-sheet">
-            <div className="mx-auto max-w-5xl px-5 py-14 md:py-24">
+            {/* Графит — режущий коврик: сетка, направляющая 45°, линейка; контейнер ниже — relative, чтобы лежать поверх */}
+            <CuttingMat />
+            <div className="relative mx-auto max-w-5xl px-5 py-14 md:py-24">
               <h2 data-reveal="up" className={H2}>
                 <Marked text={t.features.title} mark={t.features.mark} />
               </h2>
@@ -242,8 +247,12 @@ export default async function Home() {
         </section>
 
         {/* Стили */}
-        <section id="styles" className="scroll-mt-20 bg-raised/60">
-          <div className="mx-auto max-w-5xl px-5 py-12 md:py-20">
+        <section id="styles" className="dotsheet scroll-mt-20">
+          {/* Лист бумаги в точку лежит на столе чуть наискось, угол загнут; контент поверх него — ровный */}
+          <div className="dotpad" data-reveal="sheet" aria-hidden="true">
+            <i className="dotpad-ear" />
+          </div>
+          <div className="relative mx-auto max-w-5xl px-5 py-12 sm:px-8 md:px-10 md:py-20">
             <h2 data-reveal="up" className={H2}>
               <Marked text={t.styles.title} mark={t.styles.mark} />
             </h2>
