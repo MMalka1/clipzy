@@ -1,1 +1,343 @@
 /* Бумажный стол монтажёра: film — стили этого слоя (подключены в globals.css) */
+
+/* Файл подключается раньше правил globals.css, поэтому всё, что переопределяет общие классы
+   (.tape-track, .excut-crop b), написано специфичнее — через родителя */
+
+:root {
+  /* Ряд перфорации: две дырочки на плитку (на 1/4 и 3/4 ширины) — плитка растягивается под ширину дорожки
+     (mask-repeat: round), и при сдвиге ровно на половину дорожки дырочки всё равно встают на дырочки */
+  --film-perf: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='13'><path fill-rule='evenodd' d='M0 0H32V13H0Z M6.5 3h3a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z M22.5 3h3a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-4a1.5 1.5 0 0 1 1.5-1.5Z'/></svg>");
+  /* Скотч рвали руками: концы неровные и чуть наискось */
+  --gaffer-cut: polygon(
+    11px 0%, calc(100% - 4px) 0%,
+    100% 9%, calc(100% - 5px) 18%, calc(100% - 1px) 27%, calc(100% - 6px) 36%, calc(100% - 2px) 46%,
+    calc(100% - 8px) 55%, calc(100% - 4px) 64%, calc(100% - 9px) 73%, calc(100% - 6px) 82%, calc(100% - 11px) 91%,
+    calc(100% - 9px) 100%, 2px 100%,
+    0% 90%, 5px 81%, 1px 71%, 6px 61%, 3px 51%, 8px 42%, 5px 32%, 10px 22%, 7px 12%, 12px 5%
+  );
+}
+
+/* ——— Жёлтая лента: монтажный скотч ———
+   Лежит поверх плёнки — он её и прижимает к столу. Форму режет clip-path, а он съел бы и тень,
+   поэтому тень — у обёртки, а рваная лента — внутри */
+.gaffer {
+  position: relative;
+  z-index: 1;
+  width: 110%;
+  margin-left: -5%;
+  transform: rotate(-2deg);
+}
+.gaffer::before {
+  content: "";
+  position: absolute;
+  inset: 0 14px;
+  box-shadow: 0 12px 22px -14px rgba(40, 25, 5, 0.5);
+  pointer-events: none;
+}
+/* Плетение ткани — две сетки тонких нитей поперёк друг друга, сверху матовый блик, к низу чуть темнее */
+.gaffer-body {
+  position: relative;
+  overflow: hidden;
+  color: #17140f;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(110, 80, 0, 0.13)),
+    repeating-linear-gradient(90deg, rgba(110, 80, 0, 0.055) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px 4px),
+    var(--color-signal);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(110, 80, 0, 0.22);
+  clip-path: var(--gaffer-cut);
+}
+/* С планшета скотч — отдельный кусок на столе: концы видны. На телефоне уходит за края — места мало */
+@media (min-width: 768px) {
+  .gaffer {
+    width: calc(100% - 56px);
+    margin-left: 28px;
+  }
+}
+
+/* ——— Чёрная лента: 35-мм плёнка ———
+   Чёрное — у самой дорожки, и маска вырезает в ней перфорацию: дырочки едут вместе с кадрами,
+   а сквозь них видно стол. Обёртка прозрачная — её тень рисуется только снаружи */
+.film {
+  position: relative;
+  width: 110%;
+  margin-left: -5%;
+  margin-top: -10px; /* скотч лежит сверху: на телефоне он закрывает только перфорацию, а не буквы */
+  overflow: hidden;
+  transform: rotate(1.6deg);
+  box-shadow: 0 12px 22px -14px rgba(40, 25, 5, 0.5);
+}
+.film .film-track {
+  --perf: 13px; /* поле с перфорацией сверху и снизу */
+  isolation: isolate; /* своя стопка: подложки кадров (z -1) не уходят под чёрный фон даже без анимации */
+  padding-block: calc(var(--perf) + 10px);
+  line-height: 1.25;
+  color: var(--color-milk);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 24%, rgba(255, 255, 255, 0) 76%, rgba(255, 255, 255, 0.05)),
+    #141210;
+  mask:
+    var(--film-perf) 0 0 / 32px var(--perf) round no-repeat,
+    var(--film-perf) 0 100% / 32px var(--perf) round no-repeat,
+    linear-gradient(#000 0 0) 0 50% / 100% calc(100% - 2 * var(--perf)) no-repeat;
+}
+/* Кадр: подложка чуть светлее основы, между кадрами — тонкая чёрная рамка (3px основы) */
+.film .film-frame {
+  position: relative;
+  gap: 0;
+  padding: 0 31px 0 28px; /* справа на 3px больше — это и есть рамка между кадрами */
+}
+.film .film-frame::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -8px 3px -8px 0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #25221c, #1c1915);
+  box-shadow: inset 0 0 0 1px rgba(247, 243, 234, 0.05);
+}
+/* Надпечатка на краю кадра и номер — мелко и бледно, как у настоящей плёнки: фактура, а не текст */
+.film-code,
+.film-no {
+  position: absolute;
+  top: -5.5px;
+  font:
+    500 7px/1 var(--font-jetbrains),
+    monospace;
+  font-style: normal;
+  letter-spacing: 0.18em;
+  color: var(--color-ash);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.film-code {
+  left: 8px;
+}
+.film-no {
+  right: 11px;
+}
+@media (min-width: 640px) {
+  .film .film-track {
+    padding-block: calc(var(--perf) + 11px);
+  }
+  .film .film-frame::before {
+    inset-block: -9px;
+  }
+  .film-code,
+  .film-no {
+    top: -6.5px;
+    font-size: 7.5px;
+  }
+}
+/* Плёнка едет навстречу скотчу и чуть медленнее — ленты не «слипаются» в одну */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .film .film-track {
+    animation-duration: 174s;
+    animation-direction: reverse;
+  }
+}
+
+/* ——— «Отрезать здесь»: пунктир между разделами — линия отреза, на ней ножницы ———
+   Ножницы стоят на левом краю колонки текста. Пока раздел выезжает на экран, они немного проезжают
+   по линии и щёлкают, а за ними остаётся тонкий разрез. Без поддержки scroll-driven анимаций
+   и с reduced-motion — просто ножницы на пунктире */
+.cutline {
+  position: relative;
+}
+.cutline-mark {
+  --cut-run: 56px; /* сколько ножницы проезжают по линии */
+  position: absolute;
+  top: -12px; /* середина 22px — на середине пунктира (рамка 2px над блоком) */
+  left: max(12px, calc(50% - 32rem + 12px));
+  width: calc(var(--cut-run) + 22px);
+  height: 22px;
+  color: var(--color-dim);
+  pointer-events: none;
+}
+.cutline-mark svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+}
+/* половинки ножниц вращаются вокруг винта (12, 12) */
+.cutline-blade {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+/* разрез за ножницами: появляется только вместе с движением */
+.cutline-mark::before {
+  content: "";
+  position: absolute;
+  top: 10.5px;
+  left: 14px;
+  width: var(--cut-run);
+  height: 1px;
+  background: var(--color-dim);
+  opacity: 0.6;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+/* подпись над линией, как на купоне; язык — от <html lang> */
+.cutline-mark::after {
+  content: "отрезать здесь";
+  position: absolute;
+  left: 1px;
+  bottom: calc(100% + 1px);
+  display: none;
+  font:
+    500 10px/1 var(--font-jetbrains),
+    monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-faint);
+}
+.cutline-mark:lang(en)::after {
+  content: "cut here";
+}
+@media (min-width: 768px) {
+  .cutline-mark {
+    --cut-run: 140px;
+  }
+  .cutline-mark::after {
+    display: block;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .cutline-mark {
+      view-timeline: --cut block;
+    }
+    /* longhand-ы, а не animation: шорткат сбросил бы animation-timeline */
+    .cutline-mark svg,
+    .cutline-mark::before,
+    .cutline-blade {
+      animation-duration: auto;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --cut;
+      animation-range: entry 100% cover 50%;
+    }
+    .cutline-mark svg {
+      animation-name: cut-run;
+    }
+    .cutline-mark::before {
+      animation-name: cut-trail;
+    }
+    .cutline-blade {
+      animation-name: cut-snip-a;
+    }
+    .cutline-blade.cutline-blade--b {
+      animation-name: cut-snip-b;
+    }
+  }
+}
+@keyframes cut-run {
+  to {
+    transform: translateX(var(--cut-run));
+  }
+}
+@keyframes cut-trail {
+  to {
+    transform: scaleX(1);
+  }
+}
+/* три щелчка за проезд: половинки сходятся к винту и расходятся */
+@keyframes cut-snip-a {
+  0%,
+  33%,
+  67%,
+  100% {
+    transform: none;
+  }
+  17%,
+  50%,
+  83% {
+    transform: rotate(-11deg);
+  }
+}
+@keyframes cut-snip-b {
+  0%,
+  33%,
+  67%,
+  100% {
+    transform: none;
+  }
+  17%,
+  50%,
+  83% {
+    transform: rotate(11deg);
+  }
+}
+
+/* ——— Наклейки с этикет-пистолета (Dymo) ———
+   Графитовая лента, буквы выдавлены (светлые, с тенью снизу и бликом сверху), на концах — надрезы.
+   Форма — у ::before (clip-path), а тень — фильтром на самой наклейке: так она повторяет надрезы.
+   На узком экране длинная подпись переносится на вторую строку — лента просто становится выше */
+.dymo {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  max-width: 100%;
+  padding: 5px 11px 4px;
+  font:
+    700 10px/1.35 var(--font-jetbrains),
+    monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  color: #f1ede3;
+  text-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.75),
+    0 -1px 0 rgba(255, 255, 255, 0.14);
+  filter: drop-shadow(0 1px 0.5px rgba(40, 25, 5, 0.35)) drop-shadow(0 4px 5px rgba(40, 25, 5, 0.16));
+}
+.dymo::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 42%, rgba(0, 0, 0, 0.22)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 3px),
+    var(--color-graphite);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 50%, 100% 100%, 0 100%, 4px 50%);
+}
+@media (min-width: 640px) {
+  .dymo {
+    padding: 6px 13px 5px;
+    font-size: 12px;
+  }
+}
+/* «кадр 9:16» на жёлтой рамке: та же наклейка, только мельче. Одной строкой — пусть лучше чуть вылезает
+   за рамку, как настоящая наклейка. На телефоне рамка узкая и сверху над лицом подпись «лицо» —
+   поэтому там наклейка внизу рамки, на столе */
+.excut-crop .dymo {
+  top: auto;
+  bottom: 6px;
+  max-width: none;
+  padding: 3px 7px 2px;
+  border-radius: 0;
+  background: none;
+  color: #f1ede3;
+  font:
+    700 8px/1.2 var(--font-jetbrains),
+    monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  rotate: -2deg;
+}
+@media (min-width: 640px) {
+  .excut-crop .dymo {
+    top: 6px;
+    bottom: auto;
+    padding: 4px 9px 3px;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+  }
+}

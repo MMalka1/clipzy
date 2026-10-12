@@ -218,7 +218,21 @@ export default async function Home() {
         </section>
 
         {/* Было → стало: рамка едет за настоящим роликом */}
-        <section id="example" className="scroll-mt-20 border-y-2 border-dashed border-line-strong">
+        <section id="example" className="cutline scroll-mt-20 border-y-2 border-dashed border-line-strong">
+          {/* пунктир — линия отреза: на нём ножницы (paper-film.css) */}
+          <span className="cutline-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <g className="cutline-blade">
+                <circle cx="5" cy="6.5" r="3" />
+                <path d="M7.4 8.4 12 12l10.5 3.3" />
+              </g>
+              <g className="cutline-blade cutline-blade--b">
+                <circle cx="5" cy="17.5" r="3" />
+                <path d="M7.4 15.6 12 12l10.5-3.3" />
+              </g>
+              <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
           <div className="mx-auto max-w-5xl px-5 py-12 md:py-20">
             <h2 data-reveal="up" className={H2}>
               <Marked text={t.example.title} mark={t.example.mark} />
@@ -269,7 +283,20 @@ export default async function Home() {
         </section>
 
         {/* Вопросы (раскрываются) и письмо автора рядом */}
-        <section id="faq" className="scroll-mt-20 border-t-2 border-dashed border-line-strong">
+        <section id="faq" className="cutline scroll-mt-20 border-t-2 border-dashed border-line-strong">
+          <span className="cutline-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <g className="cutline-blade">
+                <circle cx="5" cy="6.5" r="3" />
+                <path d="M7.4 8.4 12 12l10.5 3.3" />
+              </g>
+              <g className="cutline-blade cutline-blade--b">
+                <circle cx="5" cy="17.5" r="3" />
+                <path d="M7.4 15.6 12 12l10.5-3.3" />
+              </g>
+              <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
           <div className="mx-auto grid max-w-5xl grid-cols-1 gap-x-12 gap-y-10 px-5 py-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] md:gap-y-12 md:py-20">
             <div className="md:col-start-2 md:row-start-1">
               <h2 data-reveal="up" className={H2}>

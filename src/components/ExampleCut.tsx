@@ -62,7 +62,7 @@ export default function ExampleCut({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/demo/source.jpg" alt={t.sourceAlt} className="aspect-video w-full object-cover" />
               <div className="excut-crop" aria-hidden="true">
-                <b>{t.cropTag}</b>
+                <b className="dymo">{t.cropTag}</b>
                 {live && cuts > 0 && <i key={cuts} className="excut-flash" />}
               </div>
               <span
@@ -81,8 +81,9 @@ export default function ExampleCut({
               />
             </div>
           </div>
-          <figcaption className="mt-3 text-center">
-            <Note>{t.before}</Note>
+          {/* подписи «было / стало» — наклейки с этикет-пистолета, как на коробках с плёнкой */}
+          <figcaption className="mt-4 text-center">
+            <span className="dymo -rotate-1">{t.before}</span>
           </figcaption>
         </figure>
 
@@ -92,8 +93,8 @@ export default function ExampleCut({
 
         <figure className="excut-reel mx-auto w-full max-w-[250px] rotate-2">
           <DemoReel {...reel} label={t.reelLabel} onTime={motionOk ? onTime : undefined} />
-          <figcaption className="mt-3 text-center">
-            <Note>{t.after}</Note>
+          <figcaption className="mt-4 text-center">
+            <span className="dymo rotate-1">{t.after}</span>
           </figcaption>
         </figure>
       </div>
