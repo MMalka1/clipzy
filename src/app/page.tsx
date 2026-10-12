@@ -14,6 +14,7 @@ import JsonLd from "@/components/JsonLd";
 import LangSwitch from "@/components/LangSwitch";
 import Logo from "@/components/Logo";
 import Marked from "@/components/Marked";
+import PostStamp from "@/components/PostStamp";
 import PriceReceipt from "@/components/PriceReceipt";
 import PromoBanner from "@/components/PromoBanner";
 import RevealObserver from "@/components/RevealObserver";
@@ -275,23 +276,27 @@ export default async function Home() {
               <h2 data-reveal="up" className={H2}>
                 <Marked text={t.faq.title} mark={t.faq.mark} />
               </h2>
-              <div className="notebook mt-6 -rotate-[0.4deg] rounded-[3px] py-1 pl-5 pr-3 sm:pl-7 md:mt-8">
-                {t.faq.items.map(([q, a], i) => (
-                  <details
-                    key={q}
-                    name="faq"
-                    open={i === 0}
-                    data-reveal="up"
-                    style={cssVars({ "--d": `${i * 50}ms` })}
-                    className="faq-item border-b border-line last:border-b-0"
-                  >
-                    <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-bold sm:min-h-14 sm:py-4 sm:text-[18px]">
-                      {q}
-                      <HandPlus className="faq-plus h-5 w-5 shrink-0 text-rec" />
-                    </summary>
-                    <p className="-mt-1 pb-4 pr-9 text-[15px] leading-relaxed text-dim sm:pb-5 sm:text-base">{a}</p>
-                  </details>
-                ))}
+              {/* Лист, вырванный из блокнота на пружине (рваные полудырки сверху), под ним — второй лист */}
+              <div className="notepad mt-8 md:mt-10">
+                <div className="notepad-under" aria-hidden="true" />
+                <div className="notebook -rotate-[0.4deg] rounded-[3px] py-1 pl-5 pr-3 sm:pl-7">
+                  {t.faq.items.map(([q, a], i) => (
+                    <details
+                      key={q}
+                      name="faq"
+                      open={i === 0}
+                      data-reveal="up"
+                      style={cssVars({ "--d": `${i * 50}ms` })}
+                      className="faq-item border-b border-line last:border-b-0"
+                    >
+                      <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-bold sm:min-h-14 sm:py-4 sm:text-[18px]">
+                        {q}
+                        <HandPlus className="faq-plus h-5 w-5 shrink-0 text-rec" />
+                      </summary>
+                      <p className="-mt-1 pb-4 pr-9 text-[15px] leading-relaxed text-dim sm:pb-5 sm:text-base">{a}</p>
+                    </details>
+                  ))}
+                </div>
               </div>
             </div>
             <aside
@@ -299,7 +304,8 @@ export default async function Home() {
               className="relative self-start rotate-[0.6deg] rounded-sm bg-panel px-6 pb-7 pt-8 shadow-[0_20px_50px_-30px_rgba(60,40,10,0.5)] md:sticky md:top-24 md:col-start-1 md:row-start-1 md:px-7 md:pb-8 md:pt-9"
             >
               <PaperClip className="absolute -top-5 left-7 h-16 w-6 -rotate-6" />
-              <span className="tape -top-3 right-8 rotate-6" aria-hidden="true" />
+              {/* справа вместо скотча — почтовая марка со штемпелем: записка «пришла по почте» */}
+              <PostStamp locale={locale} className="-top-4 right-4 md:right-5" />
               <Note className="text-[30px]">{t.letter.title}</Note>
               <div className="mt-4 space-y-3 text-[16px] leading-relaxed">
                 {t.letter.paragraphs.map((p, i) => (
