@@ -1,1 +1,225 @@
 /* Бумажный стол монтажёра: physics — стили этого слоя (подключены в globals.css) */
+
+/* ═══════════ Бумажная физика: налепленный лист можно «взять в руки» ═══════════
+   Навели мышь — лист приподнимают над столом: всплывает на 4–6px, чуть выпрямляется, тень под ним
+   уходит ниже и становится мягче, а скотч сверху отходит от бумаги.
+   — Только для мыши: (hover: hover) and (pointer: fine). На телефоне hover «залипает» после тапа.
+   — Только без reduced-motion. Иначе листы просто лежат как лежали — это и есть статичный кадр.
+   — Двигаем отдельными свойствами translate и rotate: наклон листов — утилиты Tailwind (тоже rotate),
+     появление при прокрутке ([data-reveal]) едет на transform. Слои складываются и не спорят.
+   — box-shadow не анимируем (перерисовка каждый кадр): «высокая» тень заранее нарисована
+     на псевдоэлементе (z-index -1 внутри листа — фон листа её не закрывает: тень снаружи коробки)
+     и только проявляется прозрачностью.
+   — Файл подключён в начале globals.css: при равной специфичности правила оттуда перебивают наши.
+     Где спорим за transition, повторяем переходы появления из globals.css — иначе стёрли бы их. */
+
+@media screen and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Характер каждого листа: на сколько поднять, до какого наклона выпрямить, какая тень «в воздухе».
+     Тени тёплые, как у остальной бумаги; у чека — в пределах его clip-path (40px вниз, см. .receipt в globals.css) */
+  .postit {
+    --pp-lift: -6px;
+    --pp-tilt: 1deg; /* было 2deg — стикер в руке ровнее, но не идеально */
+    --pp-shadow: 0 34px 36px -26px rgba(60, 40, 10, 0.5), 0 10px 16px -10px rgba(60, 40, 10, 0.2);
+  }
+  #faq aside {
+    --pp-lift: -4px; /* письмо большое и его читают — поднимаем скромнее */
+    --pp-tilt: 0.2deg;
+    --pp-shadow: 0 34px 56px -30px rgba(60, 40, 10, 0.48), 0 8px 18px -10px rgba(60, 40, 10, 0.16);
+  }
+  .receipt {
+    --pp-lift: -5px;
+    --pp-tilt: -0.4deg;
+    --pp-shadow: 0 22px 36px -22px rgba(60, 40, 10, 0.42), 0 8px 14px -8px rgba(60, 40, 10, 0.16);
+  }
+
+  /* Переход туда и обратно — одна и та же «пружина»: лист чуть проскакивает и садится */
+  .postit,
+  .receipt {
+    transition:
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .motion .postit[data-reveal],
+  #faq aside {
+    transition:
+      opacity 0.5s var(--ease-out) var(--d, 0ms),
+      transform 0.8s var(--ease-spring) var(--d, 0ms),
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  /* чек печатается через clip-path — его переходы тоже сохраняем (специфичность выше, чем в globals.css) */
+  .motion .paper .receipt[data-reveal] {
+    transition:
+      clip-path 0.9s steps(10, end),
+      transform 0.9s var(--ease-out),
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+
+  .postit:hover,
+  #faq aside:hover,
+  .receipt:hover {
+    translate: 0 var(--pp-lift);
+    rotate: var(--pp-tilt);
+  }
+  /* поднятый лист — над соседями: его тень ложится на них, а не под них (у стикера свой z-10) */
+  #faq aside:hover,
+  .receipt:hover {
+    z-index: 1;
+  }
+
+  /* «Высокая» тень. У чека ::after занят рваным краем — берём ::before */
+  :is(.postit, #faq aside)::after,
+  .receipt::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: var(--pp-shadow);
+    opacity: 0;
+    transition: opacity 0.3s var(--ease-out);
+    pointer-events: none;
+  }
+  :is(.postit, #faq aside):hover::after,
+  .receipt:hover::before {
+    opacity: 1;
+  }
+
+  /* Скотч на поднятом листе отходит от бумаги: на пиксель вверх, тень под ним длиннее.
+     Скотч крошечный (96×28), а filter у него уже есть (см. .tape) — анимировать его дёшево.
+     Скотчи с собственным входом (.tape-slap, .tape-stick) не трогаем: их переходы задаёт globals.css */
+  #faq aside .tape:not(.tape-slap, .tape-stick) {
+    transition:
+      transform 0.3s var(--ease-spring),
+      filter 0.3s var(--ease-out);
+  }
+  #faq aside:hover .tape:not(.tape-slap, .tape-stick) {
+    transform: translateY(-1px); /* поверх rotate/translate-утилит: transform применяется после них */
+    filter: drop-shadow(0 1px 1px rgba(70, 50, 15, 0.2)) drop-shadow(0 7px 7px rgba(70, 50, 15, 0.15));
+  }
+}
+
+/* Полароиды «Что умеет» — только с планшета: на узком экране они в ленте с overflow,
+   и поднятый лист со скотчем и тенью упёрся бы в её край */
+@media screen and (hover: hover) and (pointer: fine) and (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  /* листы лежат на графите: тёплая коричневая тень там не видна — тень темнее */
+  .graphite .sheet {
+    --pp-lift: -5px;
+    --pp-shadow: 0 32px 46px -24px rgba(0, 0, 0, 0.55), 0 10px 18px -10px rgba(0, 0, 0, 0.32);
+  }
+  .sheet {
+    transition:
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .motion .sheet[data-reveal] {
+    transition:
+      opacity 0.5s var(--ease-out) var(--d, 0ms),
+      transform 0.8s var(--ease-spring) var(--d, 0ms),
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .sheet:hover {
+    z-index: 1;
+    translate: 0 var(--pp-lift, -5px);
+  }
+  /* наклон — как у odd:/even: в FeatureDemos, только меньше */
+  .sheet:nth-child(odd):hover {
+    rotate: -0.2deg;
+  }
+  .sheet:nth-child(even):hover {
+    rotate: 0.15deg;
+  }
+  .sheet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: var(--pp-shadow);
+    opacity: 0;
+    transition: opacity 0.3s var(--ease-out);
+    pointer-events: none;
+  }
+  .sheet:hover::after {
+    opacity: 1;
+  }
+  .sheet .tape:not(.tape-slap, .tape-stick) {
+    transition:
+      transform 0.3s var(--ease-spring),
+      filter 0.3s var(--ease-out);
+  }
+  .sheet:hover .tape:not(.tape-slap, .tape-stick) {
+    transform: translateY(-1px);
+    filter: drop-shadow(0 1px 1px rgba(20, 16, 10, 0.24)) drop-shadow(0 7px 7px rgba(20, 16, 10, 0.2));
+  }
+}
+
+/* ═══════════ Хлопушка «на взводе» ═══════════
+   Навели на «Нарезать своё видео» (или дошли до неё Tab'ом) — верхняя палка приподнимается на шарнире,
+   как перед хлопком. Нажали — палка захлопывается, доска вздрагивает. Кнопка — обычная ссылка.
+   Поворот при наведении — у обёртки .clap-hinge, а не у самой .clap-top: у неё transform занят
+   захлопом при появлении (globals.css), и два поворота не спорят за одно свойство. */
+.clap-hinge {
+  transform-origin: 10px calc(100% + 1.5px); /* ось — винт шарнира: посередине щели между палками */
+  pointer-events: none; /* поднятая палка заходит на блок выше — клики проходят сквозь неё */
+}
+/* Винт шарнира слева: на нём палка и поворачивается. Статичная деталь — есть и с reduced-motion */
+.clap-pin {
+  position: absolute;
+  top: 24.5px;
+  left: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 32%, #fbf8f1 0 1px, #c9c5bb 2.2px, #8f8b83 62%, #5d5a54 100%);
+  box-shadow: 0 0 0 2px #17140f;
+  pointer-events: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* ушли с кнопки, не нажав, — палку опускают мягко, без хлопка */
+  .clap-hinge {
+    transition: transform 0.26s var(--ease-out);
+  }
+  .clap:has(.cta:focus-visible) .clap-hinge {
+    transform: rotate(-13deg);
+    transition: transform 0.5s var(--ease-spring);
+  }
+}
+@media screen and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .clap:has(.cta:hover) .clap-hinge {
+    transform: rotate(-13deg);
+    transition: transform 0.5s var(--ease-spring);
+  }
+}
+/* Нажатие — после наведения и фокуса: специфичность та же, побеждает порядок */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .clap:has(.cta:active) .clap-hinge {
+    transform: none;
+    transition: transform 0.06s cubic-bezier(0.6, 0, 0.9, 0.5); /* разгон до удара, как у захлопа при появлении */
+  }
+  /* Доска вздрагивает от удара. Двигаем всю .clap свойством translate: transform у неё занят
+     появлением, а у .clap-body animation — свой «тук» при появлении (его перезапустила бы смена animation) */
+  .clap:has(.cta:active) {
+    animation: clap-jolt 0.26s ease-out 0.05s;
+  }
+  .clap .cta:active {
+    scale: 0.97;
+  }
+}
+@keyframes clap-jolt {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  22% {
+    translate: 0 2.5px;
+  }
+  48% {
+    translate: -1px -0.5px;
+  }
+  74% {
+    translate: 0.5px 0.5px;
+  }
+}
