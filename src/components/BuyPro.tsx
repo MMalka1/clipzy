@@ -71,7 +71,8 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
         type="button"
         onClick={() => buy(plan)}
         disabled={busy}
-        className="flex h-14 cursor-pointer flex-col items-center justify-center rounded-xl bg-signal px-6 text-[#17140f] shadow-[0_3px_0_#17140f] transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-70"
+        // Studio — шартрез, как его маркер в чеке; Pro — фирменный жёлтый
+        className={`flex h-14 cursor-pointer flex-col items-center justify-center rounded-xl ${plan === "studio" ? "bg-lime" : "bg-signal"} px-6 text-[#17140f] shadow-[0_3px_0_#17140f] transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-70`}
       >
         {busy ? (
           <span className="text-[17px] font-bold">{t.going}</span>

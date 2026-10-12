@@ -36,7 +36,13 @@ export function HandArrow({
 }) {
   const box = kind === "loop" ? "0 0 100 92" : kind === "down" ? "0 0 36 64" : "0 0 110 50";
   return (
-    <svg viewBox={box} className={`${draw ? "hand-draw " : ""}${className}`} style={style} fill="none" aria-hidden="true">
+    <svg
+      viewBox={box}
+      className={`${draw ? "hand-draw " : ""}${color === "currentColor" && !INKED.test(className) ? "text-pen " : ""}${className}`}
+      style={style}
+      fill="none"
+      aria-hidden="true"
+    >
       <path d={ARROWS[kind]} pathLength={1} {...stroke} stroke={color} />
       <path d={HEADS[kind]} pathLength={1} {...stroke} stroke={color} />
     </svg>
@@ -86,7 +92,22 @@ export function HandLine({
   );
 }
 
-/** Рукописная пометка */
+/** Скрепка цвета электрик (clip — это и есть скрепка): держит записку за верхний край */
+export function PaperClip({ className = "h-16 w-6", style }: { className?: string; style?: CSSProperties }) {
+  const wire = "M9 26 V60 A5 5 0 0 0 19 60 V13 A7.5 7.5 0 0 0 4 13 V64 A10 10 0 0 0 24 64 V30";
+  return (
+    <svg viewBox="0 0 28 80" className={className} style={style} fill="none" aria-hidden="true">
+      <path d={wire} stroke="#1c3fc4" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" transform="translate(0.6 1)" opacity={0.35} />
+      <path d={wire} stroke="var(--color-electric)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={wire} stroke="#fff" strokeOpacity={0.45} strokeWidth={0.8} strokeLinecap="round" transform="translate(-0.5 -0.4)" />
+    </svg>
+  );
+}
+
+/** У пометки свой цвет (красная ручка, приглушённый, на тёмном) — иначе пишем чернилами */
+const INKED = /(^|\s)text-(rec|dim|faint|fg|signal|white|pen|milk|ash|lime|electric|\[#)/;
+
+/** Рукописная пометка: по умолчанию — чернилами, как синей перьевой ручкой */
 export function Note({
   children,
   className = "",
@@ -99,7 +120,10 @@ export function Note({
   style?: CSSProperties;
 }) {
   return (
-    <span className={`font-hand text-[22px] leading-tight ${write ? "note-write " : ""}${className}`} style={style}>
+    <span
+      className={`font-hand text-[22px] leading-tight ${write ? "note-write " : ""}${INKED.test(className) ? "" : "text-pen "}${className}`}
+      style={style}
+    >
       {children}
     </span>
   );

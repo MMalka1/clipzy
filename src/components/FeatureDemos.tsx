@@ -140,7 +140,7 @@ export default function FeatureDemos({ t, phrase }: { t: T; phrase: string[] }) 
             key={c.key}
             data-reveal="up"
             style={cssVars({ "--d": `${i * 90}ms` })}
-            className="relative w-[84%] shrink-0 snap-center rounded-[4px] bg-panel p-4 pb-5 shadow-[0_18px_40px_-26px_rgba(60,40,10,.55)] odd:-rotate-[0.6deg] even:rotate-[0.5deg] sm:w-[60%] sm:p-5 md:w-auto md:pb-6"
+            className="sheet relative w-[84%] shrink-0 snap-center rounded-[4px] bg-panel p-4 pb-5 shadow-[0_18px_40px_-26px_rgba(60,40,10,.55)] odd:-rotate-[0.6deg] even:rotate-[0.5deg] sm:w-[60%] sm:p-5 md:w-auto md:pb-6"
           >
             <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
             <div className="demo relative aspect-[16/10] overflow-hidden rounded-[10px] bg-[#16130f]" data-loop aria-hidden="true">

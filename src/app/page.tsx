@@ -9,7 +9,7 @@ import ExampleCut from "@/components/ExampleCut";
 import FeatureDemos from "@/components/FeatureDemos";
 import FinalClap from "@/components/FinalClap";
 import IntroVideo from "@/components/IntroVideo";
-import { HandArrow, HandCheck, HandLine, HandPlus, Note } from "@/components/Hand";
+import { HandArrow, HandCheck, HandLine, HandPlus, Note, PaperClip } from "@/components/Hand";
 import JsonLd from "@/components/JsonLd";
 import LangSwitch from "@/components/LangSwitch";
 import Logo from "@/components/Logo";
@@ -131,7 +131,7 @@ export default async function Home() {
               </Link>
               <a
                 href="#example"
-                className="inline-flex min-h-11 items-center gap-1.5 text-[15px] font-medium underline decoration-dotted decoration-2 underline-offset-4 hover:decoration-solid"
+                className="inline-flex min-h-11 items-center gap-1.5 text-[15px] font-medium text-electric underline decoration-dotted decoration-2 underline-offset-4 hover:decoration-solid"
               >
                 {t.hero.ctaSecondary}
                 <ArrowDown className="h-4 w-4" aria-hidden="true" />
@@ -198,9 +198,8 @@ export default async function Home() {
             <aside
               data-reveal="slap"
               style={cssVars({ "--d": "250ms" })}
-              className="relative z-10 mx-auto hidden w-full max-w-[300px] rotate-[2deg] bg-panel px-6 pb-6 pt-7 shadow-[0_20px_40px_-26px_rgba(60,40,10,.55)] md:-ml-8 md:mt-24 md:block"
+              className="postit relative z-10 mx-auto hidden w-full max-w-[300px] rotate-[2deg] px-6 pb-6 pt-7 md:-ml-8 md:mt-24 md:block"
             >
-              <span className="tape -top-3 left-1/2 -translate-x-1/2 -rotate-3" aria-hidden="true" />
               <Note className="text-[24px] text-dim">{t.manual.title}</Note>
               <ol className="mt-3 space-y-1.5 text-[16px]">
                 {t.manual.steps.map((s, i) => (
@@ -231,11 +230,15 @@ export default async function Home() {
         </section>
 
         {/* Что умеет: четыре живых демо и компактный список */}
-        <section id="features" className="scroll-mt-20 mx-auto max-w-5xl px-5 py-12 md:py-24">
-          <h2 data-reveal="up" className={H2}>
-            <Marked text={t.features.title} mark={t.features.mark} />
-          </h2>
-          <FeatureDemos t={t.features} phrase={t.playground.phrases[0]} />
+        <section id="features" className="torn scroll-mt-20">
+          <div className="graphite torn-sheet">
+            <div className="mx-auto max-w-5xl px-5 py-14 md:py-24">
+              <h2 data-reveal="up" className={H2}>
+                <Marked text={t.features.title} mark={t.features.mark} />
+              </h2>
+              <FeatureDemos t={t.features} phrase={t.playground.phrases[0]} />
+            </div>
+          </div>
         </section>
 
         {/* Стили */}
@@ -272,7 +275,7 @@ export default async function Home() {
               <h2 data-reveal="up" className={H2}>
                 <Marked text={t.faq.title} mark={t.faq.mark} />
               </h2>
-              <div className="mt-6 border-t border-line md:mt-8">
+              <div className="notebook mt-6 -rotate-[0.4deg] rounded-[3px] py-1 pl-5 pr-3 sm:pl-7 md:mt-8">
                 {t.faq.items.map(([q, a], i) => (
                   <details
                     key={q}
@@ -280,7 +283,7 @@ export default async function Home() {
                     open={i === 0}
                     data-reveal="up"
                     style={cssVars({ "--d": `${i * 50}ms` })}
-                    className="faq-item border-b border-line"
+                    className="faq-item border-b border-line last:border-b-0"
                   >
                     <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-bold sm:min-h-14 sm:py-4 sm:text-[18px]">
                       {q}
@@ -295,7 +298,7 @@ export default async function Home() {
               data-reveal="settle"
               className="relative self-start rotate-[0.6deg] rounded-sm bg-panel px-6 pb-7 pt-8 shadow-[0_20px_50px_-30px_rgba(60,40,10,0.5)] md:sticky md:top-24 md:col-start-1 md:row-start-1 md:px-7 md:pb-8 md:pt-9"
             >
-              <span className="tape -top-3 left-8 -rotate-3" aria-hidden="true" />
+              <PaperClip className="absolute -top-5 left-7 h-16 w-6 -rotate-6" />
               <span className="tape -top-3 right-8 rotate-6" aria-hidden="true" />
               <Note className="text-[30px]">{t.letter.title}</Note>
               <div className="mt-4 space-y-3 text-[16px] leading-relaxed">

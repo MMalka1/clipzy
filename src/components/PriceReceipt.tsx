@@ -25,7 +25,9 @@ export default function PriceReceipt({ t }: { t: T }) {
               <span className="text-[19px] font-bold">{p.name}</span>
               <span className="leader" style={cssVars({ "--i": i })} aria-hidden="true" />
               <span className="whitespace-nowrap font-mono tabular-nums">
-                <span className={`text-[16px] font-bold sm:text-[18px] ${p.featured ? "marker" : ""}`}>{p.price}</span>
+                <span className={`text-[16px] font-bold sm:text-[18px] ${p.featured ? "marker" : p.name === "Studio" ? "marker marker-lime" : ""}`}>
+                  {p.price}
+                </span>
                 {p.per && <span className="ml-1 text-[12px] text-dim sm:text-[13px]">{p.per}</span>}
               </span>
             </div>

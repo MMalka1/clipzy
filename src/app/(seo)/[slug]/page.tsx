@@ -263,9 +263,9 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
             <h2 className={H2}>
               <Marked text={SEO_UI.faq.title} mark={SEO_UI.faq.mark} />
             </h2>
-            <div className="mt-6 border-t border-line md:mt-8">
+            <div className="notebook mt-6 -rotate-[0.4deg] rounded-[3px] py-1 pl-5 pr-3 sm:pl-7 md:mt-8">
               {page.faq.map(([q, a], i) => (
-                <details key={q} name="faq" open={i === 0} className="faq-item border-b border-line">
+                <details key={q} name="faq" open={i === 0} className="faq-item border-b border-line last:border-b-0">
                   <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-bold sm:min-h-14 sm:py-4 sm:text-[18px]">
                     {q}
                     <HandPlus className="faq-plus h-5 w-5 shrink-0 text-rec" />
