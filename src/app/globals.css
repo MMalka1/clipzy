@@ -4,6 +4,7 @@
 @import "./paper-desk.css";
 @import "./paper-stationery.css";
 @import "./paper-physics.css";
+@import "./paper-labels.css";
 
 @theme {
   --color-ink: #0b0b0b;

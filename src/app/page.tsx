@@ -113,7 +113,7 @@ export default async function Home() {
                   </span>{" "}
                 </Fragment>
               ))}
-              <span className="marker hw hw-land" style={cssVars({ "--i": words.length })}>
+              <span className="marker marker-cut hw hw-land" data-cut="1" style={cssVars({ "--i": words.length })}>
                 {t.hero.titleMarker}
               </span>
             </h1>
