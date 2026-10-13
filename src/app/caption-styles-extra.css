@@ -1,0 +1,172 @@
+/* ——— Стили субтитров, часть 2 ———
+   Каждый стиль повторён в движке: STYLES в engine/captions_render.py — превью и готовое видео должны совпадать.
+   Размеры — в em (движок считает так же), цвета — через --cap-accent / --cap-ink / --cap-text из captionVars().
+   Фон слова (inline-block) высотой ровно line-height слова — в движке это box_line.
+   Файл подключается @import в начале globals.css, раньше общих .cap / .cap-w, поэтому селекторы — .cap.cap-*:
+   иначе общий line-height и поля слов перебили бы стиль. */
+
+/* Хайлайт: сказанные слова остаются на цветных «таблетках» — маркер бежит по фразе вслед за речью */
+.cap.cap-highlight {
+  font-weight: 800;
+  line-height: 1.32; /* зазор между строками таблеток */
+}
+.cap.cap-highlight .cap-w {
+  margin: 0 0.03em;
+  padding: 0 0.16em;
+  border-radius: 0.22em;
+  line-height: 1.12;
+  color: var(--cap-text, #fff);
+  text-shadow: 0 0.05em 0.22em rgba(0, 0, 0, 0.75);
+}
+.cap.cap-highlight .cap-w.past,
+.cap.cap-highlight .cap-w.on {
+  background: var(--cap-accent, #9b6bff);
+  color: var(--cap-ink, #fff);
+  text-shadow: none;
+}
+.cap.cap-highlight .cap-w.on {
+  transform: scale(1.08);
+}
+
+/* Объём: белые буквы с длинной «выдавленной» тенью тёмного оттенка акцента, активное слово — цвета акцента.
+   Порядок теней как в движке: первая в списке CSS лежит сверху */
+.cap.cap-extrude {
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 1.24;
+}
+.cap.cap-extrude .cap-w {
+  --side: color-mix(in srgb, var(--cap-accent, #ff3dcf) 55%, #000);
+  margin: 0 0.2em;
+  color: var(--cap-text, #fff);
+  -webkit-text-stroke: 0.06em var(--side);
+  paint-order: stroke fill;
+  text-shadow:
+    0.02em 0.02em 0 var(--side),
+    0.04em 0.04em 0 var(--side),
+    0.06em 0.06em 0 var(--side),
+    0.08em 0.08em 0 var(--side),
+    0.1em 0.1em 0 var(--side),
+    0.12em 0.12em 0 var(--side),
+    0.12em 0.18em 0.25em rgba(0, 0, 0, 0.55);
+}
+.cap.cap-extrude .cap-w.on {
+  color: var(--cap-accent, #ff3dcf);
+  transform: scale(1.08);
+}
+
+/* Глитч: красно-бирюзовый сдвиг каналов, как на старой кассете; активное слово — цвета акцента, с наклоном и сдвигом сильнее */
+.cap.cap-glitch {
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+.cap.cap-glitch .cap-w {
+  color: var(--cap-text, #fff);
+  text-shadow:
+    -0.05em 0 rgba(255, 45, 85, 0.9),
+    0.05em 0 rgba(0, 229, 255, 0.9),
+    0 0.05em 0.3em rgba(0, 0, 0, 0.6);
+}
+.cap.cap-glitch .cap-w.on {
+  color: var(--cap-accent, #b6ff3b);
+  text-shadow:
+    -0.08em 0.02em #ff2d55,
+    0.08em -0.02em #00e5ff,
+    0 0.05em 0.3em rgba(0, 0, 0, 0.6);
+  transform: skewX(-8deg) scale(1.06);
+}
+
+/* Новости: тёмная плашка «как в эфире» с цветной полосой слева, активное слово — на плашке акцента */
+.cap.cap-news,
+.cap.cap-terminal {
+  width: fit-content;
+  max-width: calc(100% - 0.5rem);
+  margin-inline: auto;
+}
+.cap.cap-news {
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.25;
+  padding: 0.28em 0.55em;
+  border-left: 0.2em solid var(--cap-accent, #ff3b30);
+  border-radius: 0.08em;
+  background: rgba(14, 14, 16, 0.92);
+  box-shadow: 0 0.3em 0.8em rgba(0, 0, 0, 0.4);
+}
+.cap.cap-news .cap-w {
+  margin: 0 0.05em;
+  padding: 0 0.12em;
+  border-radius: 0.06em;
+  line-height: 1.12;
+  color: var(--cap-text, #fff);
+}
+.cap.cap-news .cap-w.on {
+  background: var(--cap-accent, #ff3b30);
+  color: var(--cap-ink, #fff);
+}
+
+/* Скетч: активное слово обведено ручкой — две неровные петли, как пометка на распечатке.
+   position: relative только у активного — петли ложатся поверх соседних слов, как в движке */
+.cap.cap-sketch {
+  font-weight: 800;
+  line-height: 1.36; /* петли не задевают соседнюю строку */
+}
+.cap.cap-sketch .cap-w {
+  margin: 0 0.24em;
+  line-height: 1.12;
+  color: var(--cap-text, #fff);
+  text-shadow: 0 0.05em 0.25em rgba(0, 0, 0, 0.75);
+}
+.cap.cap-sketch .cap-w.on {
+  position: relative;
+}
+.cap.cap-sketch .cap-w.on::before,
+.cap.cap-sketch .cap-w.on::after {
+  content: "";
+  position: absolute;
+  inset: -0.22em -0.36em;
+  border: 0.08em solid var(--cap-accent, #ff3b30);
+  border-radius: 50%;
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+.cap.cap-sketch .cap-w.on::after {
+  inset: -0.14em -0.28em -0.28em -0.32em;
+  border-width: 0.05em;
+  transform: rotate(2deg);
+}
+
+/* Терминал: моноширинный текст в тёмном окне, сказанное — белым, впереди — «призрачный» текст,
+   за активным словом — курсор (в зазоре между словами, чтобы не наезжать на следующее) */
+.cap.cap-terminal {
+  font-family: var(--font-jetbrains), monospace;
+  font-weight: 500;
+  text-transform: lowercase;
+  letter-spacing: 0;
+  line-height: 1.25;
+  padding: 0.32em 0.6em;
+  border-radius: 0.3em;
+  background: rgba(8, 12, 10, 0.86);
+  box-shadow: inset 0 0 0 0.06em color-mix(in srgb, var(--cap-accent, #39ff7a) 40%, transparent);
+}
+.cap.cap-terminal .cap-w {
+  margin: 0 0.14em;
+  color: rgba(255, 255, 255, 0.3);
+}
+.cap.cap-terminal .cap-w.past {
+  color: var(--cap-text, #fff);
+}
+.cap.cap-terminal .cap-w.on {
+  position: relative;
+  color: var(--cap-accent, #39ff7a);
+}
+.cap.cap-terminal .cap-w.on::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 0.09em);
+  top: 0.16em;
+  width: 0.1em;
+  height: 0.94em;
+  background: var(--cap-accent, #39ff7a);
+}

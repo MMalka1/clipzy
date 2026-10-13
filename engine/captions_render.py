@@ -93,6 +93,41 @@ STYLES: dict[str, dict] = {
     "gradient": dict(font="onest", weight=800, gap=0.16, line=1.12, line_exact=True, text="T", on_grad=True,
                      on_scale=1.06, shadows=[(0, 0.04, 0.08, "#0000008C"), (0, 0.08, 0.4, "#00000073")],
                      on_shadows=[(0, 0.06, 0.2, "#0000008C")], accent="#FFD60A"),
+    # ——— Вторая часть стилей: src/app/caption-styles-extra.css ———
+    # box_line — высота фона слова = line-height (как inline-block в CSS), sweep — сказанные слова «горят» как
+    # активное, on_skew — skewX активного, on_cursor / on_ring — курсор и петли вокруг слова (em от коробки слова),
+    # container_stripe — полоса слева (border-left), wrap_in_container — ширина и перенос как у fit-content.
+    # Тени в списке кладутся по порядку: последняя сверху (в CSS text-shadow — наоборот)
+    # Хайлайт: сказанные слова остаются на цветных «таблетках» (sweep), активное чуть крупнее
+    "highlight": dict(font="onest", weight=800, gap=0.03, pad=(0, 0.16), box_line=1.12, line=1.32, line_exact=True,
+                      text="T", on="AI", on_bg="A", radius=0.22, sweep=True, on_scale=1.08,
+                      shadows=[(0, 0.05, 0.22, "#000000BF")], on_no_shadow=True, accent="#9B6BFF"),
+    # Объём: белые буквы с длинной «выдавленной» тенью тёмного оттенка акцента; активное слово — цвета акцента
+    "extrude": dict(font="onest", weight=900, upper=True, gap=0.2, line=1.24, line_exact=True, text="T", on="A",
+                    on_scale=1.08, stroke=(0.06, "A-dark"),
+                    shadows=[(0.12, 0.18, 0.25, "#0000008C")]
+                    + [(0.02 * k, 0.02 * k, 0, "A-dark") for k in range(6, 0, -1)],
+                    accent="#FF3DCF"),
+    # Глитч: красно-бирюзовый сдвиг каналов; активное слово — акцент, сдвиг сильнее и наклон
+    "glitch": dict(font="onest", weight=800, upper=True, gap=0.16, line=1.2, line_exact=True, text="T", on="A",
+                   shadows=[(0, 0.05, 0.3, "#00000099"), (0.05, 0, 0, "#00E5FFE6"), (-0.05, 0, 0, "#FF2D55E6")],
+                   on_shadows=[(0, 0.05, 0.3, "#00000099"), (0.08, -0.02, 0, "#00E5FF"), (-0.08, 0.02, 0, "#FF2D55")],
+                   on_skew=-8, on_scale=1.06, accent="#B6FF3B"),
+    # Новости: тёмная плашка с цветной полосой слева, активное слово — на плашке акцента
+    "news": dict(font="onest", weight=800, upper=True, gap=0.05, pad=(0, 0.12), box_line=1.12, line=1.25,
+                 line_exact=True, text="T", on="AI", on_bg="A", radius=0.06, container="#0E0E10EB",
+                 container_pad=(0.28, 0.55), container_radius=0.08, container_stripe=0.2,
+                 container_shadow=(0.3, 0.8, "#00000066"), wrap_in_container=True, accent="#FF3B30"),
+    # Скетч: активное слово обведено ручкой — две петли (top, right, bottom, left, толщина, поворот°), всё в em
+    "sketch": dict(font="onest", weight=800, gap=0.24, box_line=1.12, line=1.36, line_exact=True, text="T", on="T",
+                   shadows=[(0, 0.05, 0.25, "#000000BF")],
+                   on_ring=[(-0.22, -0.36, -0.22, -0.36, 0.08, -3), (-0.14, -0.28, -0.28, -0.32, 0.05, 2)],
+                   accent="#FF3B30"),
+    # Терминал: моноширинный текст в тёмном окне, впереди — «призрачный» текст, за активным словом — курсор
+    "terminal": dict(font="mono", weight=500, lower=True, gap=0.14, box_line=1.25, line=1.25, line_exact=True,
+                     text="T", future="#FFFFFF4D", on="A", on_cursor=(0.09, 0.16, 0.1, 0.94),
+                     container="#080C0ADB", container_pad=(0.32, 0.6), container_radius=0.3,
+                     container_border="A-ring", container_border_w=0.06, wrap_in_container=True, accent="#39FF7A"),
 }
 
 
@@ -217,16 +252,20 @@ def _gradient_fill(mask: Image.Image, top: float, bottom: float, stops: list[tup
 
 def _word_tile(text, st, state, px, fnt, palette) -> Image.Image:
     on = state == "on"
+    # «Горит» ли слово: активное, а в Хайлайте (sweep) и уже сказанные — маркер остаётся позади речи
+    lit = on or (state == "past" and bool(st.get("sweep")))
     ascent, descent = fnt.getmetrics()
     pad_y, pad_x = (v * px for v in st.get("pad", (0, 0)))
     adv = fnt.getlength(text)
-    bw, bh = adv + 2 * pad_x, ascent + descent + 2 * pad_y
+    # Высота «коробки» слова: по метрикам шрифта или, как у inline-block в CSS, ровно line-height (box_line)
+    content_h = st["box_line"] * px if st.get("box_line") else ascent + descent
+    bw, bh = adv + 2 * pad_x, content_h + 2 * pad_y
     m = int(px * 0.9)
     tile = Image.new("RGBA", (int(bw + 2 * m), int(bh + 2 * m)), (0, 0, 0, 0))
     draw = ImageDraw.Draw(tile)
-    ox, oy = m + pad_x, m + pad_y + ascent  # базовая линия текста
+    ox, oy = m + pad_x, m + pad_y + (content_h - ascent - descent) / 2 + ascent  # базовая линия текста
 
-    bg = resolve(st.get("on_bg") if on else st.get("bg"), palette)
+    bg = resolve(st.get("on_bg") if lit else st.get("bg"), palette)
     if bg:
         r = st.get("radius", 0) * px
         draw.rounded_rectangle((m, m, m + bw, m + bh), radius=r, fill=hex_rgba(bg))
@@ -236,32 +275,33 @@ def _word_tile(text, st, state, px, fnt, palette) -> Image.Image:
         draw.rounded_rectangle((m, oy - above * px, m + bw, oy + below * px), radius=0.1 * px,
                                fill=hex_rgba(resolve(hl, palette)))
 
-    if on:
+    if lit:
         color = resolve(st.get("on"), palette)
     elif state == "future" and st.get("future"):
-        color = st["future"]
+        color = resolve(st["future"], palette)
     else:
         color = resolve(st.get("text"), palette)
 
     stroke_w, stroke_c = 0, None
     if st.get("stroke"):
         stroke_w = max(1, round(st["stroke"][0] * px / 2))
-        stroke_c = st["stroke"][1]
+        stroke_c = resolve(st["stroke"][1], palette)  # цвет может зависеть от акцента (Объём)
 
     if on and "on_shadows" in st:
         effects = list(st["on_shadows"])
     else:
-        effects = [] if (on and st.get("on_no_shadow")) else list(st.get("shadows", []))
+        effects = [] if (lit and st.get("on_no_shadow")) else list(st.get("shadows", []))
     glow = resolve(st.get("on_glow") if on else st.get("glow"), palette)
     if glow:  # неон: несколько слоёв свечения
         effects += [(0, 0, 0.03, "#FFFFFF"), (0, 0, 0.12, glow), (0, 0, 0.3, glow[:7] + "D9"), (0, 0, 0.6, glow[:7] + "80")]
+    # Тени кладём по порядку списка: последняя — сверху (в CSS наоборот — первая в text-shadow сверху)
     for dx, dy, blur, sc in effects:
         mask = Image.new("L", tile.size, 0)
         ImageDraw.Draw(mask).text((ox + dx * px, oy + dy * px), text, font=fnt, fill=255, anchor="ls",
                                   stroke_width=stroke_w)
         if blur:
             mask = mask.filter(ImageFilter.GaussianBlur(blur * px / 2))
-        tile.alpha_composite(_colored(mask, sc))
+        tile.alpha_composite(_colored(mask, resolve(sc, palette)))
 
     if on and st.get("on_grad"):  # заливка градиентом по маске (Градиент)
         mask = Image.new("L", tile.size, 0)
@@ -279,10 +319,26 @@ def _word_tile(text, st, state, px, fnt, palette) -> Image.Image:
         y = oy + st.get("underline_off", 0.18) * px
         draw.rectangle((ox, y, ox + adv, y + st.get("underline_h", 0.12) * px), fill=hex_rgba(ul))
 
+    if on and st.get("on_cursor"):  # Терминал: курсор за словом, как ::after с left: calc(100% + x)
+        cx, cy, cw, ch = (v * px for v in st["on_cursor"])
+        draw.rectangle((m + bw + cx, m + cy, m + bw + cx + cw, m + cy + ch), fill=hex_rgba(resolve("A", palette)))
+
+    if on and st.get("on_ring"):  # Скетч: петли ручкой вокруг слова — ::before/::after с inset, border-radius: 50%
+        ring_c = hex_rgba(resolve("A", palette))
+        for top, right, bottom, left, width, ring_angle in st["on_ring"]:
+            box = (m + left * px, m + top * px, m + bw - right * px, m + bh - bottom * px)
+            layer = Image.new("RGBA", tile.size, (0, 0, 0, 0))
+            ImageDraw.Draw(layer).ellipse(box, outline=ring_c, width=max(1, round(width * px)))
+            center = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            tile.alpha_composite(layer.rotate(-ring_angle, resample=Image.BICUBIC, center=center))
+
     angle = st.get("rotate", 0) + (st.get("on_rotate", 0) if on else 0)
     scale = st.get("on_scale", 1) if on else 1
     if scale != 1:
         tile = tile.resize((int(tile.width * scale), int(tile.height * scale)), Image.LANCZOS)
+    if on and st.get("on_skew"):  # skewX у активного слова (Глитч) — вокруг центра, как transform-origin в CSS
+        k = math.tan(math.radians(-st["on_skew"]))
+        tile = tile.transform(tile.size, Image.AFFINE, (1, k, -k * tile.height / 2, 0, 1, 0), resample=Image.BICUBIC)
     if angle:
         tile = tile.rotate(-angle, resample=Image.BICUBIC, expand=True)
     return tile
@@ -307,6 +363,10 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
         "G0": mix(acc, "#FFFFFF", 0.55),
         "G1": acc,
         "G2": mix_hsl(acc, "#FF3D6E", 0.45),
+        # Объём: «бок» букв — тёмный оттенок акцента, как color-mix(in srgb, акцент 55%, #000)
+        "A-dark": mix(acc, "#000000", 0.45),
+        # Терминал: рамка окна — акцент на 40%, как color-mix(… 40%, transparent)
+        "A-ring": acc[:7] + "66",
     }
     if style == "neon" and accent is None:
         palette["A"] = "#00E1FF"
@@ -319,10 +379,14 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
     shown = [w.upper() if st.get("upper") else w.lower() if st.get("lower") else w for w in words]
 
     # Перенос строк как text-wrap: balance: в одну строку, если влезает, иначе поровну по ширине
-    max_w = caption_max_w(CW, CH)
+    cap_w = max_w = caption_max_w(CW, CH)
     px = size * min(CW, CH) / PREVIEW_W * st.get("size", 1)
-    if st.get("wrap_in_container"):  # у облачка ширина с паддингами ограничена полосой (border-box)
-        max_w -= 25 + 2 * st["container_pad"][1] * px
+    # Контейнер как в CSS (width: fit-content внутри полосы шириной cap_w, border-box): строки переносятся по ширине
+    # без паддингов, полосы слева и полей крайних слов — поля inline-block остаются и в начале строки
+    in_box = bool(st.get("wrap_in_container"))
+    stripe = st.get("container_stripe", 0) * px  # border-left в CSS
+    if in_box:
+        max_w -= (2 * st["container_pad"][1] + 2 * st.get("gap", 0.16)) * px + stripe
     if st.get("only_active") and shown:  # слишком длинное слово ужимаем до ширины полосы
         wide = font(st["font"], st["weight"], int(px)).getlength(shown[0])
         if wide > max_w:
@@ -359,12 +423,20 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
     block_h = line_h * len(lines)
     top = cy - block_h / 2
 
+    line_ws = [width_of(idxs) for idxs in lines]
+    # Ширина контейнера: по самой длинной строке (podcast, glass) или как fit-content в CSS (in_box):
+    # с переносом — вся полоса, но не уже самого длинного слова; поля крайних слов — внутри
+    bw = max(line_ws) if line_ws else 0
+    if in_box:
+        bw = max(max_w if len(lines) > 1 else bw, max(boxes, default=0)) + 2 * st.get("gap", 0.16) * px
+    shift = stripe / 2  # полоса слева сдвигает текст вправо на половину своей ширины
+    if in_box and st.get("container"):
+        total = bw + 2 * st["container_pad"][1] * px + stripe
+        if total > cap_w:  # шире полосы: CSS прижимает контейнер к её левому краю, лишнее уходит вправо
+            shift += (total - cap_w) / 2
     positions = {}
-    line_ws = []
     for li, idxs in enumerate(lines):
-        lw = sum(boxes[i] for i in idxs) + gap * (len(idxs) - 1)
-        line_ws.append(lw)
-        x = (CW - lw) / 2
+        x = (CW - line_ws[li]) / 2 + shift
         y = top + li * line_h + line_h / 2
         for i in idxs:
             positions[i] = (x + boxes[i] / 2, y)
@@ -373,13 +445,17 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
     emoji_top = top
     if st.get("container"):
         py, pxx = (v * px for v in st["container_pad"])
-        bw = max(line_ws)
-        rect = ((CW - bw) / 2 - pxx, top - py, (CW + bw) / 2 + pxx, top + block_h + py)
+        left = (CW - bw) / 2 - pxx + shift - stripe
+        rect = (left, top - py, left + bw + 2 * pxx + stripe, top + block_h + py)
         cont = Image.new("RGBA", region.size, (0, 0, 0, 0))
         cd = ImageDraw.Draw(cont)
-        border = st.get("container_border")
+        border = resolve(st.get("container_border"), palette)
+        border_w = max(1, round(st["container_border_w"] * px)) if st.get("container_border_w") else 2
         cd.rounded_rectangle(rect, radius=st["container_radius"] * px, fill=hex_rgba(st["container"]),
-                             outline=hex_rgba(border) if border else None, width=2 if border else 0)
+                             outline=hex_rgba(border) if border else None, width=border_w if border else 0)
+        if stripe:  # цветная полоса слева, скругление — как у углов контейнера
+            cd.rounded_rectangle((rect[0], rect[1], rect[0] + stripe, rect[3]), radius=st["container_radius"] * px,
+                                 fill=hex_rgba(resolve("A", palette)), corners=(True, False, False, True))
         if st.get("tail"):  # хвостик облачка вниз, как .cap-bubble::after (clip-path в em)
             bx, bb = CW / 2, rect[3] - 1
             cd.polygon([(bx - 0.36 * px, bb), (bx + 0.26 * px, bb), (bx - 0.25 * px, bb + 0.46 * px)],
@@ -408,7 +484,7 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
 
     # Слово с transform (scale/rotate) в CSS рисуется поверх соседей — здесь тоже кладём его последним
     order = list(range(len(shown)))
-    if (st.get("on_scale") or st.get("on_rotate")) and 0 <= active < len(shown):
+    if (st.get("on_scale") or st.get("on_rotate") or st.get("on_ring")) and 0 <= active < len(shown):
         order.remove(active)
         order.append(active)
     for i in order:
