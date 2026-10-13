@@ -11,6 +11,7 @@ import type { SfxStyle } from "@/lib/sfx";
 import { useLocale } from "@/i18n/client";
 import captions, { localizeColors } from "@/i18n/dict/captions";
 import inspector from "@/i18n/dict/inspector";
+import { VoiceVolume } from "./MontagePanel";
 
 export type Settings = {
   style: CaptionStyleId;
@@ -38,6 +39,8 @@ export type Settings = {
   sfxMeme: boolean;
   /** Громкость эффектов 0–100 (70 — как задумано стилем) */
   sfxVolume: number;
+  /** Громкость звука самого видео 0–100 (0 — без звука: остаются музыка и эффекты) */
+  voiceVolume: number;
   /** Водяной знак по желанию на платном тарифе (во Free он всегда) */
   badge: boolean;
   music: string | null;
@@ -65,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfx: "clean",
   sfxMeme: false,
   sfxVolume: 70,
+  voiceVolume: 100,
   badge: false, // в подписке водяного знака нет; добавить — кнопкой в «Водяном знаке»
   music: null,
   musicName: null,
@@ -326,6 +330,7 @@ export default function Inspector({
 
       <Panel title={t.sound.title}>
         <div className="space-y-3.5">
+          <VoiceVolume value={s.voiceVolume} onChange={(v) => set({ voiceVolume: v })} />
           <div>
             <p id="sfx-style" className="mb-2 text-sm">
               {t.sound.fx}
