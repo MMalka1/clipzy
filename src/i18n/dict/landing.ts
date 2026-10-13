@@ -31,7 +31,7 @@ const ru = {
     lead: "Загружаете запись эфира, подкаста или интервью. Clipzy находит сильные куски, вырезает «э-э» и паузы, ставит субтитры в такт голосу и отдаёт вертикальные ролики.",
     cta: "Нарезать своё видео",
     ctaSecondary: "Сначала посмотреть пример",
-    trust: ["Попробовать — без регистрации", "Прямо в браузере", "Файл или ссылка с YouTube, VK Видео, Rutube"],
+    trust: ["Попробовать — без регистрации", "Прямо в браузере", "Файл или ссылка с VK Видео, Rutube"],
     reel1Label: "Пример рилса: стиль «Бит» с хуком",
     reel3Label: "Пример рилса: стиль «Стикеры»",
     slate1: "стиль «Бит» + хук · 9:16",
@@ -222,7 +222,7 @@ const ru = {
       ["А регистрация нужна?", "Чтобы попробовать — нет. Чтобы скачать клип — да, но она бесплатная и без карты."],
       [
         "Какие видео подходят?",
-        "Любые, где говорит человек: эфиры, подкасты, интервью, кружки, вебинары. Файлом (MP4, MOV, WEBM) до 2\u00a0ГБ или ссылкой с YouTube, VK Видео или Rutube. Длина — до 20 минут во Free и до 30 минут в Pro и Studio.",
+        "Любые, где говорит человек: эфиры, подкасты, интервью, кружки, вебинары. Файлом (MP4, MOV, WEBM) до 2\u00a0ГБ или ссылкой с VK Видео или Rutube (видео с YouTube — файлом: YouTube не даёт скачивать на серверы). Длина — до 20 минут во Free и до 30 минут в Pro и Studio.",
       ],
       [
         "Сколько ждать?",
@@ -320,7 +320,7 @@ const en: typeof ru = {
     lead: "Drop in a stream, a podcast or an interview. Clipzy finds the strong moments, cuts the “um”s and dead air, adds captions that follow the voice, and hands you vertical clips.",
     cta: "Clip your own video",
     ctaSecondary: "See an example first",
-    trust: ["Try it without signing up", "Right in your browser", "A file, or a YouTube / VK Video / Rutube link"],
+    trust: ["Try it without signing up", "Right in your browser", "A file, or a VK Video / Rutube link"],
     reel1Label: "Example reel: “Beat” style with a hook",
     reel3Label: "Example reel: “Stickers” style",
     slate1: "“Beat” style + hook · 9:16",
@@ -509,7 +509,7 @@ const en: typeof ru = {
       ["Do I need an account?", "Not to try it. To download a clip, yes, but it's free and there's no card involved."],
       [
         "What kind of videos work?",
-        "Anything with someone talking: streams, podcasts, interviews, talking-head clips, webinars. As a file (MP4, MOV, WEBM) up to 2\u00a0GB, or a YouTube, VK Video or Rutube link. Length: up to 20 minutes on Free, up to 30 minutes on Pro and Studio.",
+        "Anything with someone talking: streams, podcasts, interviews, talking-head clips, webinars. As a file (MP4, MOV, WEBM) up to 2\u00a0GB, or a VK Video or Rutube link (YouTube videos as a file: YouTube blocks server downloads). Length: up to 20 minutes on Free, up to 30 minutes on Pro and Studio.",
       ],
       [
         "How long does it take?",

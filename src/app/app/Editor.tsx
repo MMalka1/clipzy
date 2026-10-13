@@ -576,6 +576,11 @@ export default function Editor() {
       setError(t.errLinkFormat);
       return;
     }
+    // YouTube не пускает облачные серверы («подтвердите, что вы не бот») — не будим машину зря, сразу говорим, что делать
+    if (/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(\/|$)/i.test(url)) {
+      setError(t.errLinkYoutube);
+      return;
+    }
     if (!linkRights) {
       setError(t.errLinkRights);
       return;
