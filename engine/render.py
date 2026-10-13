@@ -4,13 +4,17 @@ import glob
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 from functools import lru_cache
 
+import numpy as np
+
 import audio_fx
 import edit_plan
 import face_track
+import overlays_render
 import sfx_kit
 import sfx_logic
 from emoji_map import phrase_emoji
@@ -19,6 +23,12 @@ from captions_render import H, W, canvas_of, region_h, region_top, render_captio
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
 OUTRO_LEN = 5.0  # концовка-логотип «clip → clipzy» со звуком: brand/outro_9x16.mp4 и outro_16x9.mp4
+COLD_MIN = 0.5  # от тизера после вырезов должно остаться хотя бы столько — иначе это вспышка, а не тизер
+# Вспышка на переходе из тизера в клип: 3 кадра разгорается, ярче всего — на первом кадре клипа, гаснет за 0.2 с
+FLASH_IN, FLASH_OUT = 0.1, 0.2
+SPEED_MAX = 1.5
+CLEAN_TARGET = -16.0  # громкость голоса после очистки, LUFS (как у подкастов: музыка и эффекты ложатся сверху)
+CLEAN_MAKEUP = 3.0  # столько громкости (дБ) снимает мягкое сжатие с речи, выровненной до CLEAN_TARGET, — возвращаем
 
 
 # ——— FFmpeg ———
@@ -192,6 +202,63 @@ def map_time(t: float, intervals) -> float:
     return acc
 
 
+def cold_open_parts(cold, intervals) -> list[tuple[float, float]]:
+    """Тизер в начале (coldOpen — [начало, конец] в секундах исходника): те его куски, что остались в клипе.
+    Вырезанное (паузы, паразиты, вырезы человека) в тизер не попадает: он повторяет ровно то, что потом будет
+    в клипе. [] — тизера нет или от него почти ничего не осталось (create_render такое не пропускает)."""
+    if not cold:
+        return []
+    c0, c1 = float(cold[0]), float(cold[1])
+    if not (math.isfinite(c0) and math.isfinite(c1)) or c1 <= c0:
+        return []
+    parts = [(round(max(a, c0), 3), round(min(b, c1), 3)) for a, b in intervals if min(b, c1) - max(a, c0) > 0.05]
+    return parts if sum(b - a for a, b in parts) >= COLD_MIN else []
+
+
+def replay_expr(expr: str, replay: tuple[float, float] | None) -> str:
+    """Выражение FFmpeg от t в шкале клипа → для ролика с тизером длиной tc. Тизер (t < tc) повторяет клип
+    с момента d — тот же наезд и то же положение камеры, что будут в клипе; дальше клип, сдвинутый на tc.
+    Время кладём в регистр 1: регистр 0 заняты выражения кропа (st(0, …)). Без тизера — выражение как есть."""
+    if not replay:
+        return expr
+    d, tc = replay
+    body = re.sub(r"(?<![A-Za-z_])t(?![A-Za-z_(])", "ld(1)", expr)
+    return f"st(1,if(lt(t,{tc:.4f}),t+{d:.4f},t-{tc:.4f}));{body}"
+
+
+def clip_speed(req: dict) -> float:
+    """Ускорение готового клипа: 1–1.5 (на сайте шаг 0.05). Всё собирается как обычно, ускоряется собранный клип
+    целиком — субтитры, звуки и наезды остаются на своих словах; концовка-логотип не ускоряется."""
+    try:
+        s = float(req.get("speed") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(s) or s < 1.0005:
+        return 1.0
+    return round(min(s, SPEED_MAX), 4)
+
+
+def overlay_windows(ov: dict, start: float, end: float, intervals,
+                    replay: tuple[float, float] | None) -> list[tuple[float, float]]:
+    """Когда элемент поверх видео на экране — в шкале собранного ролика (до ускорения): пока время исходника внутри
+    [start, end] элемента и не вырезано. В тизере — там же, где в клипе (тот же кадр); в клипе — со сдвигом на тизер."""
+    s, e = max(float(ov["start"]), start), min(float(ov["end"]), end)
+    if e <= s:
+        return []
+    a, b = map_time(s, intervals), map_time(e, intervals)
+    if b - a < 0.02:  # меньше кадра — или весь элемент попал в вырезанное
+        return []
+    out = []
+    if replay:
+        d, tc = replay
+        ta, tb = max(a, d) - d, min(b, d + tc) - d
+        if tb - ta >= 0.02:
+            out.append((ta, tb))
+        a, b = a + tc, b + tc
+    out.append((a, b))
+    return out
+
+
 def video_clock(src: str, intervals, audio: bool, fps: int = 30):
     """Где кадры исходника оказываются в готовом рилсе — с точностью до кадра. None — не вышло (тогда map_time).
     map_time — время звука, а картинка от него на кадр-другой отходит: trim начинает кусок с первого кадра не раньше
@@ -241,9 +308,41 @@ def video_clock(src: str, intervals, audio: bool, fps: int = 30):
     return at, cut
 
 
+def concat_length(src: str, parts, audio: bool) -> float | None:
+    """Сколько займут куски parts в готовом видео: concat ставит следующий кусок туда, где кончилась более длинная
+    из дорожек, а картинка куска кончается через кадр после последнего (кадров в [a, b) не ровно (b − a)·fps).
+    Нужно тизеру: клип после него начинается здесь, а не через сумму длин — иначе субтитры, хук и звуки клипа
+    шли бы на кадр раньше картинки и голоса. Та же модель, что в video_clock. None — метки кадров не прочитать."""
+    import bisect
+
+    lo, hi = min(a for a, _ in parts), max(b for _, b in parts)
+    try:
+        out = subprocess.run(
+            [tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-read_intervals", f"{max(lo - 2, 0):.3f}%{hi + 1:.3f}",
+             "-show_entries", "packet=pts_time:format=start_time", "-of", "json", src],
+            capture_output=True, text=True, timeout=60,
+        )
+        info = json.loads(out.stdout)
+        t0 = float(info.get("format", {}).get("start_time") or 0)
+        times = sorted(float(p["pts_time"]) - t0 for p in info.get("packets", []) if p.get("pts_time") not in (None, "N/A"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if len(times) < 2:
+        return None
+    reel = 0.0
+    for a, b in parts:
+        fr = times[bisect.bisect_left(times, a - 1e-6) : bisect.bisect_left(times, b - 1e-6)]
+        n = len(fr)
+        vend = (fr[-1] - fr[0]) * n / (n - 1) if n > 1 else b - a
+        reel += max(vend, b - a) if audio else vend
+    return reel
+
+
 # ——— субтитры ———
-def build_caption_track(phrases, intervals, opts, workdir) -> tuple[str, list[tuple[float, float]]]:
-    """PNG на каждое состояние субтитра + ffconcat-файл с длительностями. Возвращает путь и окна фраз."""
+def build_caption_track(phrases, intervals, opts, workdir,
+                        replay: tuple[float, float] | None = None) -> tuple[str, list[tuple[float, float]]]:
+    """PNG на каждое состояние субтитра + ffconcat-файл с длительностями. Возвращает путь и окна фраз (в шкале клипа).
+    replay = (d, tc) — перед клипом тизер длиной tc: в нём те же субтитры, что в клипе с момента d."""
     states = []  # (t0, t1, words, active)
     phrase_windows = []
     total = sum(b - a for a, b in intervals)
@@ -267,6 +366,12 @@ def build_caption_track(phrases, intervals, opts, workdir) -> tuple[str, list[tu
     for cur, nxt in zip(states, states[1:]):
         if 0 < nxt[0] - cur[1] < 0.35:
             cur[1] = nxt[0]
+    if replay:
+        # Тизер — кусок клипа с момента d со всеми его субтитрами, следом весь клип со сдвигом на длину тизера
+        d, tc = replay
+        tease = [[max(s0, d) - d, min(s1, d + tc) - d, *rest] for s0, s1, *rest in states if s1 > d and s0 < d + tc]
+        states = tease + [[s0 + tc, s1 + tc, *rest] for s0, s1, *rest in states]
+        total += tc
 
     cache: dict = {}
 
@@ -452,6 +557,97 @@ def clip_sfx(plan: dict | None, req: dict, start: float, end: float, intervals, 
     return sfx_logic.clip_sfx(ctx, sfx_kit.public(), settings)
 
 
+def transition_sfx(req: dict, at: float, voice_db: float | None) -> list[dict]:
+    """«Вжух» на переходе из тизера в клип (at — момент вспышки) — только если эффекты включены. Громкость — от голоса,
+    как у остальных звуков (sfx_logic.emit): на 4 дБ громче вжуха под уход хука — это смена сцены."""
+    settings = sfx_settings(req)
+    if settings["style"] == "off" or settings["volume"] <= 0:
+        return []
+    kit = sfx_kit.public()
+    names = kit["families"].get("whoosh") or kit["families"].get("swish") or []
+    if not names:
+        return []
+    R, name = kit["rules"], names[0]
+    s = kit["samples"][name]
+    lo, hi = R["voiceClamp"]
+    ref = min(max(float(voice_db if voice_db is not None else R["voiceDefault"]), lo), hi) + R["voiceRefOffset"]
+    gdb = ref + R["presets"][settings["style"]]["rel"]["hook_out"] + 4 - s["refDb"] + (settings["volume"] - 70) / 4
+    return [{"a": round(at, 4), "t": round(at - s["peak"], 4), "type": name, "fam": s["fam"],
+             "gain": round(min(10 ** (gdb / 20), R["maxGain"]), 5), "rate": 1.0}]
+
+
+@lru_cache(maxsize=1)
+def afftdn_delay() -> int:
+    """На сколько отсчётов (48 кГц) шумодав afftdn задерживает звук. Метки времени FFmpeg при этом не сдвигает — голос
+    отставал бы от губ и субтитров (в FFmpeg 9 — ровно 25 мс, половина окна; в других сборках окно другое). Меряем
+    один раз: короткий тон через фильтр, сдвиг — по взаимной корреляции огибающих. 0 — не вышло измерить."""
+    sr = 48000
+    t = np.arange(sr // 2) / sr
+    x = np.where((t > 0.2) & (t < 0.24), 0.5 * np.sin(2 * np.pi * 700 * t) * np.sin(np.pi * (t - 0.2) / 0.04), 0.0)
+    x = (x + np.random.default_rng(0).standard_normal(len(t)) * 1e-3).astype(np.float32)
+    try:
+        proc = subprocess.run([tool("ffmpeg"), "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0",
+                               "-af", "afftdn=nr=12:nf=-50", "-f", "f32le", "pipe:1"],
+                              input=x.tobytes(), capture_output=True, timeout=60)
+        y = np.frombuffer(proc.stdout, dtype=np.float32)
+        if proc.returncode != 0 or len(y) < len(x) // 2:
+            return 0
+        a, b = np.abs(x[: len(y)]).astype(np.float64), np.abs(y[: len(x)]).astype(np.float64)
+        n = len(a) + len(b)
+        corr = np.fft.irfft(np.fft.rfft(b, n) * np.conj(np.fft.rfft(a, n)), n)
+        lag = int(np.argmax(corr[: sr // 5]))  # задержка — от 0 до 0.2 с
+        return lag if lag > 4 else 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def voice_cleanup(src: str, offset: float, dur: float, local, speech) -> tuple[str, float]:
+    """Очистка голоса (cleanAudio) — только звук исходника, до музыки и эффектов: срез гула ниже 80 Гц, шумодав,
+    громкость до CLEAN_TARGET, мягкое сжатие и лимитер. Возвращает цепочку фильтров (с запятой в конце) и
+    усиление в дБ. local — куски клипа во времени входа, speech — слова в шкале клипа (где не пауза).
+    Сначала быстрый проход только по звуку этих кусков (минута клипа — 0.2 с, меньше секунды процессора):
+    громкость по EBU R128 и уровень шума в паузах между словами. Громкость — постоянным усилением по замеру, а не
+    loudnorm на лету: не «качает» и втрое дешевле (loudnorm пересэмплирует в 192 кГц). Порог шумодава (nf) — по шуму
+    этого клипа: с постоянным порогом afftdn либо не трогает шум громче порога, либо режет тихую речь."""
+    gain, nf = 0.0, -50.0
+    n = len(local)
+    graph = ";".join(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[m{k}]" for k, (a, b) in enumerate(local))
+    graph += ";" + "".join(f"[m{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1,highpass=f=80,asplit[l][p];[l]ebur128[o]"
+    try:
+        proc = subprocess.run(
+            [tool("ffmpeg"), "-hide_banner", "-nostats", "-ss", f"{offset:.3f}", "-t", f"{dur:.3f}", "-i", src,
+             "-filter_complex", graph, "-map", "[o]", "-f", "null", "-",
+             "-map", "[p]", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+            capture_output=True, timeout=900,
+        )
+        found = re.findall(rb"I:\s+(-?[\d.]+) LUFS", proc.stderr)
+        if proc.returncode != 0 or not found:
+            raise ValueError(proc.stderr.decode("utf-8", "replace")[-300:])
+        loud = float(found[-1])
+        x = np.frombuffer(proc.stdout, dtype=np.float32)
+        k = len(x) // 800  # окна по 50 мс
+        if k >= 4:
+            db = 20 * np.log10(np.maximum(np.sqrt(np.mean(x[: k * 800].reshape(k, 800).astype(np.float64) ** 2, axis=1)), 1e-9))
+            talk = np.zeros(k, dtype=bool)
+            for a, b in speech:
+                talk[max(int((a - 0.15) * 20), 0) : max(int((b + 0.15) * 20) + 1, 0)] = True
+            pauses = db[~talk]
+            # Шум — по паузам между словами (хотя бы 0.4 с); без пауз — по самым тихим окнам, но не ближе 25 дБ к речи:
+            # иначе за шум сошли бы тихие слова. Замер по моно 16 кГц ниже порога afftdn на ~6 дБ — отсюда запас
+            floor = float(np.percentile(pauses, 25)) if len(pauses) >= 8 else min(float(np.percentile(db, 10)), loud - 25)
+            nf = min(max(floor + 6, -80.0), -20.0, max(loud - 6, -80.0))
+        # Тишина (меньше −60 LUFS) — усиливать нечего: подняли бы только шум
+        gain = 0.0 if loud <= -60 else min(max(CLEAN_TARGET - loud, -12.0), 18.0)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"[render] замер громкости не вышел — чищу без выравнивания: {e}", flush=True)
+    # Задержку шумодава возвращаем: в конец — столько же тишины, после фильтра срезаем столько же с начала
+    lag = afftdn_delay()
+    pre, post = (f"aresample=48000,apad=pad_len={lag},", f",atrim=start_sample={lag},asetpts=PTS-STARTPTS") if lag else ("", "")
+    chain = (f"{pre}highpass=f=80,afftdn=nr=12:nf={nf:.1f}{post},volume={gain:.2f}dB,"
+             f"acompressor=threshold=-18dB:ratio=2:attack=15:release=250:makeup={CLEAN_MAKEUP:g}dB,{limiter()},")
+    return chain, gain
+
+
 def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str, out_path: str, on_progress,
                 plan: dict | None = None, music_path: str | None = None, track: dict | None = None,
                 speakers: list[dict] | None = None, voice_db: float | None = None):
@@ -470,6 +666,16 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         raise RuntimeError("Вырезан весь клип")  # сайт и create_render такого не пропускают
     local = [(a - offset, b - offset) for a, b in intervals]
     total = sum(b - a for a, b in intervals)
+    # Тизер в начале: его куски (те, что остались в клипе), длина tc и replay = (d, tc) — с какого момента клипа
+    # он повторяет кадр. Ролик: тизер → вспышка на стыке → клип с начала; всё, что привязано ко времени клипа,
+    # сдвигается на tc. Скорость (speed) — уже к собранному ролику: до неё всё считаем в обычном времени
+    cold = cold_open_parts(req.get("coldOpen"), intervals)
+    tc = sum(b - a for a, b in cold)
+    if cold:  # клип начинается там, где concat на самом деле кончит тизер (до кадра позже суммы длин)
+        tc = concat_length(src, cold, meta.get("has_audio", True)) or tc
+    replay = (map_time(cold[0][0], intervals), tc) if cold else None
+    speed = clip_speed(req)
+    main_out = (tc + total) / speed  # ролик без концовки — в готовом видео
 
     phrases = []
     drop_fillers = req.get("removeFillers", False)
@@ -490,7 +696,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         "text_color": req.get("textColor"),
         "emoji": req.get("emoji", False),
     }
-    concat_path, windows = build_caption_track(phrases, intervals, opts, workdir)
+    concat_path, windows = build_caption_track(phrases, intervals, opts, workdir, replay)
 
     # Кадр: окно исходника между «заполнить кадр» (k=1) и «целиком» (k=0); остаток — размытый фон
     sw, sh = meta["width"], meta["height"]
@@ -521,7 +727,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                         at = min(max(at, out[j - 2][0] + 0.002), out[j + 1][0] - 0.001)
                         out[j - 1][0], out[j][0] = at - 0.001, at
             pts += [[round(t, 3), p] for t, p in out]
-        x = f"{sw - cw}*({face_track.position_expr(face_track.thin(pts))})"
+        # В тизере камера стоит так же, как в клипе в этот момент (replay_expr)
+        x = f"{sw - cw}*({replay_expr(face_track.position_expr(face_track.thin(pts)), replay)})"
         # Кадр едет с точностью до пикселя готового видео, а не исходника: окно на 2 px шире режем по чётному x,
         # масштабируем и остаток добираем вторым кропом уже в готовом масштабе (exact — без округления до чётного).
         # Одним кропом проезд шагал бы рывками по 2 px исходника — до 5 px на экране
@@ -564,25 +771,50 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     # 0 — голос не слышен совсем, музыка и эффекты остаются
     voice = min(max(float(req.get("voiceVolume", 100)), 0.0), 100.0) / 100
 
+    # Речь в шкале клипа — по ней музыка приглушается, а очистка голоса ищет паузы (там слышен только шум)
+    speech = [
+        (map_time(w["start"], intervals), map_time(w["end"], intervals))
+        for ph in phrases for w in ph["words"] if inside(w["start"], intervals)
+    ]
+    # Очистка голоса: замер громкости и шума клипа — до эффектов: голос станет громче или тише на gain дБ,
+    # и эффекты, которые ставятся под голос (voice_db), должны сдвинуться вместе с ним
+    clean = ""
+    if req.get("cleanAudio") and audio and voice > 0:
+        clean, gain = voice_cleanup(src, offset, end - offset + 0.5, local, speech)
+        if voice_db is not None:
+            voice_db += gain
+    flash_at = round(tc * 30) / 30  # первый кадр клипа после тизера (fps=30) — на нём вспышка ярче всего
+
+    def retime(t: float) -> float:
+        """Время клипа → время готового ролика: после тизера и с ускорением."""
+        return (t + tc) / speed
+
     # Звуковые эффекты — одной дорожкой в шкале готового рилса
     sfx_idx = music_idx = None
     events = clip_sfx(plan, req, start, end, intervals, total, speech_words, phrases, track, bool(follow), split, voice_db)
+    if cold or speed != 1:
+        # Звуки клипа — после тизера, в самом тизере — только «вжух» на стыке. Ускорение сэмплы не сжимает:
+        # звук стоит на своём событии и звучит как обычно
+        events = [{**e, "a": retime(e["a"]), "t": retime(e["a"]) - (e["a"] - e["t"])} for e in events]
+        if cold:
+            events = sorted(events + transition_sfx(req, flash_at / speed, voice_db), key=lambda e: (e["t"], e["a"]))
     if events:
         sfx_wav = os.path.join(workdir, "sfx.wav")
-        audio_fx.build_sfx_track(events, total, sfx_wav)
+        audio_fx.build_sfx_track(events, main_out, sfx_wav)
         inputs += ["-i", sfx_wav]
         sfx_idx, idx = idx, idx + 1
     if music_path:
-        # Речь в шкале готового рилса — по ней музыка приглушается
-        speech = [
-            (map_time(w["start"], intervals), map_time(w["end"], intervals))
-            for ph in phrases for w in ph["words"] if inside(w["start"], intervals)
-        ]
+        if cold:  # в тизере — речь клипа с момента d
+            d = replay[0]  # type: ignore[index]
+            speech = [(max(a, d) - d, min(b, d + tc) - d) for a, b in speech if b > d and a < d + tc] + \
+                     [(a + tc, b + tc) for a, b in speech]
+        if speed != 1:
+            speech = [(a / speed, b / speed) for a, b in speech]
         vol = max(0.0, min(float(req.get("musicVolume", 35)), 100.0)) / 100 * 0.5
         music_wav = os.path.join(workdir, "music.wav")
         # Приглушение считается по таймкодам слов, а не по звуку: без голоса (в видео нет звука или его выключили)
-        # музыка не проседает на неслышной речи — играет ровно
-        audio_fx.build_music_track(music_path, tool("ffmpeg"), total, speech if audio and voice > 0 else [], vol, music_wav)
+        # музыка не проседает на неслышной речи — играет ровно. Музыку не ускоряем: она идёт в своём темпе
+        audio_fx.build_music_track(music_path, tool("ffmpeg"), main_out, speech if audio and voice > 0 else [], vol, music_wav)
         inputs += ["-i", music_wav]
         music_idx, idx = idx, idx + 1
     # Концовка-логотип со звуком — вместе с водяным знаком по кнопке в редакторе (на платных тарифах)
@@ -590,15 +822,39 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     if req.get("badge"):
         inputs += ["-i", os.path.join(BRAND, "outro_16x9.mp4" if OW > OH else "outro_9x16.mp4")]
         outro_idx, idx = idx, idx + 1
-    full = total + (OUTRO_LEN if outro_idx is not None else 0.0)
+    full = main_out + (OUTRO_LEN if outro_idx is not None else 0.0)
+    # Тизер — отдельным входом со своим seek: кусок из середины клипа, который играет первым, из того же входа
+    # заставил бы FFmpeg держать в памяти все кадры клипа до него (concat ждёт тизер, а декодер идёт по порядку)
+    cold_idx, cold_off = None, 0.0
+    if cold:
+        cold_off = max(0.0, cold[0][0] - 1.0)
+        inputs += ["-ss", f"{cold_off:.3f}", "-t", f"{cold[-1][1] - cold_off + 0.5:.3f}", "-i", src]
+        cold_idx, idx = idx, idx + 1
+    # Элементы поверх видео: картинка на каждый, на экране — пока его время исходника в клипе (overlay_windows)
+    ov_inputs = []
+    for k, ov in enumerate((req.get("overlays") or [])[:20]):
+        wins = overlay_windows(ov, start, end, intervals, replay)
+        drawn = overlays_render.render_overlay(ov, (OW, OH), req.get("accent")) if wins else None
+        if drawn is None:
+            continue
+        ov_png = os.path.join(workdir, f"overlay_{k:02d}.png")
+        drawn[0].save(ov_png)
+        inputs += ["-i", ov_png]
+        ov_inputs.append((idx, drawn[1], drawn[2], "+".join(f"gte(t,{a:.3f})*lt(t,{b:.3f})" for a, b in wins)))
+        idx += 1
 
     f = []
     for k, (a, b) in enumerate(local):
         f.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{k}]")
         if audio:
             f.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
-    n = len(local)
-    pairs = "".join(f"[v{k}][a{k}]" if audio else f"[v{k}]" for k in range(n))
+    for k, (a, b) in enumerate(cold):
+        f.append(f"[{cold_idx}:v]trim=start={a - cold_off:.3f}:end={b - cold_off:.3f},setpts=PTS-STARTPTS[tv{k}]")
+        if audio:
+            f.append(f"[{cold_idx}:a]atrim=start={a - cold_off:.3f}:end={b - cold_off:.3f},asetpts=PTS-STARTPTS[ta{k}]")
+    n = len(local) + len(cold)
+    pairs = "".join(f"[tv{k}][ta{k}]" if audio else f"[tv{k}]" for k in range(len(cold)))
+    pairs += "".join(f"[v{k}][a{k}]" if audio else f"[v{k}]" for k in range(len(local)))
     f.append(f"{pairs}concat=n={n}:v=1:a={1 if audio else 0}[vc]" + ("[ac]" if audio else ""))
     if split:
         f.append("[vc]fps=30,setsar=1,split[s0][s1]")
@@ -622,6 +878,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         # Кадр увеличиваем в z раз (zoom_size) и вырезаем окно по zoom_window (zoom_crop); кроп без округления
         # до чётного (exact) — лицо встаёт в свою точку с точностью до пикселя
         z = edit_plan.zoom_expr(to_out(plan["shots"], start, end, intervals), to_out(plan["accents"], start, end, intervals))
+        z = replay_expr(z, replay)  # в тизере — тот же наезд, что в клипе в этот момент
         zw, zh = zoom_size(z, fg_w, fg_h)
         f.append(
             f"[{fg}]scale=w='{zw}':h='trunc(ow*{fg_h}/{fg_w}/2)*2':eval=frame:flags=bicubic,"
@@ -646,22 +903,45 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     last = "vcap"
     if hook_idx is not None:
         out_at = edit_plan.HOOK_END - HOOK_FADE
-        f.append(f"[{hook_idx}:v]format=rgba,fade=t=out:st={out_at:.3f}:d={HOOK_FADE}:alpha=1[hk]")
+        # С тизером хук появляется вместе с клипом: до своего первого кадра overlay его не рисует
+        f.append(f"[{hook_idx}:v]format=rgba,fade=t=out:st={out_at:.3f}:d={HOOK_FADE}:alpha=1"
+                 + (f",setpts=PTS+{tc:.3f}/TB" if cold else "") + "[hk]")
         f.append(f"[{last}][hk]overlay=0:0:eof_action=pass[vh]")
         last = "vh"
+    # Элементы поверх видео — над субтитрами и хуком, под водяным знаком; позже в списке — выше
+    for k, (oi, ox, oy, en) in enumerate(ov_inputs):
+        f.append(f"[{last}][{oi}:v]overlay={ox}:{oy}:enable='{en}'[vov{k}]")
+        last = f"vov{k}"
+    if cold:
+        # Вспышка на стыке тизера и клипа: белый кадр поверх всего, кроме водяного знака, — разгорается за 3 кадра
+        # до клипа и гаснет за FLASH_OUT
+        f.append(f"color=c=white:s={OW}x{OH}:r=30:d={FLASH_IN + FLASH_OUT + 1 / 30:.4f},format=rgba,"
+                 f"fade=t=in:st=0:d={FLASH_IN}:alpha=1,fade=t=out:st={FLASH_IN}:d={FLASH_OUT}:alpha=1,"
+                 f"setpts=PTS+{flash_at - FLASH_IN:.4f}/TB[flash]")
+        f.append(f"[{last}][flash]overlay=0:0:eof_action=pass[vfl]")
+        last = "vfl"
     if wm_idx is not None:
         f.append(f"[{last}][{wm_idx}:v]overlay=0:0[vw]")
         last = "vw"
     if req.get("progressBar"):
-        f.append(f"[{last}]drawbox=x=0:y=ih-14:w='iw*t/{total:.3f}':h=14:color=0xFFD60A@0.95:t=fill[vp]")
+        # Полоса прогресса — жёлтая лента во всю ширину, которая выезжает слева: x = −W, пока клип не начался,
+        # и 0 к его концу (как progress в превью). Не drawbox: у него t в выражениях — толщина рамки, а времени нет,
+        # и полоса стояла во всю ширину с первого кадра. Тизер — без полосы: она идёт по клипу
+        f.append(f"color=c=0xFFD60A@0.95:s={OW}x14:r=30:d={tc + total:.3f},format=rgba[bar]")
+        f.append(f"[{last}][bar]overlay=x='W*((t-{tc:.3f})/{total:.3f}-1)':y=H-14:eof_action=pass[vp]")
         last = "vp"
-    f.append(f"[{last}]format=yuv420p[{'vmain' if outro_idx is not None else 'vout'}]")
+    # Ускорение — уже собранному ролику: кадры с метками PTS/speed (в мелкой шкале времени, чтобы метки
+    # не слиплись при округлении) и снова 30 кадров в секунду
+    fast = f",settb=AVTB,setpts=PTS/{speed:g}" + (",fps=30" if outro_idx is None else "") if speed != 1 else ""
+    f.append(f"[{last}]format=yuv420p{fast}[{'vmain' if outro_idx is not None else 'vout'}]")
 
     # Звук: голос + музыка (приглушается, когда говорят) + эффекты
     fmt = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo"
     mix = []
     if audio and voice > 0:
-        f.append(f"[ac]{fmt}" + (f",volume={voice:.3f}" if voice < 1 else "") + "[voice0]")
+        # Очистка — до громкости и смешивания; ускорение — с той же высотой голоса (atempo)
+        f.append(f"[ac]{clean}{fmt}" + (f",volume={voice:.3f}" if voice < 1 else "")
+                 + (f",atempo={speed:g}" if speed != 1 else "") + "[voice0]")
         mix.append("voice0")
     elif audio:
         # Голос выключен, но склеиваем его как обычно: concat со звуком ставит куски по более длинной дорожке —
@@ -675,7 +955,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         mix.append("sfx")
     if audio and not mix:
         # Голос выключен, а музыки и эффектов нет — тихая дорожка: у видео со звуком она остаётся
-        f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={total:.3f}[silence]")
+        f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={main_out:.3f}[silence]")
         mix.append("silence")
     has_out_audio = bool(mix)
     if len(mix) > 1:
@@ -684,12 +964,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         f.append(f"[{mix[0]}]anull[aout]")
     aout = "aout"
     if outro_idx is not None:
-        # Клип ровно total секунд (звук — тишиной, если его нет), следом концовка; квадрат — центр вертикальной
+        # Ролик ровно main_out секунд (звук — тишиной, если его нет), следом концовка — без ускорения;
+        # квадрат — центр вертикальной
         if has_out_audio:
-            f.append(f"[aout]apad,atrim=duration={total:.3f},afade=t=out:st={max(total - 0.12, 0):.3f}:d=0.12[amain]")
+            f.append(f"[aout]apad,atrim=duration={main_out:.3f},afade=t=out:st={max(main_out - 0.12, 0):.3f}:d=0.12[amain]")
         else:
-            f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={total:.3f}[amain]")
-        f.append(f"[vmain]fps=30,trim=duration={total:.3f},setpts=PTS-STARTPTS,setsar=1[vm]")
+            f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={main_out:.3f}[amain]")
+        f.append(f"[vmain]fps=30,trim=duration={main_out:.3f},setpts=PTS-STARTPTS,setsar=1[vm]")
         f.append(f"[{outro_idx}:v]fps=30,scale={OW}:{OH}:force_original_aspect_ratio=increase,crop={OW}:{OH},"
                  f"setsar=1,format=yuv420p[vo]")
         f.append(f"[{outro_idx}:a]{fmt},volume=0.85[ao]")

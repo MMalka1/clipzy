@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -1257,6 +1258,23 @@ class Phrase(BaseModel):
     emoji: str | None = Field("auto", max_length=16)  # эмодзи из превью; None — без эмодзи, auto — по словам
 
 
+class Overlay(BaseModel):
+    """Элемент поверх видео: надпись, эмодзи или стрелка (overlays_render). x, y — центр в долях кадра,
+    scale — размер (1 — обычный), rotate — градусы по часовой стрелке. start/end — секунды исходника, как у субтитров:
+    элемент на экране, пока это время в клипе. color — #RRGGBB или None (акцент клипа)."""
+    id: str = Field(max_length=64)
+    kind: Literal["text", "emoji", "arrow"]
+    text: str = Field("", max_length=60)  # у эмодзи — сам эмодзи, у стрелки не нужен
+    x: float = Field(0.5, ge=0, le=1)
+    y: float = Field(0.5, ge=0, le=1)
+    scale: float = Field(1.0, ge=0.3, le=3)
+    rotate: float = Field(0.0, ge=-45, le=45)
+    start: float = Field(ge=0, le=86400)
+    end: float = Field(ge=0, le=86400)
+    style: Literal["plate", "sticker", "outline", "marker"] = "plate"  # вид надписи; у эмодзи и стрелки не важен
+    color: str | None = None
+
+
 class RenderRequest(BaseModel):
     start: float = Field(ge=0, le=86400)  # не длиннее суток: дальше ключ клипа не посчитать
     end: float = Field(ge=0, le=86400)
@@ -1280,6 +1298,13 @@ class RenderRequest(BaseModel):
     # и приводит к виду, в котором их применит рендер (render.clip_cuts)
     cuts: list[tuple[float, float]] = Field([], max_length=50)
     voiceVolume: float = Field(100, ge=0, le=100)  # громкость звука исходника 0–100; 0 — без голоса, музыка и эффекты остаются
+    # Очистка голоса: срез гула, шумодав, мягкое сжатие и выравнивание громкости — только звук исходника (render.voice_cleanup)
+    cleanAudio: bool = False
+    speed: float = Field(1.0, ge=1.0, le=1.5)  # ускорение готового клипа с той же высотой голоса; концовка не ускоряется
+    # Тизер в начале: [начало, конец] в секундах исходника (1–4 с, внутри клипа) играет первым, затем вспышка и клип
+    # с начала. create_render проверяет его и обрезает по клипу
+    coldOpen: tuple[float, float] | None = None
+    overlays: list[Overlay] = Field([], max_length=20)  # надписи, эмодзи и стрелки поверх видео
     sfx: str | None = None  # звуковые эффекты: off | clean (аккуратно) | punchy (динамично)
     sfxMeme: bool = False  # мемные звуки: касса, «неверно», блеск… — на эмодзи или в паузе
     sfxVolume: float = Field(70, ge=0, le=100)  # громкость эффектов 0–100
@@ -1296,6 +1321,32 @@ class RenderRequest(BaseModel):
 
 
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+COLD_LEN = (1.0, 4.0)  # длина тизера в начале клипа, с
+
+
+def cold_open_of(job: dict, req: RenderRequest, asked_end: float) -> tuple[float, float]:
+    """Тизер в начале: 1–4 с внутри клипа, и после пауз, паразитов и вырезов от него что-то осталось — те же куски,
+    что возьмёт рендер (render.cold_open_parts). Возвращает его, обрезанным по клипу; не подходит — 400."""
+    c0, c1 = req.coldOpen  # type: ignore[misc]
+    if not (math.isfinite(c0) and math.isfinite(c1)) or c1 <= c0:
+        raise HTTPException(400, "Неверный тизер в начале клипа")
+    if not COLD_LEN[0] - 0.001 <= c1 - c0 <= COLD_LEN[1] + 0.001:
+        raise HTTPException(400, "Тизер в начале — от 1 до 4 секунд")
+    # Границы — как их прислал сайт (конец — до обрезки по длине видео), с допуском на округление
+    if c0 < req.start - 0.05 or c1 > asked_end + 0.05:
+        raise HTTPException(400, "Тизер в начале должен быть внутри клипа")
+    c0, c1 = max(c0, req.start), min(c1, req.end)
+    try:
+        with open(os.path.join(job["dir"], "words.json"), encoding="utf-8") as f:
+            words = json.load(f)
+    except (OSError, ValueError):
+        words = []
+    manual = [w.model_dump() for ph in req.phrases for w in ph.words if w.manual]
+    intervals = render.keep_intervals(words, req.start, req.end, req.removePauses, req.removeFillers,
+                                      manual=manual, cuts=req.cuts)
+    if not render.cold_open_parts((c0, c1), intervals):
+        raise HTTPException(400, "Тизер в начале попал в вырезанный кусок — выберите момент, который остаётся в клипе")
+    return round(c0, 3), round(c1, 3)
 
 
 def run_render(rid: str):
@@ -1456,7 +1507,7 @@ def create_render(job_id: str, req: RenderRequest, user: dict = Depends(current_
         raise HTTPException(429, "Дождитесь, пока закончится предыдущий экспорт.")
     # Ключ клипа — по границам, которые прислал сайт (до обрезки по длине видео): так же его считает Editor.tsx,
     # а конец последнего клипа подборки бывает чуть дальше конца видео
-    asked = clip_key(req.start, req.end)
+    asked, asked_end = clip_key(req.start, req.end), req.end
     req.end = min(req.end, float(job.get("duration") or req.end))
     legacy = clip_key(req.start, req.end)  # так ключ считали раньше — по обрезанному концу
     if RENDERS_PER_DAY and user.get("plan", "free") == "free":
@@ -1472,9 +1523,14 @@ def create_render(job_id: str, req: RenderRequest, user: dict = Depends(current_
     req.cuts = render.clip_cuts(req.cuts, req.start, req.end)
     if req.end - req.start - sum(b - a for a, b in req.cuts) < 1:
         raise HTTPException(400, "Вырезано почти всё — в клипе должна остаться хотя бы секунда")
+    if req.coldOpen is not None:
+        req.coldOpen = cold_open_of(job, req, asked_end)
+    # Элемент вне клипа (клип потом обрезали) — не ошибка, его просто не будет видно; пустое время — ошибка сайта
+    if any(ov.end <= ov.start for ov in req.overlays):
+        raise HTTPException(400, "Неверное время у надписи или стикера")
     # Сначала проверяем запрос, потом списываем клип Free: из-за неверного цвета или пропавшей музыки
     # бесплатный клип не должен сгорать
-    for c in (req.accent, req.textColor):
+    for c in (req.accent, req.textColor, *(ov.color for ov in req.overlays)):
         if c is not None and not HEX.match(c):
             raise HTTPException(400, "Цвет в формате #RRGGBB")
     if req.aspect not in captions_render.FORMATS:
