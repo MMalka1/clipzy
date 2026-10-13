@@ -23,6 +23,7 @@ import {
   TriangleAlert,
   Upload,
   X,
+  Zap,
 } from "lucide-react";
 import AuthModal from "@/components/AuthModal";
 import LegalLinks from "@/components/LegalLinks";
@@ -40,6 +41,7 @@ import {
   type RecentJob,
   type Aspect,
   type EngineUsage,
+  type Overlay,
   type RenderOptions,
   type RenderState,
   type WakeState,
@@ -77,14 +79,26 @@ import {
 import { track as trackGoal } from "@/lib/analytics"; // «track» в редакторе — слежение за лицом
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
-import Inspector, { DEFAULT_SETTINGS, type Settings } from "./Inspector";
-import MontagePanel, { CutOverlay, type CutResult, type Edge, type Marks, TrimHandles } from "./MontagePanel";
+import { coldForPhrase, coldParts, coldSuggestions, coldWhoosh, fitCold } from "@/lib/coldopen";
+import Inspector, { DEFAULT_SETTINGS, type Settings, speedLabel } from "./Inspector";
+import MontagePanel, {
+  ColdFlash,
+  ColdOverlay,
+  type ColdPhrase,
+  type ColdView,
+  CutOverlay,
+  type CutResult,
+  type Edge,
+  type Marks,
+  TrimHandles,
+} from "./MontagePanel";
 import Preview, { Outro, previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { useLocale } from "@/i18n/client";
+import av from "@/i18n/dict/av";
 import editor from "@/i18n/dict/editor";
 
 type Stage = "upload" | "uploading" | "processing" | "editor";
@@ -192,6 +206,15 @@ function subtractCuts(keep: Range[], cuts: Range[]): Range[] {
   return out.filter((r) => r.end - r.start > 0.05);
 }
 
+/** Что останется от клипа whole: без пауз и паразитов (если их убираем) и без вырезок (из normCuts) — как в движке */
+function clipIntervals(phrases: Phrase[], whole: Range, removePauses: boolean, removeFillers: boolean, cuts: Range[]): Range[] {
+  const keep = subtractCuts(keepIntervals(phrases, whole, removePauses, removeFillers), cuts);
+  if (keep.length) return keep;
+  // Вырезки съели всё, что осталось после пауз, — тогда клип без пауз-вырезок (так же и движок)
+  const rest = subtractCuts([whole], cuts);
+  return rest.length ? rest : [whole];
+}
+
 /** Сколько секунд вырезано (cuts — из normCuts) */
 const cutLength = (cuts: Range[]) => cuts.reduce((acc, c) => acc + c.end - c.start, 0);
 
@@ -244,7 +267,9 @@ function zoomOrigin(f: number, g: number, z: number) {
 }
 
 export default function Editor() {
-  const t = editor[useLocale()];
+  const locale = useLocale();
+  const t = editor[locale];
+  const ta = av[locale];
   const [stage, setStage] = useState<Stage>("upload");
   const [engineOk, setEngineOk] = useState<boolean | null>(null);
   const [wake, setWake] = useState<WakeState | null>(null); // движок в Vercel Sandbox: ставится или просыпается
@@ -287,6 +312,11 @@ export default function Editor() {
   const [trims, setTrims] = useState<Record<number, Range>>({});
   const [cuts, setCuts] = useState<Record<string, Range[]>>({});
   const [marks, setMarks] = useState<Marks>({ key: "", in: null, out: null });
+  // «Холодное начало» по клипу (ключ — как у вырезок): момент исходника, который играет первым. Нет ключа — выключено
+  const [colds, setColds] = useState<Record<string, Range>>({});
+  const [coldPick, setColdPick] = useState(false); // выбирают фразу для тизера: щелчок по таймлайну — фраза
+  // Надписи, эмодзи и стрелки поверх видео (время исходника, как у субтитров) — уходят в рендер как overlays
+  const [overlays, setOverlays] = useState<Overlay[]>([]);
 
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -579,6 +609,9 @@ export default function Editor() {
     setTrims({});
     setCuts({});
     setMarks({ key: "", in: null, out: null });
+    setColds({});
+    setColdPick(false);
+    setOverlays([]); // надписи — свои у каждого проекта
     setSelected(hl.length ? hl[0].id : "all");
     if (j.peaks?.length) setPeaks(j.peaks);
     // В кадре двое — сразу «экран пополам» (субтитры на стыке); один — обычный кадр. Переключается в «Кадре»
@@ -663,14 +696,10 @@ export default function Editor() {
     () => phrases.filter((p) => p.end > range.start && p.start < range.end),
     [phrases, range.start, range.end],
   );
-  const intervals = useMemo(() => {
-    const whole = { start: range.start, end: range.end };
-    const keep = subtractCuts(keepIntervals(clipPhrases, whole, s.removePauses, s.removeFillers), clipCuts);
-    if (keep.length) return keep;
-    // Вырезки съели всё, что осталось после пауз, — тогда клип без пауз-вырезок (так же и движок)
-    const rest = subtractCuts([whole], clipCuts);
-    return rest.length ? rest : [whole];
-  }, [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers, clipCuts]);
+  const intervals = useMemo(
+    () => clipIntervals(clipPhrases, { start: range.start, end: range.end }, s.removePauses, s.removeFillers, clipCuts),
+    [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers, clipCuts],
+  );
   const outTotal = mapTime(range.end, intervals);
   // Free: из видео можно скачать exportLimit клипов — как считает движок (clip_key в app.py)
   const exportLimit = job?.exportLimit ?? null;
@@ -706,6 +735,67 @@ export default function Editor() {
   );
   const hookKey = `${lang}:${selected}`;
   const hookText = hooks[hookKey] ?? "";
+
+  /* ——— Темп и «Холодное начало» ——— */
+  const speed = Math.min(Math.max(s.speed || 1, 1), 1.5);
+  const coldStored = colds[cutKey] ?? null;
+  const accents = job?.plan?.accents;
+  // Подбор моментов — только пока «Холодное начало» включено: в режиме «всё видео» слов тысячи
+  const coldOn = Boolean(coldStored);
+  const coldSugs = useMemo(
+    () => (coldOn ? coldSuggestions(clipPhrases, intervals, accents ?? [], s.removeFillers) : []),
+    [coldOn, clipPhrases, intervals, accents, s.removeFillers],
+  );
+  // Свой момент мог уйти из клипа (обрезали край, вырезали кусок) — тогда тизер из самого сильного момента
+  const coldRange = useMemo(() => {
+    if (!coldStored) return null;
+    const fit = fitCold(coldStored, intervals);
+    return fit ?? (coldSugs[0] ? { start: coldSugs[0].start, end: coldSugs[0].end } : null);
+  }, [coldStored, intervals, coldSugs]);
+  // Куски тизера (без вырезанного внутри) и его длина в готовом видео при обычной скорости
+  const teaser = useMemo(() => coldParts(coldRange, intervals), [coldRange, intervals]);
+  const teaserLen = teaser.reduce((acc, r) => acc + r.end - r.start, 0);
+  // Фразы клипа для «выбрать фразу» — на языке субтитров; молнией помечены самые сильные моменты
+  const coldPhrases = useMemo<ColdPhrase[]>(() => {
+    if (!coldPick) return [];
+    const top = coldSugs.slice(0, 3);
+    // Слово в клипе, если его середина осталась (как считает подбор моментов): вырезанную фразу не предлагаем
+    const kept = (w: { start: number; end: number }) =>
+      intervals.some((r) => (w.start + w.end) / 2 >= r.start && (w.start + w.end) / 2 <= r.end);
+    return shownPhrases
+      .map((p) => {
+        const ws = p.words.filter(kept);
+        if (!ws.length) return null;
+        const start = ws[0].start;
+        const end = ws[ws.length - 1].end;
+        return {
+          start,
+          end,
+          text: ws.map((w) => w.text).join(" "),
+          strong: top.some((c) => c.start < end && c.end > start),
+        };
+      })
+      .filter((p): p is ColdPhrase => p !== null);
+  }, [coldPick, coldSugs, shownPhrases, intervals]);
+  const coldView = useMemo<ColdView | null>(() => {
+    if (!coldStored) return null;
+    const nth = coldRange ? coldSugs.findIndex((c) => Math.abs(c.start - coldRange.start) < 0.05 && Math.abs(c.end - coldRange.end) < 0.05) : -1;
+    // Подпись момента — текст субтитров (на выбранном языке), который в нём звучит
+    const text = coldRange
+      ? shownPhrases
+          .flatMap((p) => p.words)
+          .filter((w) => w.start < coldRange.end && w.end > coldRange.start)
+          .map((w) => w.text)
+          .join(" ")
+      : "";
+    return {
+      range: coldRange && { ...coldRange, text },
+      nth: nth + 1,
+      count: coldSugs.length,
+      picking: coldPick,
+      phrases: coldPhrases,
+    };
+  }, [coldStored, coldRange, coldSugs, coldPick, coldPhrases, shownPhrases]);
 
   const faceX = clip?.faceX ?? job?.faceX ?? null;
   const faceY = clip?.faceY ?? job?.faceY ?? null;
@@ -832,13 +922,16 @@ export default function Editor() {
     sfxVoices.current.clear();
   }, []);
 
-  // Музыка: играет вместе с видео
+  // Музыка: играет вместе с видео. Движок ускоряет её вместе с клипом (темп, не высоту) — и превью так же
   useEffect(() => {
     const m = musicRef.current;
     if (!m) return;
+    m.defaultPlaybackRate = speed;
+    m.playbackRate = speed;
+    m.preservesPitch = true;
     if (playing && s.music) m.play().catch(() => {});
     else m.pause();
-  }, [playing, s.music]);
+  }, [playing, s.music, speed]);
 
   // …и плавно становится тише, когда человек говорит
   useEffect(() => {
@@ -932,9 +1025,47 @@ export default function Editor() {
     sfxKit, s.sfx, s.sfxMeme, s.sfxVolume, s.zoom, s.emoji, s.removeFillers, split, follow, track, planCues,
     voiceDb, outTotal, intervals, clipPhrases, captionPhrases, outPlan, hookOn, range.start, range.end,
   ]);
+  // «Вжух» на стыке тизера и клипа — если эффекты включены (в готовом видео его ставит движок)
+  const whoosh = useMemo(
+    () => (sfxKit && teaser.length ? coldWhoosh(sfxKit, s.sfx, s.sfxVolume, voiceDb) : null),
+    [sfxKit, teaser.length, s.sfx, s.sfxVolume, voiceDb],
+  );
   useEffect(() => {
-    loadSfx([...new Set(sfxEvents.map((e) => e.type))]);
-  }, [sfxEvents, loadSfx]);
+    loadSfx([...new Set(sfxEvents.map((e) => e.type)), ...(whoosh ? [whoosh.type] : [])]);
+  }, [sfxEvents, whoosh, loadSfx]);
+
+  // Скорость превью — как у готового клипа: видео и его копии (размытый фон, «экран пополам») играют быстрее,
+  // голос не меняет высоту. Субтитры, зум, хук и эффекты считаются от currentTime — им ничего не нужно.
+  // Копии появляются и пропадают со сменой кадра, поэтому проходим заново и при смене кадра, и при запуске
+  const blurBg = frame.w < 0.999 || frame.h < 0.999;
+  useEffect(() => {
+    const box = previewBox.current;
+    if (!box || !videoUrl) return;
+    box.querySelectorAll("video").forEach((v) => {
+      if (v.getAttribute("src") !== videoUrl) return; // концовку-логотип движок не ускоряет — и мы нет
+      v.defaultPlaybackRate = speed;
+      v.playbackRate = speed;
+      v.preservesPitch = true;
+    });
+  }, [speed, videoUrl, stage, blurBg, split, playing]);
+
+  // Тизер «Холодного начала» играет прямо сейчас: ref — для цикла кадров, state — для подписей времени
+  const inTeaser = useRef(false);
+  const [teaserNow, setTeaserNow] = useState(false);
+  const setTeasing = useCallback((on: boolean) => {
+    inTeaser.current = on;
+    setTeaserNow(on);
+  }, []);
+  const [flash, setFlash] = useState(0); // номер вспышки после тизера: новый номер — новая вспышка
+
+  /** Клип с самого начала — как в готовом видео: сначала тизер «Холодного начала» (если он есть), потом клип */
+  const toTop = useCallback(
+    (v: HTMLVideoElement) => {
+      setTeasing(teaser.length > 0);
+      v.currentTime = (teaser.length ? teaser[0].start : (intervals[0]?.start ?? 0)) + 0.02;
+    },
+    [teaser, intervals, setTeasing],
+  );
 
   // «Добавить водяной знак» на платном тарифе: в готовом видео после клипа — концовка-логотип со звуком
   const outroOn = s.badge && isPaidPlan(user?.plan, user?.anon);
@@ -953,35 +1084,58 @@ export default function Editor() {
         // Перемотка встаёт на ближайший кадр — бывает чуть раньше точки. Пару кадров до начала куска считаем «внутри»,
         // а прыгаем чуть дальше начала: иначе превью застревало, снова и снова прыгая в одно и то же место
         const SNAP = 0.08;
-        if (t >= last.end && outroOn) {
-          // Как в готовом видео: после клипа — концовка, затем клип сначала
-          v.pause();
-          v.currentTime = intervals[0].start + 0.02;
-          setOutro(true);
-          return;
+        let joint = false; // на этом кадре тизер сменился клипом — «вжух» после сброса эффектов ниже
+        if (inTeaser.current) {
+          const tEnd = teaser.length ? teaser[teaser.length - 1].end : 0;
+          if (!teaser.length || t < teaser[0].start - 0.5 || t > tEnd + 0.5) {
+            setTeasing(false); // тизер выключили или ушли от него — дальше обычный клип
+          } else if (t >= tEnd) {
+            // Тизер доиграл: вспышка, «вжух» и клип с начала — так же склеено готовое видео
+            setTeasing(false);
+            setFlash((n) => n + 1);
+            joint = true;
+            v.currentTime = t = intervals[0].start + 0.02;
+          } else if (!teaser.some((r) => t >= r.start - SNAP && t <= r.end)) {
+            const next = teaser.find((r) => r.start - SNAP > t);
+            if (next) v.currentTime = t = next.start + 0.02;
+          }
         }
-        if (t >= last.end || t < intervals[0].start - 0.5) {
-          v.currentTime = t = intervals[0].start + 0.02;
-        } else if (!intervals.some((r) => t >= r.start - SNAP && t <= r.end)) {
-          const next = intervals.find((r) => r.start - SNAP > t);
-          if (next) v.currentTime = t = next.start + 0.02;
+        if (!inTeaser.current) {
+          if (t >= last.end && outroOn) {
+            // Как в готовом видео: после клипа — концовка, затем клип сначала
+            v.pause();
+            v.currentTime = intervals[0].start + 0.02;
+            setOutro(true);
+            return;
+          }
+          if (t >= last.end) {
+            toTop(v); // новый круг — как повтор готового видео: снова с тизера
+            t = v.currentTime;
+          } else if (t < intervals[0].start - 0.5) {
+            v.currentTime = t = intervals[0].start + 0.02;
+          } else if (!intervals.some((r) => t >= r.start - SNAP && t <= r.end)) {
+            const next = intervals.find((r) => r.start - SNAP > t);
+            if (next) v.currentTime = t = next.start + 0.02;
+          }
         }
         // Эффекты — в шкале готового рилса. В очередь WebAudio ставим на 0.25 с вперёд: попадание точное
-        // и не зависит от частоты кадров
+        // и не зависит от частоты кадров. Тизер — кусок того же клипа, поэтому и звуки в нём те же
         const b = mapTime(t, intervals);
         if (b < prevB - 0.05 || b - prevB > 0.5) {
-          stopSfx(); // новый круг или перемотка
+          stopSfx(); // новый круг, тизер или перемотка
           queued = new Set();
           fresh = true;
         }
         const ctx = audioCtx.current;
         if (ctx?.state === "running") {
+          if (joint && whoosh) playSfx(whoosh, ctx.currentTime, whoosh.offset);
           sfxEvents.forEach((e, i) => {
             if (queued.has(i) || e.t > b + 0.25) return;
             queued.add(i);
             const late = b - e.t;
             if (late > 0.08 && !(fresh && b < 0.3 && e.t <= 0.05)) return; // опоздали — пропускаем, а не играем невпопад
-            playSfx(e, ctx.currentTime + Math.max(0, -late), Math.max(0, late) * e.rate);
+            // Время рилса идёт быстрее часов в speed раз: до звука ждём меньше. Сам звук — с обычной высотой
+            playSfx(e, ctx.currentTime + Math.max(0, -late) / speed, Math.max(0, late) * e.rate);
           });
           fresh = false;
         }
@@ -995,7 +1149,7 @@ export default function Editor() {
       cancelAnimationFrame(raf);
       stopSfx();
     };
-  }, [playing, intervals, sfxEvents, playSfx, stopSfx, outroOn]);
+  }, [playing, intervals, sfxEvents, playSfx, stopSfx, outroOn, teaser, whoosh, speed, toTop, setTeasing]);
 
   // Видео доиграло до самого конца (режим «всё видео») — концовка тоже, потом с начала
   useEffect(() => {
@@ -1030,10 +1184,12 @@ export default function Editor() {
     }
     if (v.paused) {
       ensureAudio();
+      // Запуск с начала клипа — как готовое видео: сначала тизер «Холодного начала»
+      if (teaser.length && !inTeaser.current && v.currentTime <= (intervals[0]?.start ?? 0) + 0.25) toTop(v);
       // Пауза сразу после запуска (двойной клик, смена клипа) прерывает play() — это не ошибка
       v.play().catch(() => {});
     } else v.pause();
-  }, [ensureAudio, outro]);
+  }, [ensureAudio, outro, teaser, intervals, toTop]);
 
   /** Концовка доиграла (или не смогла играть) — клип снова с начала, как в готовом видео на повторе */
   const endOutro = useCallback(() => {
@@ -1041,20 +1197,23 @@ export default function Editor() {
     const v = videoRef.current;
     if (v?.paused) {
       ensureAudio();
+      toTop(v);
       v.play().catch(() => {});
     }
-  }, [ensureAudio]);
+  }, [ensureAudio, toTop]);
 
   function seek(t: number) {
     const v = videoRef.current;
     if (!v) return;
     setOutro(false);
+    setTeasing(false); // перемотали — тизер не доигрываем, дальше обычный клип
     v.currentTime = Math.max(0, Math.min(t, duration || t));
     setTime(v.currentTime);
   }
 
   function selectClip(id: number | "all") {
     setSelected(id);
+    setColdPick(false);
     const h = highlights.find((x) => x.id === id);
     seek(h ? clipRange(h).start : 0);
   }
@@ -1066,6 +1225,61 @@ export default function Editor() {
     const t = ((clientX - r.left) / r.width) * duration;
     if (clip && (t < range.start || t > range.end)) setSelected("all");
     seek(t);
+  }
+
+  /* ——— «Холодное начало»: включить, другой момент, своя фраза ——— */
+  const setCold = (r: Range | null) =>
+    setColds((c) => {
+      const copy = { ...c };
+      if (r) copy[cutKey] = { start: r.start, end: r.end };
+      else delete copy[cutKey];
+      return copy;
+    });
+
+  /** Включить — самый сильный момент клипа; false — подходящего нет */
+  function coldToggle(on: boolean) {
+    setColdPick(false);
+    if (!on) {
+      setTeasing(false);
+      setCold(null);
+      return true;
+    }
+    const best = coldSuggestions(clipPhrases, intervals, accents ?? [], s.removeFillers)[0];
+    if (!best) return false;
+    setCold(best);
+    seek(best.start); // кадр тизера — сразу в превью
+    return true;
+  }
+
+  /** «другой момент» — следующий по силе (после последнего — снова самый сильный) */
+  function coldNext() {
+    if (!coldSugs.length) return { nth: 0, count: 0 };
+    const i = coldView ? coldView.nth - 1 : -1;
+    const n = (i + 1) % coldSugs.length;
+    setCold(coldSugs[n]);
+    seek(coldSugs[n].start);
+    return { nth: n + 1, count: coldSugs.length };
+  }
+
+  /** Тизер с фразы, которую выбрал человек (в списке или щелчком по таймлайну): выбранный момент или null — фраза не в клипе */
+  function coldPhrase(p: { start: number; end: number }) {
+    const pick = coldForPhrase(p, clipPhrases, intervals, accents ?? [], s.removeFillers);
+    if (!pick) return null;
+    setCold(pick);
+    setColdPick(false);
+    seek(pick.start);
+    return pick;
+  }
+
+  /** Выбор фразы на таймлайне: фраза под щелчком или ближайшая — в полутора секундах или 12 px таймлайна */
+  function coldPickAt(clientX: number) {
+    const el = timelineRef.current;
+    if (!el || !duration) return;
+    const r = el.getBoundingClientRect();
+    const t = ((clientX - r.left) / r.width) * duration;
+    const gap = (p: ColdPhrase) => (t < p.start ? p.start - t : t > p.end ? t - p.end : 0);
+    const near = coldPhrases.reduce<ColdPhrase | null>((a, p) => (!a || gap(p) < gap(a) ? p : a), null);
+    if (near && gap(near) <= Math.max(1.5, (12 / r.width) * duration)) coldPhrase(near);
   }
 
   /* ——— Монтаж: края клипа, вырезанные куски, отметки I/O ——— */
@@ -1268,7 +1482,7 @@ export default function Editor() {
 
   /** Настройки рендера клипа [start, end] — одни для «Экспорта» и «Скачать все», чтобы клипы архива
    *  не отличались от скачанных по одному. Фразы — оригинал или перевод, как сейчас в редакторе.
-   *  cutList — вырезанные куски клипа (из normCuts) */
+   *  cutList — вырезанные куски клипа (из normCuts), cold — момент «Холодного начала» (из coldFor) или null */
   function renderOptions(
     start: number,
     end: number,
@@ -1277,6 +1491,7 @@ export default function Editor() {
     fy: number | null,
     u: EngineUser | null,
     cutList: Range[],
+    cold: Range | null,
   ): RenderOptions {
     const src = lang === "orig" ? phrases : (translated[lang] ?? phrases);
     return {
@@ -1311,7 +1526,24 @@ export default function Editor() {
       // Секунды с точностью до миллисекунды — как округляет keep_intervals в движке
       cuts: cutList.map((c): [number, number] => [Math.round(c.start * 1000) / 1000, Math.round(c.end * 1000) / 1000]),
       badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
+      cleanAudio: s.cleanAudio,
+      speed: Math.round(speed * 100) / 100,
+      // Уже в миллисекундах и внутри оставленного (fitCold): движок проверит то же самое
+      coldOpen: cold ? [cold.start, cold.end] : null,
+      // Надписи, которые видны в этом клипе (время исходника), — не больше 20, как принимает движок
+      overlays: overlays.filter((o) => o.end > start && o.start < end).slice(0, 20),
     };
+  }
+
+  /** Момент «Холодного начала» клипа r так, как его получит движок: свой — если он ещё в клипе, иначе самый сильный */
+  function coldFor(stored: Range | undefined, r: Range, cutList: Range[]): Range | null {
+    if (!stored) return null;
+    const ph = phrases.filter((p) => p.end > r.start && p.start < r.end);
+    const iv = clipIntervals(ph, r, s.removePauses, s.removeFillers, cutList);
+    const fit = fitCold(stored, iv);
+    if (fit) return fit;
+    const best = coldSuggestions(ph, iv, accents ?? [], s.removeFillers)[0];
+    return best ? { start: best.start, end: best.end } : null;
   }
 
   /** override — пользователь сразу после входа: в замыкании этого рендера ещё гость, и окно входа открылось бы снова */
@@ -1333,7 +1565,7 @@ export default function Editor() {
     try {
       const name = clip ? (hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title).slice(0, 200) : null;
       const { id } = await startRender(job.id, {
-        ...renderOptions(range.start, range.end, hookText, faceX, faceY, u ?? null, clipCuts),
+        ...renderOptions(range.start, range.end, hookText, faceX, faceY, u ?? null, clipCuts, coldRange),
         name,
       });
       if (exportLimit != null && !exported.includes(key)) setJob((j) => (j ? { ...j, exported: [...(j.exported ?? []), key] } : j));
@@ -1423,13 +1655,14 @@ export default function Editor() {
       const title = hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title;
       const fx = h.faceX ?? job.faceX ?? null;
       const fy = h.faceY ?? job.faceY ?? null;
-      // Клип — с обрезкой и вырезками из «Монтажа», как при экспорте по одному
+      // Клип — с обрезкой, вырезками и «Холодным началом» из «Монтажа», как при экспорте по одному
       const r = clipRange(h);
       const cut = normCuts(cuts[String(h.id)], r.start, r.end);
+      const cold = coldFor(colds[String(h.id)], r, cut);
       return {
         h,
         title,
-        opts: { ...renderOptions(r.start, r.end, hooks[`${lang}:${h.id}`] ?? "", fx, fy, u ?? null, cut), name: title.slice(0, 200) },
+        opts: { ...renderOptions(r.start, r.end, hooks[`${lang}:${h.id}`] ?? "", fx, fy, u ?? null, cut, cold), name: title.slice(0, 200) },
       };
     });
     const sig = JSON.stringify(clips.map((c) => c.opts));
@@ -1808,48 +2041,58 @@ export default function Editor() {
 
   /* ——— Редактор ——— */
   const playhead = duration ? time / duration : 0;
+  // Время готового рилса: тизер «Холодного начала», затем клип — и всё со скоростью. На паузе в самом начале
+  // клипа — ноль: Play начнёт с тизера (то же условие, что в togglePlay)
+  const atTop = teaser.length > 0 && !playing && time <= (intervals[0]?.start ?? 0) + 0.25;
+  const reelNow = (teaserNow ? mapTime(time, teaser) : atTop ? 0 : teaserLen + outNow) / speed;
+  const reelTotal = (teaserLen + outTotal) / speed;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-4">
-        <Link href="/" aria-label={t.home} className="logo-hover transition-opacity hover:opacity-85">
-          <Wordmark className="h-[18px]" />
+      {/* На телефоне шапка — логотип и действия: имя файла и подписи кнопок уходят, иначе правая группа
+          выталкивала страницу вбок. Действия остаются все, у кнопок-значков — имена для экранного диктора */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4">
+        <Link href="/" aria-label={t.home} className="logo-hover shrink-0 transition-opacity hover:opacity-85">
+          <Wordmark className="h-4 sm:h-[18px]" />
         </Link>
-        <span className="h-4 w-px bg-line" aria-hidden="true" />
-        <Film className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
-        <span className="truncate text-sm">{fileName}</span>
-        <span className="hidden font-mono text-xs text-faint sm:inline">
+        <span className="hidden h-4 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
+        <Film className="hidden h-4 w-4 shrink-0 text-faint sm:block" aria-hidden="true" />
+        <span className="hidden min-w-0 truncate text-sm sm:inline">{fileName}</span>
+        <span className="hidden shrink-0 font-mono text-xs text-faint lg:inline">
           {formatTime(duration)} · {job?.language?.toUpperCase()} · {job?.device === "cuda" ? "GPU" : job?.device === "groq" ? "Cloud" : "CPU"}
         </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             onClick={reset}
-            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[13px] transition-colors hover:bg-raised"
+            title={t.newVideo}
+            className="flex h-8 w-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line-strong text-[13px] transition-colors hover:bg-raised md:w-auto md:px-2.5"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{t.newVideo}</span>
+            <span className="hidden md:inline">{t.newVideo}</span>
+            <span className="sr-only md:hidden">{t.newVideo}</span>
           </button>
           <button
             onClick={() => downloadCover()}
             disabled={coverBusy}
             title={t.coverHint}
-            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[13px] transition-colors hover:bg-raised disabled:cursor-wait disabled:opacity-60"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line-strong text-[13px] transition-colors hover:bg-raised disabled:cursor-wait disabled:opacity-60 md:w-auto md:px-2.5"
           >
             {coverBusy ? (
               <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span className="hidden sm:inline">{t.cover}</span>
-            <span className="sr-only sm:hidden">{t.cover}</span>
+            <span className="hidden md:inline">{t.cover}</span>
+            <span className="sr-only md:hidden">{t.cover}</span>
           </button>
           <button
             onClick={() => exportClip()}
             disabled={render?.status === "queued" || render?.status === "rendering"}
-            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-60"
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-2.5 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-60 sm:px-3"
           >
             {lockedNow ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
-            {lockedNow ? t.unlockAll : clip ? t.exportClip : t.exportVideo}
+            <span className="sm:hidden">{lockedNow ? ta.header.unlockShort : ta.header.exportShort}</span>
+            <span className="hidden sm:inline">{lockedNow ? t.unlockAll : clip ? t.exportClip : t.exportVideo}</span>
           </button>
           <LangSwitch compact className="sm:hidden" />
           <div className="hidden sm:block">
@@ -1935,9 +2178,11 @@ export default function Editor() {
                 )}
                 {highlights.map((h, i) => {
                   const on = h.id === selected;
-                  // Границы и длина — с обрезкой и вырезками из «Монтажа»
+                  // Границы и длина — с обрезкой и вырезками из «Монтажа», с тизером «Холодного начала» и скоростью
                   const r = clipRange(h);
                   const cutSec = cutLength(normCuts(cuts[String(h.id)], r.start, r.end));
+                  const cold = colds[String(h.id)];
+                  const coldSec = cold ? Math.min(cold.end - cold.start, 4) : 0;
                   const edited = Boolean(trims[h.id]) || cutSec > 0;
                   const locked = lockedFor(r.start, r.end);
                   return (
@@ -1955,8 +2200,9 @@ export default function Editor() {
                             {hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
                           </span>
                           <span className="mt-1 flex items-center gap-1 font-mono text-[11px] text-faint">
-                            {formatTime(r.start)}–{formatTime(r.end)} · {Math.round(r.end - r.start - cutSec)} {t.sec}
+                            {formatTime(r.start)}–{formatTime(r.end)} · {Math.round((r.end - r.start - cutSec + coldSec) / speed)} {t.sec}
                             {edited && <Scissors className="h-3 w-3 text-signal/80" aria-hidden="true" />}
+                            {cold && <Zap className="h-3 w-3 fill-electric text-electric" aria-label={ta.cold.title} />}
                           </span>
                         </span>
                         <span
@@ -2056,6 +2302,7 @@ export default function Editor() {
                 scale={scale}
                 watermark={!isPaidPlan(user?.plan, user?.anon) || s.badge}
               >
+                {flash > 0 && <ColdFlash key={flash} />}
                 {outro && (
                   <Outro
                     src={`/demo/outro-${s.aspect === "16:9" ? "wide" : "tall"}.mp4`}
@@ -2086,6 +2333,7 @@ export default function Editor() {
             translating={translating}
             langError={langError}
             plan={user?.anon ? undefined : user?.plan}
+            clipLength={teaserLen + outTotal}
           />
         </aside>
       </div>
@@ -2107,6 +2355,12 @@ export default function Editor() {
           onCut={addCut}
           onRestore={restoreCut}
           onSeek={seek}
+          speed={speed}
+          cold={coldView}
+          onCold={coldToggle}
+          onColdNext={coldNext}
+          onColdPick={setColdPick}
+          onColdPhrase={coldPhrase}
         />
         <div className="mb-2 flex items-center gap-3">
           <button
@@ -2121,8 +2375,14 @@ export default function Editor() {
             )}
           </button>
           <span className="font-mono text-xs tabular-nums">
-            {formatTime(outNow, true)} <span className="text-faint">/ {formatTime(outTotal)}</span>
+            {formatTime(reelNow, true)} <span className="text-faint">/ {formatTime(reelTotal)}</span>
           </span>
+          {teaserNow && (
+            <span className="rounded bg-electric px-1.5 py-0.5 font-mono text-[10px] uppercase text-white">{ta.cold.badge}</span>
+          )}
+          {speed > 1 && (
+            <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-fg">{speedLabel(speed, locale)}</span>
+          )}
           {outTotal < range.end - range.start - 0.3 && (
             <span className="hidden rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-dim sm:inline">
               {t.cutBadge((range.end - range.start - outTotal).toFixed(1))}
@@ -2139,15 +2399,17 @@ export default function Editor() {
           aria-valuemax={Math.round(duration)}
           aria-valuenow={Math.round(time)}
           onPointerDown={(e) => {
+            // Выбирают фразу для тизера — щелчок выбирает фразу, а не перематывает
+            if (coldPick) return coldPickAt(e.clientX);
             e.currentTarget.setPointerCapture(e.pointerId);
             seekFromPointer(e.clientX);
           }}
-          onPointerMove={(e) => e.buttons === 1 && seekFromPointer(e.clientX)}
+          onPointerMove={(e) => e.buttons === 1 && !coldPick && seekFromPointer(e.clientX)}
           onKeyDown={(e) => {
             if (e.key === "ArrowRight") seek(time + 1);
             if (e.key === "ArrowLeft") seek(time - 1);
           }}
-          className="relative cursor-pointer touch-none select-none"
+          className={`relative touch-none select-none ${coldPick ? "cursor-crosshair" : "cursor-pointer"}`}
         >
           <Waveform
             peaks={peaks}
@@ -2160,6 +2422,7 @@ export default function Editor() {
             className="h-12 w-full text-line-strong"
           />
           <CutOverlay duration={duration} cuts={clipCuts} marks={curMarks} />
+          <ColdOverlay duration={duration} range={coldRange} phrases={coldPhrases} />
           <div className="relative mt-1 h-5">
             {highlights.map((h, i) => {
               const r = clipRange(h);

@@ -1,9 +1,11 @@
 "use client";
 
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
-import { RotateCcw, Scissors, Undo2, Volume2, VolumeX, X } from "lucide-react";
+import { MousePointerClick, RotateCcw, Scissors, Shuffle, Undo2, Volume2, VolumeX, X, Zap } from "lucide-react";
 import { formatTime } from "@/lib/captions";
+import { useReducedMotion } from "@/lib/useReducedMotion";
 import { useLocale } from "@/i18n/client";
+import av from "@/i18n/dict/av";
 import montage from "@/i18n/dict/montage";
 
 /** Край: начало (in) или конец (out) — клипа при обрезке, куска при отметках I/O */
@@ -14,6 +16,19 @@ export type Marks = { key: string; in: number | null; out: number | null };
 export type CutResult = { status: "ok"; start: number; end: number } | { status: "need" | "full" | "short" };
 /** Вырезка в списке клипа; i — её место в списке (по нему «вернуть») */
 export type CutItem = { start: number; end: number; i: number };
+/** Фраза клипа в списке «выбрать фразу»; strong — среди самых сильных моментов */
+export type ColdPhrase = { start: number; end: number; text: string; strong: boolean };
+/**
+ * «Холодное начало» включено: что играет первым (время исходника; null — подходящего момента нет), какой это
+ * по счёту из предложенных (0 — выбран свой) и сколько их, идёт ли выбор фразы и фразы клипа для него
+ */
+export type ColdView = {
+  range: { start: number; end: number; text: string } | null;
+  nth: number;
+  count: number;
+  picking: boolean;
+  phrases: ColdPhrase[];
+};
 
 /** Время с десятыми — округлённое: 27.9 в двоичной записи чуть меньше, и formatTime показал бы «0:27.8» */
 const ft = (t: number) => formatTime(Math.round(t * 10) / 10 + 1e-6, true);
@@ -37,6 +52,12 @@ export default function MontagePanel({
   onCut,
   onRestore,
   onSeek,
+  speed = 1,
+  cold = null,
+  onCold,
+  onColdNext,
+  onColdPick,
+  onColdPhrase,
 }: {
   /** Выбран клип из подборки — его можно обрезать; иначе монтируется всё видео */
   clip: boolean;
@@ -56,9 +77,21 @@ export default function MontagePanel({
   /** Вернуть вырезку i (её место в списке клипа); «Отменить» возвращает последнюю */
   onRestore: (i: number) => void;
   onSeek: (t: number) => void;
+  /** Скорость клипа: длина — такая, как в готовом видео */
+  speed?: number;
+  /** «Холодное начало»: null — выключено */
+  cold?: ColdView | null;
+  /** Включить или выключить; false — включить нечего (в клипе нет подходящего момента) */
+  onCold: (on: boolean) => boolean;
+  /** «другой момент»: следующий по силе; возвращает его номер и сколько всего */
+  onColdNext: () => { nth: number; count: number };
+  onColdPick: (on: boolean) => void;
+  /** Тизер с этой фразы: выбранный момент (длинная фраза — её сильный кусок) или null — фраза не попадает в клип */
+  onColdPhrase: (p: ColdPhrase) => { start: number; end: number } | null;
 }) {
   const locale = useLocale();
   const t = montage[locale];
+  const c = av[locale].cold;
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -94,7 +127,8 @@ export default function MontagePanel({
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
     if (document.querySelector('[aria-modal="true"]')) return;
-    if (e.code === "KeyI") onMark("in");
+    if (e.key === "Escape" && cold?.picking) onColdPick(false);
+    else if (e.code === "KeyI") onMark("in");
     else if (e.code === "KeyO") onMark("out");
     else if (e.code === "KeyX") cut();
     else return;
@@ -153,7 +187,7 @@ export default function MontagePanel({
             →
           </span>
           {edge("out")}
-          <span className="font-mono tabular-nums text-dim">{t.length(kept.toFixed(1))}</span>
+          <Length kept={kept} speed={speed} />
           {trimmed && (
             <button type="button" onClick={onReset} title={t.resetHint} className={`${btn} text-dim hover:text-fg`}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -162,8 +196,8 @@ export default function MontagePanel({
           )}
         </div>
       ) : (
-        <span className="text-dim">
-          {t.whole} · <span className="font-mono tabular-nums">{t.length(kept.toFixed(1))}</span>
+        <span className="flex items-center gap-1 text-dim">
+          {t.whole} · <Length kept={kept} speed={speed} />
         </span>
       )}
 
@@ -227,6 +261,67 @@ export default function MontagePanel({
         </button>
       </div>
 
+      <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
+
+      <div role="group" aria-label={c.title} className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={Boolean(cold)}
+          onClick={() => {
+            if (cold) {
+              onCold(false);
+              say(c.off);
+            } else if (!onCold(true)) say(c.none, true);
+          }}
+          title={c.hint}
+          className={`${btn} ${cold ? "border-electric/80 bg-electric/10 text-fg" : "text-dim hover:text-fg"}`}
+        >
+          <Zap className={`h-3.5 w-3.5 ${cold ? "fill-electric text-electric" : ""}`} aria-hidden="true" />
+          {c.title}
+        </button>
+        {cold?.range && (
+          <button
+            type="button"
+            onClick={() => onSeek(cold.range!.start)}
+            aria-label={c.jump(ft(cold.range.start), ft(cold.range.end), cold.range.text)}
+            title={cold.range.text}
+            className="flex h-7 min-w-0 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/[0.08] px-2 text-dim transition-colors hover:text-fg"
+          >
+            <span className="shrink-0 font-mono tabular-nums text-fg">
+              {ft(cold.range.start)}–{ft(cold.range.end)}
+            </span>
+            <span className="truncate">{c.quote(cold.range.text)}</span>
+          </button>
+        )}
+        {cold && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                const r = onColdNext();
+                say(r.count > 1 ? c.nth(r.nth, r.count) : c.only);
+              }}
+              disabled={cold.count < 1}
+              title={c.nextHint}
+              className={`${btn} text-dim hover:text-fg`}
+            >
+              <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+              {c.next}
+            </button>
+            <button
+              type="button"
+              aria-pressed={cold.picking}
+              onClick={() => onColdPick(!cold.picking)}
+              title={c.pickHint}
+              className={`${btn} ${cold.picking ? "border-electric/80 text-fg" : "text-dim hover:text-fg"}`}
+            >
+              <MousePointerClick className="h-3.5 w-3.5" aria-hidden="true" />
+              {c.pick}
+            </button>
+          </>
+        )}
+      </div>
+
       {/* Длинный список вырезок прокручивается вбок, а не растягивает панель; места меньше 200 px — встаёт строкой ниже */}
       {cuts.length > 0 && (
         <ul aria-label={t.cutsLabel} className="flex min-w-[200px] flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -256,6 +351,49 @@ export default function MontagePanel({
         </ul>
       )}
 
+      {/* Выбор фразы для тизера: строка фраз клипа (прокручивается вбок) — или щелчок по фразе на таймлайне.
+          min-w-0 — иначе строка растягивается по всем фразам и выталкивает страницу вбок */}
+      {cold?.picking && (
+        <div className="flex min-w-0 basis-full items-center gap-2">
+          <span className="hidden shrink-0 text-dim sm:inline">{c.picking}</span>
+          <ul aria-label={c.phrases} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
+            {cold.phrases.map((p) => {
+              const on = cold.range != null && p.start < cold.range.end && p.end > cold.range.start;
+              return (
+                <li key={`${p.start}-${p.end}`} className="shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const r = onColdPhrase(p);
+                      if (r) say(c.chosen(ft(r.start), ft(r.end)));
+                      else say(c.cutAway, true);
+                    }}
+                    aria-label={`${c.usePhrase(ft(p.start), p.text)}${p.strong ? ` — ${c.strong}` : ""}`}
+                    aria-current={on || undefined}
+                    className={`flex h-7 max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 transition-colors hover:text-fg ${
+                      on ? "border-electric/80 bg-electric/10 text-fg" : "border-line-strong text-dim hover:bg-raised"
+                    }`}
+                  >
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">{ft(p.start)}</span>
+                    <span className="truncate">{p.text}</span>
+                    {p.strong && <Zap className="h-3 w-3 shrink-0 fill-electric text-electric" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            onClick={() => onColdPick(false)}
+            aria-label={c.cancel}
+            title={c.cancel}
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Подсказка всплывает над панелью и не сдвигает таймлайн */}
       <p
         role="status"
@@ -270,7 +408,7 @@ export default function MontagePanel({
       >
         {note?.text}
       </p>
-      {!cuts.length && <span className="ml-auto hidden font-mono text-[11px] text-faint xl:inline">{t.keys}</span>}
+      {!cuts.length && !cold?.picking && <span className="ml-auto hidden font-mono text-[11px] text-faint xl:inline">{t.keys}</span>}
     </div>
   );
 }
@@ -431,6 +569,80 @@ export function CutOverlay({
       )}
     </div>
   );
+}
+
+/** Длина клипа; на скорости выше 1× — такая, как в готовом видео, с пометкой скорости */
+function Length({ kept, speed }: { kept: number; speed: number }) {
+  const locale = useLocale();
+  const t = montage[locale];
+  return (
+    <span className="flex items-center gap-1 font-mono tabular-nums text-dim">
+      {t.length((kept / speed).toFixed(1))}
+      {speed > 1.001 && (
+        <span className="rounded bg-raised px-1 text-[10px] text-fg">
+          {speed.toLocaleString(locale === "ru" ? "ru-RU" : "en-US", { maximumFractionDigits: 2 })}×
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Поверх волны: момент «Холодного начала» синей полосой с подписью «тизер». Пока выбирают фразу — ещё и фразы
+ * клипа тонкими рамками: по ним щёлкают (щелчок ловит сам таймлайн)
+ */
+export function ColdOverlay({
+  duration,
+  range,
+  phrases,
+}: {
+  duration: number;
+  range: { start: number; end: number } | null;
+  /** Фразы для выбора; пусто — выбора нет */
+  phrases: { start: number; end: number }[];
+}) {
+  const c = av[useLocale()].cold;
+  if (!duration || (!range && !phrases.length)) return null;
+  const pct = (x: number) => `${(x / duration) * 100}%`;
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-12">
+      {phrases.map((p) => (
+        <div
+          key={`${p.start}-${p.end}`}
+          className="absolute inset-y-1 rounded-[2px] border border-electric/60 bg-electric/[0.07]"
+          style={{ left: pct(p.start), width: `max(3px, ${pct(p.end - p.start)})` }}
+        />
+      ))}
+      {range && (
+        <div
+          className="absolute inset-y-0 border-x-2 border-electric bg-electric/25"
+          style={{ left: pct(range.start), width: `max(3px, ${pct(range.end - range.start)})` }}
+        >
+          <span className="absolute -top-px left-0 rounded-br-[3px] bg-electric px-0.5 font-mono text-[9px] font-semibold uppercase leading-3 text-white">
+            {c.badge}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Вспышка поверх превью на стыке тизера и клипа (~0,25 с белым, как в готовом видео). Каждая вспышка — новый
+ * key, то есть новый элемент и новая анимация. Просят меньше движения — вспышка мягче и короче
+ */
+export function ColdFlash() {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const anim = ref.current?.animate([{ opacity: reduced ? 0.35 : 0.92 }, { opacity: 0 }], {
+      duration: reduced ? 180 : 260,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    return () => anim?.cancel();
+  }, [reduced]);
+  return <div ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] bg-white opacity-0" />;
 }
 
 /**

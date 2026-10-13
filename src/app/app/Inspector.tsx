@@ -5,10 +5,11 @@ import { useRef, useState, type CSSProperties } from "react";
 import { LoaderCircle, Music, Upload } from "lucide-react";
 import ColorSwatches from "@/components/ColorSwatches";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
-import { ACCENTS, CAPTION_STYLES, type CaptionStyleId, TEXT_COLORS } from "@/lib/captions";
+import { ACCENTS, CAPTION_STYLES, type CaptionStyleId, TEXT_COLORS, formatTime } from "@/lib/captions";
 import { ASPECTS, type Aspect, MUSIC_TRACKS, uploadMusic } from "@/lib/engine";
 import type { SfxStyle } from "@/lib/sfx";
 import { useLocale } from "@/i18n/client";
+import av from "@/i18n/dict/av";
 import captions, { localizeColors } from "@/i18n/dict/captions";
 import inspector from "@/i18n/dict/inspector";
 import { VoiceVolume } from "./MontagePanel";
@@ -41,6 +42,10 @@ export type Settings = {
   sfxVolume: number;
   /** Громкость звука самого видео 0–100 (0 — без звука: остаются музыка и эффекты) */
   voiceVolume: number;
+  /** «Чистый звук»: движок убирает гул и шум и выравнивает громкость звука исходника (до музыки и эффектов) */
+  cleanAudio: boolean;
+  /** Скорость готового клипа 1–1.5: голос без «мультяшности», всё остальное в такт; концовка-логотип — как есть */
+  speed: number;
   /** Водяной знак по желанию на платном тарифе (во Free он всегда) */
   badge: boolean;
   music: string | null;
@@ -69,6 +74,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxMeme: false,
   sfxVolume: 70,
   voiceVolume: 100,
+  cleanAudio: false,
+  speed: 1,
   badge: false, // в подписке водяного знака нет; добавить — кнопкой в «Водяном знаке»
   music: null,
   musicName: null,
@@ -76,6 +83,13 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export type LangOption = { id: string; label: string };
+
+/** Скорости клипа на выбор — в пределах, которые принимает движок (1–1.5) */
+export const SPEEDS = [1, 1.1, 1.2, 1.25, 1.3, 1.5] as const;
+
+/** «1,25×» по-русски, «1.25×» по-английски */
+export const speedLabel = (v: number, locale: string) =>
+  `${v.toLocaleString(locale === "ru" ? "ru-RU" : "en-US", { maximumFractionDigits: 2 })}×`;
 
 export default function Inspector({
   s,
@@ -93,6 +107,7 @@ export default function Inspector({
   translating,
   langError,
   plan,
+  clipLength = 0,
 }: {
   s: Settings;
   set: (patch: Partial<Settings>) => void;
@@ -113,10 +128,13 @@ export default function Inspector({
   langError: string;
   /** План пользователя; у гостя — undefined */
   plan?: string;
+  /** Длина текущего клипа в готовом видео при обычной скорости (с): в «Темпе» видно, сколько станет */
+  clipLength?: number;
 }) {
   const locale = useLocale();
   const t = inspector[locale];
   const c = captions[locale];
+  const a = av[locale];
   return (
     <>
       {langs.length > 1 && (
@@ -328,9 +346,23 @@ export default function Inspector({
         </div>
       </Panel>
 
+      <Panel title={a.tempo.title}>
+        <SpeedPicker
+          value={s.speed}
+          onChange={(v) => set({ speed: v })}
+          clipLength={clipLength}
+          outro={s.badge && isPaidPlan(plan)}
+        />
+      </Panel>
+
       <Panel title={t.sound.title}>
         <div className="space-y-3.5">
           <VoiceVolume value={s.voiceVolume} onChange={(v) => set({ voiceVolume: v })} />
+          <div>
+            <Toggle label={a.clean.title} hint={a.clean.hint} checked={s.cleanAudio} onChange={(v) => set({ cleanAudio: v })} />
+            {/* В превью звук не обрабатываем: исходник с другого адреса браузер в WebAudio не отдаёт (вышла бы тишина) */}
+            {s.cleanAudio && <p className="mt-1.5 text-xs leading-relaxed text-dim">{a.clean.note}</p>}
+          </div>
           <div>
             <p id="sfx-style" className="mb-2 text-sm">
               {t.sound.fx}
@@ -388,6 +420,55 @@ export default function Inspector({
 }
 
 const SFX_STYLES: SfxStyle[] = ["off", "clean", "punchy"];
+
+/**
+ * «Скорость» в «Темпе»: 1×–1,5×. Превью играет с той же скоростью (высота голоса сохраняется), а под кнопками —
+ * сколько будет длиться клип.
+ */
+function SpeedPicker({
+  value,
+  onChange,
+  clipLength,
+  outro,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  clipLength: number;
+  /** После клипа идёт концовка-логотип — её не ускоряем, об этом и скажем */
+  outro: boolean;
+}) {
+  const locale = useLocale();
+  const t = av[locale].tempo;
+  return (
+    <div>
+      <p id="clip-speed" className="mb-2 text-sm">
+        {t.speed}
+      </p>
+      <div role="radiogroup" aria-labelledby="clip-speed" className="grid grid-cols-6 rounded-md border border-line-strong p-0.5">
+        {SPEEDS.map((v) => (
+          <button
+            key={v}
+            role="radio"
+            aria-checked={Math.abs(value - v) < 0.001}
+            onClick={() => onChange(v)}
+            className={`flex h-8 cursor-pointer items-center justify-center rounded font-mono text-[12px] tabular-nums transition-colors ${
+              Math.abs(value - v) < 0.001 ? "bg-fg text-ink" : "text-dim hover:text-fg"
+            }`}
+          >
+            {speedLabel(v, locale)}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-faint">{t.hint}</p>
+      {value > 1 && clipLength > 0 && (
+        <p className="mt-1.5 font-mono text-xs tabular-nums text-dim">
+          {t.length(formatTime(clipLength), formatTime(clipLength / value))}
+        </p>
+      )}
+      {value > 1 && outro && <p className="mt-1 text-xs leading-relaxed text-faint">{t.outro}</p>}
+    </div>
+  );
+}
 
 /** Обычное место субтитров в каждом формате (доля высоты, %) */
 const CAPTION_Y: Record<Aspect, number> = { "9:16": 68, "1:1": 78, "16:9": 84 };
