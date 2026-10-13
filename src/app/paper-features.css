@@ -1,1 +1,440 @@
 /* Бумажный стол монтажёра: features — стили этого слоя (подключены в globals.css) */
+
+/* ═══════════ «Что умеет»: распечатка монтажного листа (EDL) ═══════════
+   Шесть функций напечатаны на ленте фальцованной бумаги для матричного принтера — как старая распечатка EDL
+   из монтажки: молочная бумага с едва заметными шартрезовыми полосами (greenbar — по ним глаз не съезжает
+   со строки), по краям отрывные поля с дырками под тракт и линией перфорации, внизу — сгиб гармошки
+   к следующей странице.
+   — Лист лежит на графитовом коврике: цвета бумаги объявляем заново (как .graphite .sheet в globals.css).
+   — Дырки настоящие — маской: сквозь них виден коврик. Поэтому тень — у обёртки .edl, а не у листа:
+     маска срезала бы её вместе с бумагой. Маска — статичные градиенты, не filter: дёшево и без <video>.
+   — На телефоне полей с дырками нет: там ширина нужнее, остаются полосы, шапка и сгиб. */
+.graphite .edl {
+  --color-panel: #fbf8f1;
+  --color-fg: #17140f;
+  --color-dim: #5c5549;
+  --color-faint: #6f675b;
+  --color-line: #dbd2c1;
+  --color-line-strong: #c7bca8;
+  color: var(--color-fg);
+}
+.edl {
+  --edl-ink: #2b2925; /* лента матричного принтера: почти чёрная, чуть тёплая */
+  position: relative;
+  border-radius: 2px;
+  rotate: -0.3deg;
+  box-shadow:
+    0 1px 1.5px rgba(0, 0, 0, 0.35),
+    0 12px 20px -14px rgba(0, 0, 0, 0.45),
+    0 34px 50px -32px rgba(0, 0, 0, 0.8);
+}
+.edl-sheet {
+  --edl-margin: 0px; /* ширина отрывного поля с дырками */
+  --edl-band: 52px; /* полоса — примерно три строки, как у настоящей greenbar-бумаги */
+  --edl-top: 46px; /* полосы начинаются сразу под шапкой: она остаётся на белом */
+  /* свет падает сверху-слева, к низу лист чуть темнеет — без этого он выглядит наклейкой, а не бумагой */
+  --edl-light: linear-gradient(172deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 32%, rgba(80, 60, 25, 0) 72%, rgba(80, 60, 25, 0.07));
+  --edl-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='e'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.4  0 0 0 0 0.33  0 0 0 0 0.2  0 0 0 0.16 0'/></filter><rect width='100%' height='100%' filter='url(%23e)'/></svg>");
+  /* шартрез вместо классического зелёного: это фирменный «второй маркер». Альфа низкая — текст на полосе
+     остаётся ≥ 6:1. Между полями, как на настоящей бумаге: по отрывным краям полос нет */
+  --edl-bars: linear-gradient(180deg, rgba(205, 240, 74, 0.22) 50%, rgba(205, 240, 74, 0) 50%);
+  position: relative;
+  padding: 16px 16px 50px;
+  border-radius: inherit;
+  background-color: var(--color-milk);
+  background-image: var(--edl-light), var(--edl-grain), var(--edl-bars);
+  background-size:
+    100% 100%,
+    200px 200px,
+    calc(100% - 2 * var(--edl-margin)) calc(2 * var(--edl-band));
+  background-position:
+    0 0,
+    0 0,
+    var(--edl-margin) var(--edl-top);
+  background-repeat: no-repeat, repeat, repeat-y;
+}
+
+/* Шапка распечатки: моноширинный, капслок, разрядка. Полосатая маска — ряды иголок матричной головки:
+   буквы «прошиты» строчками, но плотность высокая — читается как обычный текст */
+.edl-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed currentColor; /* строка из дефисов под шапкой */
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--edl-ink);
+  -webkit-mask-image: repeating-linear-gradient(180deg, #000 0 1px, rgba(0, 0, 0, 0.62) 1px 2px);
+  mask-image: repeating-linear-gradient(180deg, #000 0 1px, rgba(0, 0, 0, 0.62) 1px 2px);
+}
+.edl-head > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Номер события над названием — 001, 002…: как в настоящем монтажном листе */
+.edl-no {
+  display: block;
+  margin-bottom: 1px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.2em;
+  color: var(--color-faint); /* 4.8:1 на бумаге, ~4.6:1 на полосе */
+}
+
+/* Сгиб гармошки: строка перфорации поперёк листа, за ней следующая страница уходит вниз от света — темнее */
+.edl-fold {
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(70, 58, 36, 0.5) 0 5px, transparent 5px 8px) 0 0 / 100% 1px no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0)) 0 1px / 100% 3px no-repeat,
+    linear-gradient(180deg, rgba(60, 45, 20, 0.15), rgba(60, 45, 20, 0.05) 50%, rgba(60, 45, 20, 0));
+}
+
+@media (min-width: 640px) {
+  .edl {
+    rotate: -0.45deg;
+  }
+  .edl-sheet {
+    --edl-margin: 34px;
+    --edl-top: 52px;
+    --edl-pitch: 24px; /* шаг дырок — как у тракта: полдюйма в «экранном» масштабе */
+    /* Дырка: прозрачный круг в маске. Кольцо вокруг — край пробитой бумаги, чуть темнее */
+    --edl-hole-l: radial-gradient(circle at calc(var(--edl-margin) / 2) 50%, transparent 4.6px, #000 5.2px);
+    --edl-hole-r: radial-gradient(circle at calc(100% - var(--edl-margin) / 2) 50%, transparent 4.6px, #000 5.2px);
+    --edl-ring-l: radial-gradient(circle at calc(var(--edl-margin) / 2) 50%, rgba(70, 55, 30, 0.3) 5px, rgba(70, 55, 30, 0) 7.5px);
+    --edl-ring-r: radial-gradient(circle at calc(100% - var(--edl-margin) / 2) 50%, rgba(70, 55, 30, 0.3) 5px, rgba(70, 55, 30, 0) 7.5px);
+    /* линия перфорации отрывного поля: короткие надрезы */
+    --edl-perf: repeating-linear-gradient(180deg, rgba(70, 58, 36, 0.4) 0 3px, transparent 3px 6px);
+    padding: 20px calc(var(--edl-margin) + 24px) 60px;
+    background-image:
+      var(--edl-light),
+      var(--edl-grain),
+      var(--edl-ring-l),
+      var(--edl-ring-r),
+      var(--edl-perf),
+      var(--edl-perf),
+      var(--edl-bars);
+    background-size:
+      100% 100%,
+      200px 200px,
+      100% var(--edl-pitch),
+      100% var(--edl-pitch),
+      1px 100%,
+      1px 100%,
+      calc(100% - 2 * var(--edl-margin)) calc(2 * var(--edl-band));
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      var(--edl-margin) 0,
+      right var(--edl-margin) top 0,
+      var(--edl-margin) var(--edl-top);
+    /* round: целое число дырок по высоте листа — внизу не останется половинки. Маска делит лист так же */
+    background-repeat: no-repeat, repeat, round, round, no-repeat, no-repeat, repeat-y;
+    -webkit-mask-image: var(--edl-hole-l), var(--edl-hole-r);
+    -webkit-mask-size: 100% var(--edl-pitch);
+    -webkit-mask-repeat: round;
+    -webkit-mask-composite: source-in;
+    mask-image: var(--edl-hole-l), var(--edl-hole-r);
+    mask-size: 100% var(--edl-pitch);
+    mask-repeat: round;
+    mask-composite: intersect;
+  }
+  .edl-head {
+    margin-bottom: 22px;
+    font-size: 10px;
+  }
+  .edl-no {
+    font-size: 10px;
+  }
+  .edl-fold {
+    height: 34px;
+  }
+}
+
+/* Лист выезжает из принтера рывками — по строке за такт (steps), строки «печатаются» по очереди.
+   Только transform и opacity; без .motion (нет JS или reduced-motion) лист сразу лежит готовым */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .motion .edl[data-reveal] {
+    transition:
+      opacity 0.18s linear,
+      transform 0.72s steps(8, end);
+  }
+  .motion .edl[data-reveal]:not([data-shown]) {
+    transform: translateY(40px);
+  }
+  .edl-head {
+    --edl-d: 240ms;
+  }
+  .edl-row {
+    --edl-d: calc(420ms + var(--i, 0) * 120ms);
+  }
+  .motion .edl :is(.edl-head, .edl-row) {
+    transition: opacity 0.1s steps(2, end) var(--edl-d);
+  }
+  .motion .edl[data-reveal]:not([data-shown]) :is(.edl-head, .edl-row) {
+    opacity: 0;
+  }
+}
+/* Мышью лист можно «взять»: чуть поднимается, тень уходит ниже. Тень нарисована заранее и только
+   проявляется (box-shadow каждый кадр не перерисовываем) — как у полароидов в paper-physics.css */
+@media screen and (hover: hover) and (pointer: fine) and (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .edl {
+    transition:
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .motion .edl[data-reveal] {
+    transition:
+      opacity 0.18s linear,
+      transform 0.72s steps(8, end),
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .edl::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow:
+      0 40px 56px -30px rgba(0, 0, 0, 0.6),
+      0 14px 22px -12px rgba(0, 0, 0, 0.3);
+    opacity: 0;
+    transition: opacity 0.3s var(--ease-out);
+    pointer-events: none;
+  }
+  .edl:hover {
+    translate: 0 -4px;
+    rotate: -0.2deg;
+  }
+  .edl:hover::after {
+    opacity: 1;
+  }
+}
+
+/* ═══════════ «Потыкайте стили»: лист наклеек ═══════════
+   Пятнадцать стилей — вырубные виниловые наклейки на глянцевой силиконовой подложке: серо-голубая бумага
+   с косыми бликами, вокруг каждой наклейки — пунктир надсечки (kiss-cut: режут только наклейку, подложка
+   цела). Выбранная наклейка «отклеена»: уголок загнут, видна изнанка, тень длиннее, и редактор обвёл её
+   красной ручкой. Экскурсия по стилям только подцепляет уголок и подсвечивает надсечку.
+   Это по-прежнему настоящие кнопки (role="radio", aria-checked) — меняется только вид.
+   На телефоне подложка — полоса во всю ширину, наклейки по ней листаются вбок. */
+.stsheet {
+  position: relative;
+  margin-inline: -20px;
+  background:
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0) 8%,
+      rgba(255, 255, 255, 0.55) 20%,
+      rgba(255, 255, 255, 0) 32%,
+      rgba(255, 255, 255, 0) 58%,
+      rgba(255, 255, 255, 0.32) 68%,
+      rgba(255, 255, 255, 0) 78%
+    ),
+    linear-gradient(180deg, #e7ecf0, #d7dee5);
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.14),
+    0 14px 24px -18px rgba(60, 40, 10, 0.5);
+}
+.stsheet-print {
+  display: none;
+}
+/* с 640px подложка уже не во всю ширину экрана — у неё видны края, скругляем их как у листа */
+@media (min-width: 640px) {
+  .stsheet {
+    border-radius: 4px;
+  }
+}
+@media (min-width: 768px) {
+  .stsheet {
+    margin-inline: 0;
+    padding: 26px 26px 44px;
+    border-radius: 4px;
+    rotate: -0.4deg;
+    box-shadow:
+      0 1px 1.5px rgba(60, 40, 10, 0.14),
+      0 3px 8px -3px rgba(60, 40, 10, 0.16),
+      0 32px 46px -30px rgba(60, 40, 10, 0.55);
+  }
+  /* метки реза по углам листа — как у типографии, которая его печатала */
+  .stsheet::before {
+    --m: rgba(60, 76, 92, 0.42);
+    content: "";
+    position: absolute;
+    inset: 8px;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--m), var(--m)) left top / 11px 1px,
+      linear-gradient(var(--m), var(--m)) left top / 1px 11px,
+      linear-gradient(var(--m), var(--m)) right top / 11px 1px,
+      linear-gradient(var(--m), var(--m)) right top / 1px 11px,
+      linear-gradient(var(--m), var(--m)) left bottom / 11px 1px,
+      linear-gradient(var(--m), var(--m)) left bottom / 1px 11px,
+      linear-gradient(var(--m), var(--m)) right bottom / 11px 1px,
+      linear-gradient(var(--m), var(--m)) right bottom / 1px 11px;
+    background-repeat: no-repeat;
+  }
+  /* надпечатка на поле подложки: мелко, моноширинным, 5:1 на серо-голубом */
+  .stsheet-print {
+    display: block;
+    position: absolute;
+    left: 26px;
+    bottom: 15px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #4f5b67;
+    pointer-events: none;
+  }
+}
+
+/* Наклейка: тёмный винил (субтитры придуманы для тёмного видео) с белой кромкой вырубки и бликом глянца.
+   Лежит плоско — тень короткая и холодная, от подложки */
+.stk {
+  --stk-liner: #dce2e8; /* цвет подложки под загнутым уголком */
+  isolation: isolate;
+  border-radius: 10px;
+  background:
+    linear-gradient(162deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 42%),
+    #16130f;
+  box-shadow:
+    0 0 0 3px #fcfdfd,
+    0 0 0 3.5px rgba(40, 60, 80, 0.16),
+    0 2px 3px 3px rgba(22, 36, 52, 0.16);
+}
+/* надсечка вокруг наклейки — пунктир на подложке, чуть отступив от белой кромки */
+.stk::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 1px dashed rgba(64, 86, 108, 0.45);
+  border-radius: 16px;
+  pointer-events: none;
+}
+/* «высокая» тень отклеенной наклейки: нарисована заранее, проявляется прозрачностью */
+.stk::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 13px;
+  box-shadow:
+    0 18px 22px -10px rgba(22, 36, 52, 0.55),
+    0 6px 10px -3px rgba(22, 36, 52, 0.32);
+  opacity: 0;
+  pointer-events: none;
+}
+.stk-fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* Загнутый уголок справа внизу. Квадрат делит диагональ сгиба: ближе к центру — изнанка наклейки (белая,
+   к сгибу темнеет), у самого угла — открывшаяся подложка с тенью от загиба. Кончик загиба скруглён,
+   внешний угол — по радиусу кромки: за наклейкой ничего лишнего не рисуем */
+.stk-fx::before {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 12px 0 13px 0;
+  background: linear-gradient(
+    135deg,
+    #fbfcfd 0%,
+    #e8ecf0 32%,
+    #c2cad2 49.3%,
+    #8f9ba8 50.3%,
+    #c8d0d8 62%,
+    var(--stk-liner) 80%
+  );
+  transform-origin: 100% 100%;
+  transform: scale(0);
+  opacity: 0;
+}
+/* Обвод красной ручкой: петля от руки, концы заходят друг на друга. Толщина линии не тянется вместе с SVG */
+.stk-fx::after {
+  content: "";
+  position: absolute;
+  inset: -11px -12px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'><path d='M16 4.6C40 1.4 74 1.7 91 4.3c7.2 1.8 7.4 29.4.6 32.4C72 39.6 30 39.7 9.6 37.1 2.3 35.5 1.7 8.2 9.2 5.3 21 2.6 42 2.5 56 5.8' fill='none' stroke='%23b8361a' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>")
+    0 0 / 100% 100% no-repeat;
+  rotate: -1.5deg;
+  opacity: 0;
+}
+
+/* Выбранная: отклеена — уголок загнут целиком, наклейка приподнята над соседями, тень длиннее, обвод */
+.stk-on {
+  z-index: 1;
+  translate: 0 -2px;
+}
+.stk-on::after,
+.stk-on .stk-fx::after {
+  opacity: 1;
+}
+.stk-on .stk-fx::before {
+  transform: none;
+  opacity: 1;
+}
+/* Экскурсия: уголок только подцеплен, надсечка — красным пунктиром */
+.stk-tour::before {
+  border-color: var(--color-rec);
+}
+.stk-tour .stk-fx::before {
+  transform: scale(0.6);
+  opacity: 1;
+}
+/* Кольцо фокуса — снаружи надсечки, чтобы не сливалось с белой кромкой */
+.stk:focus-visible {
+  outline-offset: 7px;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .stk::after {
+    transition: opacity 0.3s var(--ease-out);
+  }
+  .stk-fx::before {
+    transition:
+      transform 0.42s var(--ease-spring),
+      opacity 0.12s linear;
+  }
+  /* обвод «наводят»: петля чуть крупнее и садится на место */
+  .stk-fx::after {
+    scale: 1.08;
+    transition:
+      opacity 0.2s linear 0.12s,
+      scale 0.4s var(--ease-spring) 0.12s;
+  }
+  .stk-on .stk-fx::after {
+    scale: 1;
+  }
+}
+/* Мышью: наведи на наклейку — уголок чуть отходит, как будто поддел ногтем */
+@media screen and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .stk:not(.stk-on, .stk-tour):hover .stk-fx::before {
+    transform: scale(0.5);
+    opacity: 1;
+  }
+}
