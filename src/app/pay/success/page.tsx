@@ -3,12 +3,14 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import LangSwitch from "@/components/LangSwitch";
 import Logo from "@/components/Logo";
+import type { Locale } from "@/i18n/config";
 import growth from "@/i18n/dict/growth";
 import { getLocale } from "@/i18n/server";
 import { auth, authReady } from "@/lib/auth";
 import { getPayment, lastPayment } from "@/lib/db";
 import { reconcilePayment } from "@/lib/payments";
 import { effectivePlan } from "@/lib/plan";
+import Receipt, { PenNote, type ReceiptMark } from "../Receipt";
 import Refresh from "./Refresh";
 
 export const metadata: Metadata = { title: "Оплата — Clipzy", robots: { index: false } };
@@ -36,7 +38,7 @@ export default async function PaySuccess({ searchParams }: PageProps<"/pay/succe
   if (!user || user.isAnonymous) {
     const next = pid ? `/pay/success?p=${pid}` : "/pay/success";
     return (
-      <Shell title={t.loginTitle} text={t.loginText}>
+      <Shell locale={locale} title={t.loginTitle} text={t.loginText}>
         <Link href={`/login?mode=signin&next=${encodeURIComponent(next)}`} className={primary}>
           {t.signIn}
         </Link>
@@ -74,7 +76,7 @@ export default async function PaySuccess({ searchParams }: PageProps<"/pay/succe
 
   if (!payment) {
     return (
-      <Shell title={t.notFoundTitle} text={t.notFoundText}>
+      <Shell locale={locale} title={t.notFoundTitle} text={t.notFoundText}>
         {links}
         <Link href="/support" className={secondary}>
           {t.support}
@@ -82,9 +84,11 @@ export default async function PaySuccess({ searchParams }: PageProps<"/pay/succe
       </Shell>
     );
   }
+  // На чеке — короткий номер платежа: по нему поддержка найдёт оплату
+  const code = payment.id.slice(0, 8).toUpperCase();
   if (payment.status === "pending") {
     return (
-      <Shell title={t.checkTitle} text={t.waiting} after={<Refresh />}>
+      <Shell locale={locale} title={t.checkTitle} text={t.waiting} after={<Refresh />} mark="waiting" code={code}>
         {links}
       </Shell>
     );
@@ -92,7 +96,14 @@ export default async function PaySuccess({ searchParams }: PageProps<"/pay/succe
   if (payment.status === "canceled" || payment.status === "chargeback") {
     const refunded = payment.status === "chargeback";
     return (
-      <Shell title={refunded ? t.refundedTitle : t.failTitle} text={refunded ? t.refundedText : t.failText}>
+      <Shell
+        locale={locale}
+        title={refunded ? t.refundedTitle : t.failTitle}
+        text={refunded ? t.refundedText : t.failText}
+        mark={refunded ? "refunded" : "failed"}
+        code={code}
+        note={refunded ? undefined : <PenNote locale={locale} kind="failed" />}
+      >
         <Link href="/#pricing" className={primary}>
           {t.retry}
         </Link>
@@ -117,24 +128,42 @@ export default async function PaySuccess({ searchParams }: PageProps<"/pay/succe
     : null;
   const text = date ? t.active(planName, date) : plan !== "free" ? t.activeNoTerm(planName) : t.paidCheck;
   return (
-    <Shell title={t.successTitle} text={text}>
+    <Shell locale={locale} title={t.successTitle} text={text} mark="paid" code={code} note={<PenNote locale={locale} kind="paid" />}>
       {links}
     </Shell>
   );
 }
 
-function Shell({ title, text, after, children }: { title: string; text: string; after?: React.ReactNode; children: React.ReactNode }) {
+/** Страница оплаты — чек на столе (см. ../Receipt): штамп банка, когда есть что штамповать */
+function Shell({
+  locale,
+  title,
+  text,
+  after,
+  mark,
+  code,
+  note,
+  children,
+}: {
+  locale: Locale;
+  title: string;
+  text: string;
+  after?: React.ReactNode;
+  mark?: ReceiptMark;
+  code?: string;
+  note?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <main className="paper flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-5 py-5">
         <Logo />
         <LangSwitch />
       </header>
-      <div className="mx-auto w-full max-w-xl flex-1 px-5 pt-10">
-        <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.03em]">{title}</h1>
-        <p className="mt-4 text-[18px] leading-relaxed text-dim">{text}</p>
-        {after}
-        <div className="mt-8 flex flex-wrap gap-3">{children}</div>
+      <div className="mx-auto w-full max-w-xl flex-1 px-5 pb-20 pt-10">
+        <Receipt locale={locale} title={title} text={text} after={after} mark={mark} code={code} note={note}>
+          {children}
+        </Receipt>
       </div>
     </main>
   );

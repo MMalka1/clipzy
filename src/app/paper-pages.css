@@ -1,1 +1,775 @@
 /* Бумажный стол монтажёра: pages — стили этого слоя (подключены в globals.css) */
+
+/* Служебные страницы — тоже вещи на столе: бланк обращения в поддержку, отпечатанный документ в стопке,
+   чек оплаты со штампом, пропуск на вход. Тексты, поля и кнопки — прежние, меняется только бумага под ними.
+   Декор — aria-hidden, сквозь него кликается.
+   На этих страницах нет RevealObserver (и класса .motion на <html>): входы играют один раз при загрузке,
+   через animation с fill-mode backwards. Базовые стили — финальный статичный кадр, так их видят
+   с reduced-motion. Движение — только transform и opacity.
+   Шрифты и цвета берём напрямую (next/font-переменные, запасные значения у токенов): файл подключён раньше
+   основных правил globals.css, и так он не зависит от того, какие токены темы выведены в CSS. */
+
+/* ═══════════ Резиновый штамп: «ОПЛАЧЕНО», «НЕ ПРОШЛО», «ПРИНЯТО» ═══════════
+   Двойная рамка (бордюр и тонкая внутренняя на ::before), краска легла с пропусками — то же зерно --ink-voids,
+   что у штампа на чеке цен (paper-stationery.css), и левый край прижали слабее. Без зерна (если маска
+   не поддерживается) штамп просто ровный */
+.pg-stamp {
+  position: relative;
+  display: inline-grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px 14px 8px;
+  border: 3px solid currentColor;
+  border-radius: 9px;
+  font-family: var(--font-unbounded), var(--font-onest), sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  rotate: -9deg;
+  mix-blend-mode: multiply;
+  opacity: 0.9;
+  pointer-events: none;
+  -webkit-mask-image: var(--ink-voids), linear-gradient(100deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.86) 36%, #000 70%);
+  -webkit-mask-size: 140px 140px, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat;
+  -webkit-mask-composite: source-in;
+  mask-image: var(--ink-voids), linear-gradient(100deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.86) 36%, #000 70%);
+  mask-size: 140px 140px, 100% 100%;
+  mask-repeat: repeat, no-repeat;
+  mask-composite: intersect;
+}
+.pg-stamp::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+}
+.pg-stamp b {
+  font-size: 18px;
+  letter-spacing: 0.03em;
+}
+.pg-stamp small {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+@media (min-width: 640px) {
+  .pg-stamp b {
+    font-size: 22px;
+  }
+}
+/* Краска по смыслу: зелёная — оплачено (шартрез, но темнее: светлый на белом чеке не читается),
+   красная ручка — отказ, фиолетово-синяя — «принято», как у канцелярских штампов */
+.pg-stamp-paid {
+  color: #4a7413;
+}
+.pg-stamp-fail {
+  color: var(--color-rec);
+}
+.pg-stamp-pen {
+  color: var(--color-pen, #2b3576);
+}
+
+/* ═══════════ Поддержка: бланк обращения ═══════════
+   Отпечатанный бланк на молочной бумаге: тонкая типографская рамка, шапка моноширинным, двойная линейка.
+   Поля — «заполняются ручкой»: строка с чертой снизу, текст чернилами; сообщение — в коробке с линовкой.
+   Под бланком — следующий из пачки, бланки держит скрепка */
+.pg-blank {
+  position: relative;
+}
+.pg-blank-under {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: linear-gradient(170deg, #f1ebdd, #ebe3d2);
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 20px 46px -30px rgba(60, 40, 10, 0.5);
+  translate: 4px 6px;
+  rotate: 1.2deg;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.pg-blank-sheet {
+  position: relative;
+  border-radius: 2px;
+  background: linear-gradient(172deg, #fdfbf6 0%, var(--color-milk, #f7f3ea) 58%, #f4efe3 100%);
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.14),
+    0 24px 50px -30px rgba(60, 40, 10, 0.55);
+}
+/* типографская рамка бланка — в 10px от края, как у настоящего печатного бланка */
+.pg-blank-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border: 1px solid rgba(23, 20, 15, 0.16);
+  pointer-events: none;
+}
+/* шифр формы — мелко вдоль правого поля, снизу вверх */
+.pg-blank-code {
+  position: absolute;
+  right: 0;
+  bottom: 22px;
+  width: 10px;
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font: 600 7.5px/10px var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: rgba(23, 20, 15, 0.42);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pg-blank-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-bottom: 9px;
+  border-bottom: 3px double rgba(23, 20, 15, 0.5);
+  font: 600 10.5px/1.4 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+.pg-no {
+  flex: none;
+  font: 600 11px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  color: var(--color-faint);
+}
+.pg-label {
+  font: 600 12px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-dim);
+}
+/* Поле-строка: пишут «на линии» — только черта снизу, текст чернилами ручки. 16px — iOS не зумит поле.
+   Фокус — электрик: черта толще (тень в 1.5px под ней) и лёгкая подсветка строки */
+.pg-fill {
+  display: block;
+  width: 100%;
+  padding: 8px 4px 6px;
+  border: 0;
+  border-bottom: 1.5px solid rgba(23, 20, 15, 0.55);
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--color-pen, #2b3576);
+  font-size: 16px;
+  outline: none;
+}
+.pg-fill::placeholder {
+  color: var(--color-faint);
+}
+.pg-fill:focus {
+  border-color: var(--color-electric, #2f5bff);
+  background-color: rgb(47 91 255 / 0.05);
+  box-shadow: 0 1.5px 0 var(--color-electric, #2f5bff);
+}
+/* выбор темы — та же строка, стрелка нарисована ручкой */
+.pg-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='12' viewBox='0 0 16 12'><path d='M2 3.4 C 4.6 5.6, 6.6 7.6, 8.1 9.8 C 10 7, 11.9 4.9, 14.3 2.6' fill='none' stroke='%232b3576' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 16px 12px;
+}
+.pg-select option {
+  color: #17140f;
+  background: #fff;
+}
+/* Сообщение — коробка с линовкой. Линии идут шагом в высоту строки и прокручиваются вместе с текстом
+   (background-attachment: local); сдвиг на 5px сажает буквы на линию, а не над ней */
+.pg-ruled {
+  --rule: 32px;
+  display: block;
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid rgba(23, 20, 15, 0.3);
+  border-radius: 2px;
+  background-color: rgb(255 255 255 / 0.4);
+  background-image: linear-gradient(transparent calc(var(--rule) - 1px), rgb(47 91 255 / 0.22) calc(var(--rule) - 1px));
+  background-size: 100% var(--rule);
+  background-position: 0 -5px;
+  background-attachment: local;
+  color: var(--color-pen, #2b3576);
+  font-size: 16px;
+  line-height: var(--rule);
+  outline: none;
+}
+.pg-ruled::placeholder {
+  color: var(--color-faint);
+}
+.pg-ruled:focus {
+  border-color: var(--color-electric, #2f5bff);
+  background-color: rgb(47 91 255 / 0.04);
+  box-shadow: 0 0 0 1px var(--color-electric, #2f5bff);
+}
+/* «Отметка поддержки»: пустое место под штамп рядом с кнопкой — после отправки туда ляжет «ПРИНЯТО».
+   display не задаём: этот файл вне слоёв Tailwind и перебил бы hidden/sm:grid в разметке */
+.pg-markbox {
+  place-items: center;
+  width: 136px;
+  height: 62px;
+  padding: 6px;
+  border: 1.5px dashed rgba(23, 20, 15, 0.28);
+  border-radius: 6px;
+  font: 600 9px/1.4 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+
+/* ——— Контакт поддержки — оторванный билетик ———
+   Корешок с иконкой жёлтый (самый быстрый путь, который выбрал Clipzy), по линии отрыва — пунктир
+   и полукруглые выемки, правый край неровный: билет оторвали от ленты. Бумага — на ::before (маска
+   и clip-path), тень — drop-shadow на маленьком билете: так она повторяет выемки и рваный край */
+.pg-ticket {
+  --stub: 50px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  padding: 10px 28px 10px calc(var(--stub) + 16px);
+  color: #17140f;
+  rotate: -1.4deg;
+  filter: drop-shadow(0 1px 0.8px rgba(70, 50, 15, 0.28)) drop-shadow(0 7px 9px rgba(70, 50, 15, 0.13));
+}
+li:nth-child(2) > .pg-ticket {
+  rotate: 0.9deg;
+}
+li:nth-child(3) > .pg-ticket {
+  rotate: -0.5deg;
+}
+.pg-ticket::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    repeating-linear-gradient(180deg, rgba(23, 20, 15, 0.42) 0 4px, transparent 4px 8px) calc(var(--stub) - 0.75px) 0 / 1.5px 100% no-repeat,
+    linear-gradient(90deg, var(--color-signal, #f9dc0c) var(--stub), transparent var(--stub)),
+    linear-gradient(172deg, #fefcf7, #f6f1e5);
+  -webkit-mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  mask-composite: intersect;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 9%, calc(100% - 4px) 18%, calc(100% - 1px) 27%, calc(100% - 6px) 37%, calc(100% - 2px) 46%, calc(100% - 5px) 55%, 100% 64%, calc(100% - 4px) 73%, calc(100% - 1px) 82%, calc(100% - 5px) 91%, calc(100% - 2px) 100%, 0 100%);
+}
+.pg-ticket-ic {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--stub);
+}
+.pg-ticket-label {
+  display: block;
+  font: 600 10.5px/1.4 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5c5549;
+}
+
+/* ═══════════ Документы: отпечатанный лист поверх стопки ═══════════
+   Документ длинный (тысячи пикселей), поэтому нижние листы не поворачиваем — только сдвигаем:
+   поворот на полградуса увёл бы низ листа на десятки пикселей. Выглядывают полоской сбоку и ступеньками снизу */
+.pg-doc {
+  position: relative;
+}
+.pg-doc-under {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.14),
+    0 20px 50px -30px rgba(60, 40, 10, 0.5);
+  pointer-events: none;
+}
+.pg-doc-under-a {
+  background: #f4efe3;
+  translate: 5px 7px;
+}
+.pg-doc-under-b {
+  background: #ebe4d4;
+  translate: -4px 13px;
+}
+@media (min-width: 640px) {
+  .pg-doc-under-a {
+    translate: 9px 8px;
+  }
+  .pg-doc-under-b {
+    translate: -7px 16px;
+  }
+}
+.pg-doc-sheet {
+  position: relative;
+  border-radius: 2px;
+  background: linear-gradient(178deg, #fdfbf6 0, #fbf8f1 600px, #f9f5ec 100%);
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.14),
+    0 20px 50px -30px rgba(60, 40, 10, 0.5);
+}
+.pg-doc-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 26px;
+  padding-bottom: 9px;
+  border-bottom: 3px double rgba(23, 20, 15, 0.5);
+  font: 600 10.5px/1.4 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+/* номер раздела — как отбит на машинке: моноширинный, графитом. Ширина = отступ текста раздела
+   (sm:pl-[2.25rem] в LegalPage) — получается висячий номер */
+.pg-secno {
+  flex: none;
+  min-width: 2.25rem;
+  font: 500 15px/1 var(--font-jetbrains), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-faint);
+}
+.pg-doc-foot {
+  margin-top: 44px;
+  text-align: center;
+  font: 600 10.5px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+/* Круглая печать в конце документа — чернилами ручки, с пропусками краски */
+.pg-seal {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  color: var(--color-pen, #2b3576);
+  rotate: -14deg;
+  opacity: 0.72;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  -webkit-mask:
+    var(--ink-voids) 23px 11px / 120px 120px repeat,
+    linear-gradient(rgba(0, 0, 0, 0.55) 0 0);
+  mask:
+    var(--ink-voids) 23px 11px / 120px 120px repeat,
+    linear-gradient(rgba(0, 0, 0, 0.55) 0 0);
+}
+
+/* Скрепка (Hand.tsx) держит стопку или бланк за верхний край — сквозь неё кликается */
+.pg-clip {
+  pointer-events: none;
+}
+
+/* ═══════════ Оплата: чек с ленты ═══════════
+   Термобумага: белее стола, сверху и снизу — зубчатый отрыв. Шапка «отпечатана» моноширинным,
+   под заголовком — место для штампа банка: зелёный «ОПЛАЧЕНО», красный «НЕ ПРОШЛО», а пока банк думает —
+   пустая пунктирная рамка */
+.pg-receipt {
+  --paper-top: #fefdf9;
+  --paper-bottom: #f8f5ed;
+  --color-panel: #fcfaf5; /* панель «ждём дольше обычного» внутри чека — тоже бумага */
+  position: relative;
+  padding: 26px 20px 22px;
+  background: linear-gradient(180deg, var(--paper-top), #fbf9f3 55%, var(--paper-bottom));
+  color: #17140f;
+  rotate: -0.6deg;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.12),
+    0 26px 46px -28px rgba(60, 40, 10, 0.6);
+}
+@media (min-width: 640px) {
+  .pg-receipt {
+    padding: 30px 30px 26px;
+    rotate: -1deg;
+  }
+}
+.pg-receipt::before,
+.pg-receipt::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 8px;
+  pointer-events: none;
+}
+.pg-receipt::before {
+  bottom: 100%;
+  background:
+    linear-gradient(45deg, var(--paper-top) 25%, transparent 25%) -8px 100% / 16px 16px repeat-x,
+    linear-gradient(315deg, var(--paper-top) 25%, transparent 25%) -8px 100% / 16px 16px repeat-x;
+}
+.pg-receipt::after {
+  top: 100%;
+  background:
+    linear-gradient(135deg, var(--paper-bottom) 25%, transparent 25%) -8px 0 / 16px 16px repeat-x,
+    linear-gradient(225deg, var(--paper-bottom) 25%, transparent 25%) -8px 0 / 16px 16px repeat-x;
+}
+.pg-receipt-head {
+  text-align: center;
+  font: 500 11.5px/1.75 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #4d473d;
+}
+.pg-rule {
+  height: 0;
+  margin-block: 16px 18px;
+  border: 0;
+  border-top: 1.5px dashed rgba(23, 20, 15, 0.32);
+}
+/* Место под штамп: слева — пометка ручкой (если есть), справа — штамп, заходит чуть за край чека */
+.pg-stampzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 96px;
+  margin-top: 12px;
+  padding-right: 150px;
+}
+.pg-stampzone > .pg-stamp,
+.pg-stampzone > .pg-stampslot {
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  translate: 0 -50%;
+}
+@media (min-width: 640px) {
+  .pg-stampzone {
+    padding-right: 190px;
+  }
+  .pg-stampzone > .pg-stamp {
+    right: -22px;
+  }
+}
+.pg-stampslot {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 13px 16px 12px;
+  border: 1.5px dashed rgba(23, 20, 15, 0.3);
+  border-radius: 9px;
+  rotate: -4deg;
+  font: 600 10px/1.2 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.pg-dots {
+  display: flex;
+  gap: 5px;
+}
+.pg-dots > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pg-receipt-foot {
+  margin-top: 26px;
+  text-align: center;
+  font: 600 10px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.pg-receipt-foot .barcode {
+  height: 26px;
+  margin: 0 auto 10px;
+  max-width: 220px;
+  opacity: 0.8;
+}
+
+/* ═══════════ Вход: пропуск ═══════════
+   Плотная карточка со скруглёнными углами. В бумаге прорезаны дырки: щель под шнурок сверху, выемки
+   по линии отрыва корешка и «пробитый компостером» треугольник-плей на корешке. Дырки — маской на слое
+   бумаги (.pg-pass-paper), а не на самой карточке: форма и рамки фокуса остаются как есть. Тень — у карточки:
+   внутрь коробки box-shadow не рисуется, поэтому сквозь дырки виден стол */
+.pg-pass {
+  --stub-h: 58px;
+  position: relative;
+  isolation: isolate;
+  border-radius: 16px;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 6px 12px -8px rgba(60, 40, 10, 0.22),
+    0 26px 50px -30px rgba(60, 40, 10, 0.6);
+}
+.pg-pass-paper {
+  --slot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='46' height='10'><rect width='46' height='10' rx='5'/></svg>");
+  --punch: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='18' viewBox='0 0 16 18'><path d='M2.2 1.6 L14.6 9 L2.2 16.4 Z' stroke='black' stroke-width='1.6' stroke-linejoin='round'/></svg>");
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(transparent calc(100% - var(--stub-h)), #f3eee1 calc(100% - var(--stub-h))),
+    linear-gradient(162deg, #fffefa 0%, #fbf9f3 55%, #f6f2e8 100%);
+  -webkit-mask:
+    var(--slot) 50% 13px / 46px 10px no-repeat,
+    var(--punch) right 26px bottom 20px / 16px 18px no-repeat,
+    radial-gradient(circle 8px at 0 calc(100% - var(--stub-h)), #000 7.5px, transparent 8px),
+    radial-gradient(circle 8px at 100% calc(100% - var(--stub-h)), #000 7.5px, transparent 8px),
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    var(--slot) 50% 13px / 46px 10px no-repeat,
+    var(--punch) right 26px bottom 20px / 16px 18px no-repeat,
+    radial-gradient(circle 8px at 0 calc(100% - var(--stub-h)), #000 7.5px, transparent 8px),
+    radial-gradient(circle 8px at 100% calc(100% - var(--stub-h)), #000 7.5px, transparent 8px),
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* толщина картона в прорези: тень по верхней кромке и светлый срез по нижней */
+.pg-pass-slot {
+  position: absolute;
+  top: 13px;
+  left: 50%;
+  width: 46px;
+  height: 10px;
+  margin-left: -23px;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 2px 2px -0.5px rgba(60, 40, 10, 0.4),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+}
+.pg-pass-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-inline: 24px;
+  padding: 36px 0 11px;
+  border-bottom: 1.5px solid rgba(184, 54, 26, 0.5); /* красная линия, как у учётной карточки */
+  font: 700 11px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #17140f;
+}
+.pg-pass-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: var(--stub-h);
+  padding: 0 64px 0 24px;
+  border-top: 1.5px dashed rgba(23, 20, 15, 0.26);
+  font: 700 10px/1.25 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #4d473d;
+}
+.pg-pass-stub small {
+  font-size: 9px;
+  font-weight: 600;
+  color: #6f675b;
+}
+/* кромка пробитого треугольника: тень внутри дырки — у картона есть толщина */
+.pg-pass-punch {
+  position: absolute;
+  right: 26px;
+  bottom: 20px;
+  width: 16px;
+  height: 18px;
+}
+/* Шнурок (только с lg, display — утилитами в разметке): начало координат SVG — кольцо над щелью,
+   по центру карточки; карточка начинается на y=40. Лента уходит за правый край экрана — .paper её обрезает */
+.pg-lanyard {
+  position: absolute;
+  z-index: 1;
+  top: -40px;
+  left: calc(50% - 20px);
+  width: 1010px;
+  height: 640px;
+  max-width: none;
+  pointer-events: none;
+}
+/* «Конфетти» от компостера: вырубленный треугольник лежит на столе под пропуском. Наклон — внутри SVG,
+   а не свойством rotate: тогда сдвиг в анимации считается в координатах стола, а не повёрнутого треугольника */
+.pg-pass-chad {
+  position: absolute;
+  right: 34px;
+  bottom: -34px;
+  width: 16px;
+  height: 18px;
+  filter: drop-shadow(0 1px 0.6px rgba(60, 40, 10, 0.35)); /* крошечный элемент — фильтр тут дешёвый */
+  pointer-events: none;
+}
+
+/* ═══════════ Движение: всё одноразовое, при загрузке ═══════════ */
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* штамп падает и прихлопывается; задержка — своя у каждой страницы */
+  .pg-stamp {
+    animation: pg-stamp 0.42s var(--ease-out) var(--stamp-d, 0.2s) backwards;
+  }
+  /* бланк выкладывают на стол, из-под него выворачивается следующий, потом цепляют скрепку */
+  .pg-blank-sheet {
+    animation: pg-settle 0.7s var(--ease-spring) backwards;
+  }
+  .pg-blank-under {
+    animation: pg-under 0.7s var(--ease-spring) 0.12s backwards;
+  }
+  .pg-clip {
+    animation: pg-clip-on 0.5s var(--ease-spring) 0.55s backwards;
+  }
+  .pg-ticket {
+    animation: pg-drop 0.6s var(--ease-spring) calc(0.2s + var(--i, 0) * 0.12s) backwards;
+  }
+  /* стопка документа «разъезжается» из-под верхнего листа */
+  .pg-doc-under-a {
+    animation: pg-fan-a 0.75s var(--ease-spring) 0.15s backwards;
+  }
+  .pg-doc-under-b {
+    animation: pg-fan-b 0.75s var(--ease-spring) 0.25s backwards;
+  }
+  /* чек выползает из кассы рывками, после удара штампа — вздрагивает */
+  .pg-receipt {
+    animation: pg-feed 0.8s steps(7, end) backwards;
+  }
+  .pg-receipt:has(.pg-stamp) {
+    animation:
+      pg-feed 0.8s steps(7, end) backwards,
+      pg-thud 0.16s ease-out calc(var(--stamp-d, 0.2s) + 0.26s);
+  }
+  /* «думает»: точки мигают по очереди */
+  .pg-dots > i {
+    animation: pg-dot 1.2s ease-in-out infinite;
+  }
+  .pg-dots > i:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .pg-dots > i:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  /* пропуск кладут на стол, компостер выбивает треугольник — он кувырком падает рядом */
+  .pg-pass {
+    animation: pg-rise 0.6s var(--ease-spring) backwards;
+  }
+  .pg-pass-chad {
+    animation: pg-chad 0.9s var(--ease-out) 0.75s backwards;
+  }
+}
+/* Мышью билет можно «взять»: приподнимается и выпрямляется. На тач-экранах не включается */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .pg-ticket {
+    transition:
+      translate 0.32s var(--ease-spring),
+      rotate 0.32s var(--ease-spring);
+  }
+  .pg-ticket:hover {
+    translate: 0 -3px;
+    rotate: 0deg;
+  }
+}
+@keyframes pg-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+  60% {
+    opacity: 0.9;
+    transform: scale(0.95);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pg-settle {
+  from {
+    opacity: 0;
+    transform: translateY(36px) rotate(-2.5deg) scale(0.98);
+  }
+}
+@keyframes pg-under {
+  from {
+    opacity: 0;
+    transform: translate(-4px, -6px) rotate(-1.2deg);
+  }
+}
+@keyframes pg-clip-on {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) rotate(-12deg);
+  }
+}
+@keyframes pg-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) rotate(-7deg);
+  }
+}
+@keyframes pg-fan-a {
+  from {
+    transform: translate(-5px, -7px);
+  }
+}
+@keyframes pg-fan-b {
+  from {
+    transform: translate(4px, -13px);
+  }
+}
+@keyframes pg-feed {
+  0% {
+    opacity: 0;
+    transform: translateY(-42px);
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pg-thud {
+  50% {
+    transform: translateY(2px);
+  }
+}
+@keyframes pg-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes pg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px) rotate(1.5deg);
+  }
+}
+/* треугольник стартует ровно в дырке (с поправкой на свой наклон и место), делает оборот и ложится */
+@keyframes pg-chad {
+  0% {
+    opacity: 0;
+    transform: translate(8px, -54px) rotate(-388deg);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(8px, -54px) rotate(-388deg);
+  }
+  78% {
+    transform: translate(1px, 3px) rotate(-6deg);
+  }
+  100% {
+    transform: none;
+  }
+}

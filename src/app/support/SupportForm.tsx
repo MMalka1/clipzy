@@ -6,9 +6,17 @@ import { Check, LoaderCircle, Send } from "lucide-react";
 import { useLocale } from "@/i18n/client";
 import supportDict from "@/i18n/dict/support";
 
+/** Надписи бланка — декор (aria-hidden): графа под штамп и сам штамп «принято» */
+const MARK = {
+  ru: { box: "Отметка поддержки", ok: "Принято" },
+  en: { box: "For support use", ok: "Received" },
+};
+
 /** Форма обращения: номер обращения показываем сразу, ответ приходит на почту. */
 export default function SupportForm({ defaultEmail }: { defaultEmail: string }) {
-  const t = supportDict[useLocale()].support;
+  const locale = useLocale();
+  const t = supportDict[locale].support;
+  const m = MARK[locale];
   const [email, setEmail] = useState(defaultEmail);
   const [topic, setTopic] = useState("help");
   const [message, setMessage] = useState("");
@@ -38,23 +46,34 @@ export default function SupportForm({ defaultEmail }: { defaultEmail: string }) 
   }
 
   if (sentId !== null) {
+    // Бланк принят: в графе поддержки — синий штамп «принято» с номером обращения
     return (
-      <div className="flex items-start gap-3 rounded-xl border border-line-strong bg-raised p-5" role="status">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal/20">
-          <Check className="h-4 w-4" aria-hidden="true" />
+      <div className="flex flex-col gap-4" role="status">
+        <div className="flex items-start gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal/20">
+            <Check className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <p className="pt-1 leading-relaxed">{t.sent(sentId)}</p>
+        </div>
+        <span className="pg-stamp pg-stamp-pen mr-2 self-end" aria-hidden="true">
+          <b>{m.ok}</b>
+          <small>№ {sentId}</small>
         </span>
-        <p className="pt-1 leading-relaxed">{t.sent(sentId)}</p>
       </div>
     );
   }
 
-  const field = "w-full rounded-lg border border-line-strong bg-ink/0 px-3 py-2.5 text-[15px] outline-none focus:border-dim";
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form onSubmit={submit} className="space-y-6">
       <div>
-        <label htmlFor="s-email" className="text-sm font-medium">
-          {t.email}
-        </label>
+        <div className="flex items-baseline gap-2.5">
+          <span className="pg-no" aria-hidden="true">
+            01
+          </span>
+          <label htmlFor="s-email" className="pg-label">
+            {t.email}
+          </label>
+        </div>
         <input
           id="s-email"
           type="email"
@@ -63,17 +82,22 @@ export default function SupportForm({ defaultEmail }: { defaultEmail: string }) 
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           aria-describedby="s-email-hint"
-          className={`mt-1.5 ${field}`}
+          className="pg-fill mt-1"
         />
-        <p id="s-email-hint" className="mt-1 text-xs text-faint">
+        <p id="s-email-hint" className="mt-1.5 text-xs text-faint">
           {t.emailHint}
         </p>
       </div>
       <div>
-        <label htmlFor="s-topic" className="text-sm font-medium">
-          {t.topic}
-        </label>
-        <select id="s-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className={`mt-1.5 cursor-pointer ${field}`}>
+        <div className="flex items-baseline gap-2.5">
+          <span className="pg-no" aria-hidden="true">
+            02
+          </span>
+          <label htmlFor="s-topic" className="pg-label">
+            {t.topic}
+          </label>
+        </div>
+        <select id="s-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className="pg-fill pg-select mt-1 cursor-pointer">
           {Object.entries(t.topics).map(([k, label]) => (
             <option key={k} value={k}>
               {label}
@@ -91,9 +115,14 @@ export default function SupportForm({ defaultEmail }: { defaultEmail: string }) 
         )}
       </div>
       <div>
-        <label htmlFor="s-message" className="text-sm font-medium">
-          {t.message}
-        </label>
+        <div className="flex items-baseline gap-2.5">
+          <span className="pg-no" aria-hidden="true">
+            03
+          </span>
+          <label htmlFor="s-message" className="pg-label">
+            {t.message}
+          </label>
+        </div>
         <textarea
           id="s-message"
           required
@@ -103,7 +132,7 @@ export default function SupportForm({ defaultEmail }: { defaultEmail: string }) 
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder={t.messageHint}
-          className={`mt-1.5 resize-y ${field} placeholder:text-faint`}
+          className="pg-ruled mt-2 resize-y"
         />
       </div>
       {error && (
@@ -111,17 +140,23 @@ export default function SupportForm({ defaultEmail }: { defaultEmail: string }) 
           {error}
         </p>
       )}
-      <button
-        disabled={state === "sending"}
-        className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1 disabled:opacity-60"
-      >
-        {state === "sending" ? (
-          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Send className="h-4 w-4" aria-hidden="true" />
-        )}
-        {state === "sending" ? t.sending : t.send}
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        <button
+          disabled={state === "sending"}
+          className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1 disabled:opacity-60"
+        >
+          {state === "sending" ? (
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-4 w-4" aria-hidden="true" />
+          )}
+          {state === "sending" ? t.sending : t.send}
+        </button>
+        {/* пустая графа под штамп — после отправки туда ляжет «принято» */}
+        <span className="pg-markbox hidden -rotate-1 sm:grid" aria-hidden="true">
+          {m.box}
+        </span>
+      </div>
     </form>
   );
 }
