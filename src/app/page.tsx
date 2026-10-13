@@ -9,7 +9,6 @@ import BuyPro from "@/components/BuyPro";
 import ExampleCut from "@/components/ExampleCut";
 import FeatureDemos from "@/components/FeatureDemos";
 import FinalClap from "@/components/FinalClap";
-import IndexFlags from "@/components/IndexFlags";
 import IntroVideo from "@/components/IntroVideo";
 import { HandArrow, HandCheck, HandLine, HandPlus, Note, PaperClip } from "@/components/Hand";
 import JsonLd from "@/components/JsonLd";
@@ -372,7 +371,6 @@ export default async function Home() {
 
         {/* Финал: хлопушка */}
         <FinalClap t={t.final} />
-        <IndexFlags nav={t.nav} />
         <RevealObserver key={locale} />
       </main>
 
