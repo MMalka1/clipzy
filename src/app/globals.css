@@ -337,6 +337,11 @@ body {
   outline-offset: 2px;
   border-radius: 6px;
 }
+/* Стрелки и время края клипа (EdgeControl) — в рамке с overflow-hidden: обводку фокуса рисуем внутри, иначе её срежет */
+.edge-step :focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
 
 /* «Кадр» вертикального клипа: расфокусированная студия + зерно */
 .frame-bg {

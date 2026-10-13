@@ -90,9 +90,10 @@ import MontagePanel, {
   type ColdPhrase,
   type ColdView,
   CutOverlay,
-  type CutResult,
   type Edge,
-  type Marks,
+  type Piece,
+  type PieceResult,
+  type SplitResult,
   TrimHandles,
 } from "./MontagePanel";
 import Preview, { Outro, previewWidth } from "./Preview";
@@ -105,6 +106,7 @@ import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { useLocale } from "@/i18n/client";
 import av from "@/i18n/dict/av";
 import editor from "@/i18n/dict/editor";
+import montage from "@/i18n/dict/montage";
 
 type Stage = "upload" | "uploading" | "processing" | "editor";
 type Range = { start: number; end: number };
@@ -139,6 +141,7 @@ const PAUSE_MIN = 0.45; // как в движке
 const PAUSE_PAD = 0.12;
 const MIN_CLIP = 1; // клип короче секунды движок не соберёт («Неверный отрезок»)
 const MAX_CUTS = 50; // столько вырезок на клип принимает движок
+const MAX_SPLITS = 100; // разрезы живут только в редакторе — движок получает удалённые куски (cuts)
 
 // Этапы обработки по порядку; подписи — в словаре (editor.stages)
 const STAGES = ["upload", "download", "audio", "transcribe", "highlights", "face"] as const satisfies readonly (
@@ -313,10 +316,11 @@ export default function Editor() {
   // Правка субтитров: фразы текущего языка, отмена, «Вернуть как было» и сохранение правок в браузере
   const subs = useSubtitleEdits({ jobId: job?.id ?? null, lang, phrases, translated, setPhrases, setTranslated });
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
-  // Монтаж: свои границы клипов (по id), вырезанные куски (по клипу, "all" — всё видео) и отметки I/O
+  // Монтаж: свои границы клипов (по id), удалённые куски и разрезы (по клипу, "all" — всё видео), отмена резки
   const [trims, setTrims] = useState<Record<number, Range>>({});
   const [cuts, setCuts] = useState<Record<string, Range[]>>({});
-  const [marks, setMarks] = useState<Marks>({ key: "", in: null, out: null });
+  const [splits, setSplits] = useState<Record<string, number[]>>({});
+  const [cutUndo, setCutUndo] = useState<{ key: string; cuts: Range[]; splits: number[] }[]>([]);
   // «Холодное начало» по клипу (ключ — как у вырезок): момент исходника, который играет первым. Нет ключа — выключено
   const [colds, setColds] = useState<Record<string, Range>>({});
   const [coldPick, setColdPick] = useState(false); // выбирают фразу для тизера: щелчок по таймлайну — фраза
@@ -625,7 +629,8 @@ export default function Editor() {
     setTranslated({});
     setTrims({});
     setCuts({});
-    setMarks({ key: "", in: null, out: null });
+    setSplits({});
+    setCutUndo([]);
     setColds({});
     setColdPick(false);
     setOverlays([]); // надписи — свои у каждого проекта
@@ -1409,44 +1414,104 @@ export default function Editor() {
     seek(clip.start);
   }
 
-  // Отметки I/O действуют только в клипе, где их поставили
-  const curMarks = marks.key === cutKey ? marks : { key: cutKey, in: null, out: null };
-
-  /** Отметка I или O там, где курсор (в пределах клипа). Начало позже конца (и наоборот) снимает другую отметку */
-  function mark(edge: Edge) {
-    const now = videoRef.current?.currentTime ?? time;
-    const t = Math.min(Math.max(now, range.start), range.end);
-    setMarks((m) => {
-      const cur = m.key === cutKey ? m : { key: cutKey, in: null, out: null };
-      return edge === "in"
-        ? { key: cutKey, in: t, out: cur.out != null && cur.out > t + 0.05 ? cur.out : null }
-        : { key: cutKey, in: cur.in != null && cur.in < t - 0.05 ? cur.in : null, out: t };
-    });
-  }
-
-  /** «Вырезать» (X): кусок между отметками, а если отметка одна — от неё до курсора. Превью его пропускает, движок убирает */
-  function addCut(): CutResult {
-    const now = videoRef.current?.currentTime ?? time;
-    const { in: i, out: o } = curMarks;
-    if (i == null && o == null) return { status: "need" };
-    const a = Math.max(Math.min(i ?? now, o ?? now), range.start);
-    const b = Math.min(Math.max(i ?? now, o ?? now), range.end);
-    if (b - a < 0.1) return { status: "need" };
-    const list = ownCuts ?? [];
-    if (list.length >= MAX_CUTS) return { status: "full" };
-    if (range.end - range.start - cutLength(normCuts([...list, { start: a, end: b }], range.start, range.end)) < MIN_CLIP) {
-      return { status: "short" };
+  /* ——— Резка как в CapCut: разрезы делят клип на куски, кусок под курсором удаляют или возвращают ——— */
+  const clipSplits = useMemo(
+    () => (splits[cutKey] ?? []).filter((t) => t > range.start + 0.05 && t < range.end - 0.05).sort((a, b) => a - b),
+    [splits, cutKey, range.start, range.end],
+  );
+  // Куски клипа: границы — края клипа, разрезы и края удалённого (ближе 0,05 с — одна граница). Каждый кусок
+  // либо в клипе, либо удалён целиком: удалённое движок получает теми же вырезками (cuts), что и раньше
+  const pieces = useMemo(() => {
+    const edges: number[] = [];
+    for (const t of [range.start, range.end, ...clipSplits, ...clipCuts.flatMap((c) => [c.start, c.end])].sort((a, b) => a - b)) {
+      if (!edges.length || t - edges[edges.length - 1] >= 0.05) edges.push(t);
     }
-    setCuts((c) => ({ ...c, [cutKey]: [...(c[cutKey] ?? []), { start: a, end: b }] }));
-    setMarks({ key: cutKey, in: null, out: null });
-    // Курсор остался в вырезанном — на паузе показываем первый кадр после куска
-    if (now >= a && now < b) seek(b);
-    return { status: "ok", start: a, end: b };
+    const out: Piece[] = [];
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const mid = (edges[i] + edges[i + 1]) / 2;
+      out.push({ start: edges[i], end: edges[i + 1], removed: clipCuts.some((c) => c.start < mid && mid < c.end) });
+    }
+    return out;
+  }, [range.start, range.end, clipSplits, clipCuts]);
+  // Курсор ровно на разрезе (ближе 0,025 с — меньше кадра): какой из двух кусков убрать — непонятно, кусок не выбран
+  const onSplitAt = (t: number) => clipSplits.some((s) => Math.abs(t - s) < 0.025);
+  /** Кусок под курсором t (в самом конце клипа — последний); null — курсор вне клипа или ровно на разрезе */
+  const pieceAt = (t: number) =>
+    onSplitAt(t)
+      ? null
+      : (pieces.find((p) => t >= p.start - 0.001 && t < p.end) ??
+        (pieces.length && Math.abs(t - range.end) < 0.05 ? pieces[pieces.length - 1] : null));
+  const curPiece = pieceAt(time);
+  const atSplit = onSplitAt(time);
+  const canUndoCut = cutUndo.some((u) => u.key === cutKey);
+
+  // Что правили последним — резку или субтитры: Ctrl+Z отменяет именно это (у субтитров свой Ctrl+Z в PhraseList)
+  const lastEdit = useRef<"cut" | "subs">("subs");
+  useEffect(() => {
+    lastEdit.current = "subs";
+  }, [phrases, translated]);
+  const cutUndoFirst = () => lastEdit.current === "cut" && canUndoCut;
+
+  /** Перед правкой — снимок разрезов и удалённого в этом клипе: «Отменить» вернёт его */
+  function rememberCuts() {
+    lastEdit.current = "cut";
+    setCutUndo((u) => [...u.slice(-99), { key: cutKey, cuts: ownCuts ?? [], splits: splits[cutKey] ?? [] }]);
   }
 
-  /** «вернуть» и «Отменить»: кусок снова в клипе (i — место в списке вырезок клипа) */
-  function restoreCut(i: number) {
-    setCuts((c) => ({ ...c, [cutKey]: (c[cutKey] ?? []).filter((_, k) => k !== i) }));
+  /** «Разрезать» (S): разрез там, где курсор, — клип делится на куски; лишний потом удаляют */
+  function splitHere(): SplitResult {
+    const now = videoRef.current?.currentTime ?? time;
+    if (now <= range.start + 0.1 || now >= range.end - 0.1) return { status: "edge" };
+    if (pieces.some((p) => Math.abs(p.start - now) < 0.1 || Math.abs(p.end - now) < 0.1)) return { status: "near" };
+    if (clipSplits.length >= MAX_SPLITS) return { status: "full" };
+    const at = Math.round(now * 1000) / 1000;
+    rememberCuts();
+    setSplits((s) => ({ ...s, [cutKey]: [...(s[cutKey] ?? []), at] }));
+    videoRef.current?.pause(); // дальше выбирают кусок — видео не убегает
+    seek(at); // курсор ровно на разрезе: кусок не выбран, пока не щёлкнут по нужному
+    return { status: "ok", at };
+  }
+
+  /**
+   * «Удалить кусок» (X): кусок под курсором уходит из клипа — превью его пропускает, движок убирает (cuts).
+   * На удалённом куске — «Вернуть кусок». Клип целиком не удаляется: сначала его режут
+   */
+  function togglePiece(): PieceResult {
+    const now = videoRef.current?.currentTime ?? time;
+    if (onSplitAt(now)) return { status: "split" };
+    const p = pieceAt(now);
+    if (!p) return { status: "none" };
+    if (p.removed) {
+      const after = subtractCuts(ownCuts ?? [], [p]);
+      if (normCuts(after, range.start, range.end).length > MAX_CUTS) return { status: "full" };
+      rememberCuts();
+      setCuts((c) => ({ ...c, [cutKey]: after }));
+      return { status: "restored", start: p.start, end: p.end };
+    }
+    if (pieces.length <= 1) return { status: "whole" };
+    const next = normCuts([...(ownCuts ?? []), p], range.start, range.end);
+    if (next.length > MAX_CUTS) return { status: "full" };
+    if (range.end - range.start - cutLength(next) < MIN_CLIP) return { status: "short" };
+    rememberCuts();
+    setCuts((c) => ({ ...c, [cutKey]: [...(c[cutKey] ?? []), { start: p.start, end: p.end }] }));
+    // Дальше — следующий оставленный кусок (чуть внутрь: на границе кусок не выбран); после него ничего — конец
+    // ближайшего оставленного перед ним. Так X подряд удаляет следующий кусок, а не возвращает удалённый
+    const nxt = pieces.find((q) => q !== p && !q.removed && q.start >= p.end - 0.001);
+    const prv = [...pieces].reverse().find((q) => q !== p && !q.removed && q.end <= p.start + 0.001);
+    seek(nxt ? Math.min(nxt.start + 0.035, nxt.end) : prv ? Math.max(prv.start, prv.end - 0.04) : range.start);
+    return { status: "ok", start: p.start, end: p.end };
+  }
+
+  /** «Отменить»: последний разрез или удаление в этом клипе */
+  function undoCut() {
+    let i = cutUndo.length - 1;
+    while (i >= 0 && cutUndo[i].key !== cutKey) i--;
+    if (i < 0) return false;
+    const u = cutUndo[i];
+    setCuts((c) => ({ ...c, [cutKey]: u.cuts }));
+    setSplits((s) => ({ ...s, [cutKey]: u.splits }));
+    setCutUndo((list) => list.filter((_, k) => k !== i));
+    return true;
   }
 
   useEffect(() => {
@@ -2375,7 +2440,11 @@ export default function Editor() {
                 videoUrl={videoUrl}
                 playing={playing}
                 onToggle={togglePlay}
-                onPlaying={setPlaying}
+                onPlaying={(p) => {
+                  setPlaying(p);
+                  // Встали на паузу — время ровно по кадру (иначе S и X сразу после паузы смотрят на старое)
+                  if (!p && videoRef.current) setTime(videoRef.current.currentTime);
+                }}
                 onLoaded={() => {
                   const d = videoRef.current?.duration ?? 0;
                   setDuration(Number.isFinite(d) && d > 0 ? d : (job?.duration ?? 0));
@@ -2465,16 +2534,18 @@ export default function Editor() {
           end={range.end}
           kept={range.end - range.start - cutLength(clipCuts)}
           trimmed={Boolean(clip && trims[clip.id])}
-          marks={curMarks}
-          cuts={(ownCuts ?? []).map((c, i) => ({ ...c, i })).filter((c) => c.end > range.start && c.start < range.end)}
+          seg={curPiece}
+          atSplit={atSplit}
+          pieces={pieces.length}
+          canUndo={canUndoCut}
+          undoFirst={cutUndoFirst}
+          onSplit={splitHere}
+          onSegment={togglePiece}
+          onUndo={undoCut}
           onNudge={(edge, d) => onTrim(edge, (edge === "in" ? range.start : range.end) + d)}
           onSet={(edge, at) => onTrim(edge, at)}
           silent={silentAdds}
           onReset={resetTrim}
-          onMark={mark}
-          onClearMarks={() => setMarks({ key: cutKey, in: null, out: null })}
-          onCut={addCut}
-          onRestore={restoreCut}
           onSeek={seek}
           speed={speed}
           cold={coldView}
@@ -2519,6 +2590,13 @@ export default function Editor() {
           aria-valuemin={0}
           aria-valuemax={Math.round(duration)}
           aria-valuenow={Math.round(time)}
+          // Диктору — время и на каком куске курсор (разрезы и удалённое на таймлайне видно только глазами)
+          aria-valuetext={
+            formatTime(time, true) +
+            (pieces.length > 1 && curPiece
+              ? ` — ${montage[locale].pieceOf(pieces.indexOf(curPiece) + 1, pieces.length)}${curPiece.removed ? `, ${montage[locale].pieceRemoved}` : ""}`
+              : "")
+          }
           onPointerDown={(e) => {
             // Выбирают фразу для тизера — щелчок выбирает фразу, а не перематывает
             if (coldPick) return coldPickAt(e.clientX);
@@ -2527,8 +2605,10 @@ export default function Editor() {
           }}
           onPointerMove={(e) => e.buttons === 1 && !coldPick && seekFromPointer(e.clientX)}
           onKeyDown={(e) => {
-            if (e.key === "ArrowRight") seek(time + 1);
-            if (e.key === "ArrowLeft") seek(time - 1);
+            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            seek((videoRef.current?.currentTime ?? time) + d * (e.shiftKey ? 1 : 0.1));
           }}
           className={`relative touch-none select-none ${coldPick ? "cursor-crosshair" : "cursor-pointer"}`}
         >
@@ -2543,7 +2623,7 @@ export default function Editor() {
             className="h-12 w-full text-line-strong"
           />
           <SpeechLane duration={duration} spans={speechSpans} />
-          <CutOverlay duration={duration} cuts={clipCuts} marks={curMarks} />
+          <CutOverlay duration={duration} cuts={clipCuts} splits={clipSplits} active={pieces.length > 1 ? curPiece : null} />
           <ColdOverlay duration={duration} range={coldRange} phrases={coldPhrases} />
           {coldRange && !coldPick && duration > 0 && (
             <ColdHandles
@@ -2553,6 +2633,7 @@ export default function Editor() {
               end={coldRange.end}
               onAdjust={coldAdjust}
               onGrab={() => videoRef.current?.pause()}
+              onTap={seekFromPointer}
             />
           )}
           <div className="relative mt-1 h-5">

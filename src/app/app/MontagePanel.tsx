@@ -2,13 +2,16 @@
 
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   MicOff,
   MousePointerClick,
+  MoveHorizontal,
   RotateCcw,
   Scissors,
   Shuffle,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -21,14 +24,20 @@ import { useLocale } from "@/i18n/client";
 import av from "@/i18n/dict/av";
 import montage from "@/i18n/dict/montage";
 
-/** Край: начало (in) или конец (out) — клипа при обрезке, куска при отметках I/O */
+/** Край клипа: начало (in) или конец (out) */
 export type Edge = "in" | "out";
-/** Отметки I/O для вырезки; key — клип, в котором их поставили (в другом клипе они не действуют) */
-export type Marks = { key: string; in: number | null; out: number | null };
-/** Чем кончилась вырезка: ok — кусок убран; need — нет отметок; full — уже 50 вырезок; short — от клипа осталось бы меньше секунды */
-export type CutResult = { status: "ok"; start: number; end: number } | { status: "need" | "full" | "short" };
-/** Вырезка в списке клипа; i — её место в списке (по нему «вернуть») */
-export type CutItem = { start: number; end: number; i: number };
+/** Кусок клипа между разрезами (и краями удалённого); removed — удалён из клипа */
+export type Piece = { start: number; end: number; removed: boolean };
+/** Чем кончился разрез: ok — клип разрезан в at; edge — курсор у края или вне клипа; near — тут уже разрез; full — разрезов слишком много */
+export type SplitResult = { status: "ok"; at: number } | { status: "edge" | "near" | "full" };
+/**
+ * Чем кончилось «Удалить / Вернуть кусок»: ok — удалён, restored — вернулся; none — курсор не на клипе; split — курсор
+ * ровно на разрезе (какой из двух кусков — непонятно);
+ * whole — клип ещё не резали (удалился бы весь); full — уже 50 вырезок; short — от клипа осталось бы меньше секунды
+ */
+export type PieceResult =
+  | { status: "ok" | "restored"; start: number; end: number }
+  | { status: "none" | "split" | "whole" | "full" | "short" };
 /** Фраза клипа в списке «выбрать фразу»; strong — среди самых сильных моментов */
 export type ColdPhrase = { start: number; end: number; text: string; strong: boolean };
 /**
@@ -158,7 +167,7 @@ function EdgeControl({
           {t.step(rate.toLocaleString(locale === "ru" ? "ru-RU" : "en-US"))}
         </span>
       )}
-      <span className="flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong">
+      <span className="edge-step flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong">
         {arrow(-1)}
         {typing == null ? (
           <button
@@ -228,8 +237,9 @@ export function SpeechLane({ duration, spans }: { duration: number; spans: { sta
 }
 
 /**
- * Панель монтажа над таймлайном: границы клипа с точной подгонкой (±0,1 с и ±1 с), отметки I/O и «Вырезать»,
- * список вырезанных кусков с «вернуть». Клавиши I, O, X работают, пока человек не печатает в поле.
+ * Панель монтажа над таймлайном — резка как в CapCut: «Разрезать» (S) делит клип там, где курсор, «Удалить кусок» (X)
+ * убирает кусок под курсором, на удалённом куске та же кнопка — «Вернуть». Главное — крупно слева; точные края клипа
+ * спрятаны под «Края» (на таймлайне их и так тянут мышью). Клавиши работают, пока человек не печатает в поле
  */
 export default function MontagePanel({
   clip,
@@ -237,16 +247,18 @@ export default function MontagePanel({
   end,
   kept,
   trimmed,
-  marks,
-  cuts,
+  seg,
+  atSplit,
+  pieces,
+  canUndo,
+  undoFirst,
   silent = [],
+  onSplit,
+  onSegment,
+  onUndo,
   onNudge,
   onSet,
   onReset,
-  onMark,
-  onClearMarks,
-  onCut,
-  onRestore,
   onSeek,
   speed = 1,
   cold = null,
@@ -255,27 +267,33 @@ export default function MontagePanel({
   onColdPick,
   onColdPhrase,
 }: {
-  /** Выбран клип из подборки — его можно обрезать; иначе монтируется всё видео */
+  /** Выбран клип из подборки — его края можно двигать; иначе монтируется всё видео */
   clip: boolean;
   start: number;
   end: number;
-  /** Сколько секунд исходника останется без вырезанных кусков */
+  /** Сколько секунд исходника останется без удалённых кусков */
   kept: number;
   /** Границы клипа меняли — есть что сбросить */
   trimmed: boolean;
-  marks: { in: number | null; out: number | null };
-  cuts: CutItem[];
+  /** Кусок под курсором (removed — удалён); null — курсор вне клипа */
+  seg: Piece | null;
+  /** Курсор ровно на разрезе: кусок не выбран — пусть щёлкнут по нужному */
+  atSplit: boolean;
+  /** Сколько кусков в клипе: 1 — ещё не резали (тогда подсказка, как резать) */
+  pieces: number;
+  canUndo: boolean;
+  /** Ctrl+Z сейчас отменяет резку (последней правили её), а не субтитры */
+  undoFirst: () => boolean;
   /** Куски, добавленные к клипу, где никто не говорит: субтитров там не будет — скажем об этом */
   silent?: { start: number; end: number }[];
+  onSplit: () => SplitResult;
+  onSegment: () => PieceResult;
+  /** Отменить последний разрез или удаление; false — отменять нечего */
+  onUndo: () => boolean;
   onNudge: (edge: Edge, delta: number) => void;
   /** Край вписали руками (время исходника) */
   onSet: (edge: Edge, t: number) => void;
   onReset: () => void;
-  onMark: (edge: Edge) => void;
-  onClearMarks: () => void;
-  onCut: () => CutResult;
-  /** Вернуть вырезку i (её место в списке клипа); «Отменить» возвращает последнюю */
-  onRestore: (i: number) => void;
   onSeek: (t: number) => void;
   /** Скорость клипа: длина — такая, как в готовом видео */
   speed?: number;
@@ -292,35 +310,41 @@ export default function MontagePanel({
   const locale = useLocale();
   const t = montage[locale];
   const c = av[locale].cold;
-  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  const [note, setNote] = useState<{ id: number; text: string; error: boolean } | null>(null);
+  const noteSeq = useRef(0);
+  const [edges, setEdges] = useState(false); // открыта строка с точными краями клипа
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   /** Короткая подсказка над панелью (и для экранного диктора) — сама гаснет */
   function say(text: string, error = false) {
-    setNote({ text, error });
+    setNote({ id: ++noteSeq.current, text, error });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setNote(null), error ? 3200 : 2200);
   }
 
-  function cut() {
-    const r = onCut();
-    if (r.status === "ok") say(t.done(ft(r.start), ft(r.end)));
-    else say(t[r.status], true);
+  function split() {
+    const r = onSplit();
+    if (r.status === "ok") say(t.splitDone(ft(r.at)));
+    else say(r.status === "edge" ? t.splitEdge : r.status === "near" ? t.splitNear : t.splitFull, true);
   }
 
-  function restore(c: CutItem) {
-    onRestore(c.i);
-    say(t.restored(ft(c.start), ft(c.end)));
+  function piece() {
+    const r = onSegment();
+    if (r.status === "ok") say(t.deleted(ft(r.start), ft(r.end)));
+    else if (r.status === "restored") say(t.restored(ft(r.start), ft(r.end)));
+    else
+      say(
+        r.status === "whole" ? t.wholePiece : r.status === "none" ? t.noPiece : r.status === "split" ? t.onSplit : t[r.status],
+        true,
+      );
   }
 
-  /** «Отменить» — последняя вырезка этого клипа возвращается */
   function undo() {
-    const last = cuts.reduce<CutItem | null>((a, c) => (!a || c.i > a.i ? c : a), null);
-    if (last) restore(last);
+    if (onUndo()) say(t.undone);
   }
 
-  // Клавиши как в монтажных программах. e.code — физическая клавиша: в русской раскладке I/O/X — это Ш/Щ/Ч.
+  // Клавиши как в монтажных программах. e.code — физическая клавиша: в русской раскладке S/X — это Ы/Ч.
   // Пока человек печатает (субтитры, хук) или открыто окно поверх редактора, буквы остаются буквами
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -328,9 +352,8 @@ export default function MontagePanel({
     if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
     if (document.querySelector('[aria-modal="true"]')) return;
     if (e.key === "Escape" && cold?.picking) onColdPick(false);
-    else if (e.code === "KeyI") onMark("in");
-    else if (e.code === "KeyO") onMark("out");
-    else if (e.code === "KeyX") cut();
+    else if (e.code === "KeyS") split();
+    else if (e.code === "KeyX") piece();
     else return;
     e.preventDefault();
   });
@@ -340,30 +363,145 @@ export default function MontagePanel({
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const hasMark = marks.in != null || marks.out != null;
+  // Ctrl+Z сразу после разреза или удаления отменяет их, а не правку субтитров (у той свой Ctrl+Z — он ниже по очереди:
+  // наш слушатель — на фазе захвата и дальше событие не пускает). Правили субтитры позже — Ctrl+Z их
+  const onUndoKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ") return;
+    const el = e.target;
+    if (el instanceof Element && el.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (document.querySelector('[aria-modal="true"]') || !undoFirst()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    undo();
+  });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onUndoKey(e);
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, []);
+
   const btn =
     "flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  const icon =
+    "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong text-dim transition-colors hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  const big =
+    "flex h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+  const kbd = "hidden rounded-[3px] border border-line-strong px-1 font-mono text-[10px] leading-4 text-dim pointer-fine:block";
+  const removed = seg?.removed ?? false;
 
   return (
-    <div role="group" aria-label={t.toolbar} className="relative mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]">
-      <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-faint">
-        <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="hidden xl:inline">{t.title}</span>
-      </span>
+    <div
+      role="group"
+      aria-label={t.toolbar}
+      // Щёлкнули мышью — фокус с кнопки снимаем: иначе следующий Пробел (play/pause) нажмёт её ещё раз и, например,
+      // удалит следующий кусок. С клавиатуры (Tab, Enter) фокус остаётся — detail у такого щелчка 0
+      onClick={(e) => {
+        if (e.detail > 0) (e.target as Element).closest("button")?.blur();
+      }}
+      className="relative mb-2 flex flex-col gap-2 text-[12px]"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* Резка: разрезать, удалить (или вернуть) кусок под курсором, отменить */}
+        <div role="group" aria-label={t.cutTools} className="flex items-center gap-1.5">
+          <button type="button" onClick={split} title={t.splitHint} className={`${big} border-line-strong bg-raised text-fg hover:bg-hover`}>
+            <Scissors className="h-4 w-4" aria-hidden="true" />
+            {t.split}
+            <kbd className={kbd}>S</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={piece}
+            disabled={!seg && !atSplit}
+            aria-label={seg ? `${removed ? t.restorePiece : t.deletePiece} ${ft(seg.start)}–${ft(seg.end)}` : undefined}
+            title={removed ? t.restoreHint : t.deleteHint}
+            className={`${big} ${
+              removed
+                ? "border-signal/60 text-fg enabled:hover:bg-signal/10"
+                : "border-rec/50 text-fg enabled:hover:bg-rec/10"
+            }`}
+          >
+            {removed ? (
+              <RotateCcw className="h-4 w-4 text-signal" aria-hidden="true" />
+            ) : (
+              <Trash2 className="h-4 w-4 text-rec" aria-hidden="true" />
+            )}
+            {removed ? t.restorePiece : t.deletePiece}
+            <kbd className={kbd}>X</kbd>
+          </button>
+          <button type="button" onClick={undo} disabled={!canUndo} aria-label={t.undo} title={t.undoHint} className={`${icon} h-8 w-8`}>
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+        <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
 
-      {clip ? (
-        <div role="group" aria-label={t.clip} className="flex flex-wrap items-center gap-1.5">
-          <span className="text-faint">{t.from}</span>
-          <EdgeControl edge="in" at={start} onNudge={onNudge} onSet={onSet} />
-          <span className="text-faint">{t.to}</span>
-          <EdgeControl edge="out" at={end} onNudge={onNudge} onSet={onSet} />
-          <Length kept={kept} speed={speed} />
-          {trimmed && (
-            <button type="button" onClick={onReset} title={t.resetHint} className={`${btn} text-dim hover:text-fg`}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.reset}
+        {/* «Холодное начало»: включить; включено — момент (щелчок — к нему), «другой» и «выбрать фразу» значками */}
+        <div role="group" aria-label={c.title} className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={Boolean(cold)}
+            onClick={() => {
+              if (cold) {
+                onCold(false);
+                say(c.off);
+              } else if (!onCold(true)) say(c.none, true);
+            }}
+            title={c.hint}
+            className={`${btn} shrink-0 whitespace-nowrap ${cold ? "border-electric/80 bg-electric/10 text-fg" : "text-dim hover:text-fg"}`}
+          >
+            <Zap className={`h-3.5 w-3.5 ${cold ? "fill-electric text-electric" : ""}`} aria-hidden="true" />
+            {c.title}
+          </button>
+          {cold?.range && (
+            <button
+              type="button"
+              onClick={() => onSeek(cold.range!.start)}
+              aria-label={c.jump(ft(cold.range.start), ft(cold.range.end), cold.range.text)}
+              title={cold.range.text}
+              className="flex h-7 min-w-0 max-w-[220px] cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/[0.08] px-2 text-dim transition-colors hover:text-fg"
+            >
+              <span className="shrink-0 font-mono tabular-nums text-fg">
+                {ft(cold.range.start)}–{ft(cold.range.end)}
+              </span>
+              <span className="truncate">{c.quote(cold.range.text)}</span>
             </button>
           )}
+          {cold && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const r = onColdNext();
+                  say(r.count > 1 ? c.nth(r.nth, r.count) : c.only);
+                }}
+                disabled={cold.count < 1}
+                aria-label={c.next}
+                title={`${c.next}. ${c.nextHint}`}
+                className={icon}
+              >
+                <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={cold.picking}
+                onClick={() => onColdPick(!cold.picking)}
+                aria-label={c.pick}
+                title={`${c.pick}. ${c.pickHint}`}
+                className={`${icon} ${cold.picking ? "border-electric/80 text-fg" : ""}`}
+              >
+                <MousePointerClick className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Пока не резали — одна строчка, как это делается. Место под неё есть всегда (basis-0: ряд из-за неё не
+            переносится), поэтому после первого разреза кнопки не прыгают */}
+        <span className="hidden min-w-0 flex-1 basis-0 truncate text-dim sm:block" title={pieces <= 1 ? t.howTo : undefined}>
+          {pieces <= 1 ? t.howTo : ""}
+        </span>
+
+        {/* Справа: длина рилса и точные края клипа (по кнопке) */}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {silent.map((r) => (
             <button
               key={`${r.start}-${r.end}`}
@@ -376,167 +514,47 @@ export default function MontagePanel({
               {t.silent(ft(r.start), ft(r.end))}
             </button>
           ))}
+          {!clip && <span className="text-dim">{t.whole} ·</span>}
+          <Length kept={kept} speed={speed} />
+          {clip && (
+            <button
+              type="button"
+              aria-expanded={edges}
+              onClick={() => setEdges(!edges)}
+              title={t.edgesHint}
+              className={`${btn} relative ${edges ? "bg-raised text-fg" : "text-dim hover:text-fg"}`}
+            >
+              <MoveHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.edges}
+              <ChevronDown className={`h-3 w-3 transition-transform ${edges ? "rotate-180" : ""}`} aria-hidden="true" />
+              {/* Края двигали — точка: там же «Сбросить» */}
+              {trimmed && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal" aria-hidden="true" />}
+            </button>
+          )}
         </div>
-      ) : (
-        <span className="flex items-center gap-1 text-dim">
-          {t.whole} · <Length kept={kept} speed={speed} />
-        </span>
-      )}
-
-      <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
-
-      <div role="group" aria-label={t.piece} className="flex flex-wrap items-center gap-1.5">
-        {(["in", "out"] as const).map((e) => {
-          const at = marks[e];
-          return (
-            <button
-              key={e}
-              type="button"
-              onClick={() => onMark(e)}
-              title={e === "in" ? t.markInHint : t.markOutHint}
-              className={`${btn} ${at != null ? "border-signal/70 text-fg" : "text-dim hover:text-fg"}`}
-            >
-              <kbd className="rounded-[3px] border border-line-strong px-1 font-mono text-[10px] leading-4 text-faint">
-                {e === "in" ? "I" : "O"}
-              </kbd>
-              {at != null ? (
-                <span className="font-mono tabular-nums">{t.markAt(e === "in" ? t.markIn : t.markOut, ft(at))}</span>
-              ) : e === "in" ? (
-                t.markIn
-              ) : (
-                t.markOut
-              )}
-            </button>
-          );
-        })}
-        {hasMark && (
-          <button
-            type="button"
-            onClick={onClearMarks}
-            aria-label={t.clearMarks}
-            title={t.clearMarks}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={cut}
-          disabled={!hasMark}
-          title={hasMark ? t.cutHint : t.need}
-          className={`${btn} border-rec/50 font-medium text-fg enabled:hover:bg-rec/10`}
-        >
-          <Scissors className="h-3.5 w-3.5 text-rec" aria-hidden="true" />
-          {t.cut}
-          <kbd className="rounded-[3px] border border-line-strong px-1 font-mono text-[10px] leading-4 text-faint">X</kbd>
-        </button>
-        <button
-          type="button"
-          onClick={undo}
-          disabled={!cuts.length}
-          aria-label={t.undo}
-          title={t.undo}
-          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-line-strong text-dim transition-colors hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
       </div>
 
-      <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
-
-      <div role="group" aria-label={c.title} className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          aria-pressed={Boolean(cold)}
-          onClick={() => {
-            if (cold) {
-              onCold(false);
-              say(c.off);
-            } else if (!onCold(true)) say(c.none, true);
-          }}
-          title={c.hint}
-          className={`${btn} ${cold ? "border-electric/80 bg-electric/10 text-fg" : "text-dim hover:text-fg"}`}
-        >
-          <Zap className={`h-3.5 w-3.5 ${cold ? "fill-electric text-electric" : ""}`} aria-hidden="true" />
-          {c.title}
-        </button>
-        {cold?.range && (
-          <button
-            type="button"
-            onClick={() => onSeek(cold.range!.start)}
-            aria-label={c.jump(ft(cold.range.start), ft(cold.range.end), cold.range.text)}
-            title={cold.range.text}
-            className="flex h-7 min-w-0 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/[0.08] px-2 text-dim transition-colors hover:text-fg"
-          >
-            <span className="shrink-0 font-mono tabular-nums text-fg">
-              {ft(cold.range.start)}–{ft(cold.range.end)}
-            </span>
-            <span className="truncate">{c.quote(cold.range.text)}</span>
-          </button>
-        )}
-        {cold && (
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                const r = onColdNext();
-                say(r.count > 1 ? c.nth(r.nth, r.count) : c.only);
-              }}
-              disabled={cold.count < 1}
-              title={c.nextHint}
-              className={`${btn} text-dim hover:text-fg`}
-            >
-              <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-              {c.next}
+      {/* Точные края клипа: стрелки с разгоном и время, которое можно вписать */}
+      {clip && edges && (
+        <div role="group" aria-label={t.clip} className="flex flex-wrap items-center gap-1.5">
+          <span className="text-faint">{t.from}</span>
+          <EdgeControl edge="in" at={start} onNudge={onNudge} onSet={onSet} />
+          <span className="text-faint">{t.to}</span>
+          <EdgeControl edge="out" at={end} onNudge={onNudge} onSet={onSet} />
+          {trimmed && (
+            <button type="button" onClick={onReset} title={t.resetHint} className={`${btn} text-dim hover:text-fg`}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.reset}
             </button>
-            <button
-              type="button"
-              aria-pressed={cold.picking}
-              onClick={() => onColdPick(!cold.picking)}
-              title={c.pickHint}
-              className={`${btn} ${cold.picking ? "border-electric/80 text-fg" : "text-dim hover:text-fg"}`}
-            >
-              <MousePointerClick className="h-3.5 w-3.5" aria-hidden="true" />
-              {c.pick}
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Длинный список вырезок прокручивается вбок, а не растягивает панель; места меньше 200 px — встаёт строкой ниже */}
-      {cuts.length > 0 && (
-        <ul aria-label={t.cutsLabel} className="flex min-w-[200px] flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
-          {cuts.map((c) => (
-            <li
-              key={c.i}
-              className="flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-rec/40 bg-rec/[0.08]"
-            >
-              <button
-                type="button"
-                onClick={() => onSeek(Math.max(start, c.start - 1))}
-                aria-label={t.jumpCut(ft(c.start), ft(c.end))}
-                className="h-full cursor-pointer px-1.5 font-mono tabular-nums text-dim line-through decoration-rec/70 transition-colors hover:text-fg"
-              >
-                {ft(c.start)}–{ft(c.end)}
-              </button>
-              <button
-                type="button"
-                onClick={() => restore(c)}
-                aria-label={t.restoreAria(ft(c.start), ft(c.end))}
-                className="h-full cursor-pointer border-l border-rec/30 px-1.5 text-dim transition-colors hover:bg-rec/15 hover:text-fg"
-              >
-                {t.restore}
-              </button>
-            </li>
-          ))}
-        </ul>
+          )}
+          <span className="hidden text-faint md:inline">{t.edgesDrag}</span>
+        </div>
       )}
 
       {/* Выбор фразы для тизера: строка фраз клипа (прокручивается вбок) — или щелчок по фразе на таймлайне.
           min-w-0 — иначе строка растягивается по всем фразам и выталкивает страницу вбок */}
       {cold?.picking && (
-        <div className="flex min-w-0 basis-full items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="hidden shrink-0 text-dim sm:inline">{c.picking}</span>
           <ul aria-label={c.phrases} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
             {cold.phrases.map((p) => {
@@ -582,15 +600,14 @@ export default function MontagePanel({
         aria-live="polite"
         className={
           note
-            ? `pointer-events-none absolute -top-9 right-0 z-10 rounded-md border bg-raised px-2.5 py-1 text-[12px] shadow-lg ${
+            ? `pointer-events-none absolute bottom-full left-0 z-10 mb-1.5 rounded-md border bg-raised px-2.5 py-1 text-[12px] shadow-lg ${
                 note.error ? "border-rec/50 text-rec" : "border-line-strong text-fg"
               }`
             : "sr-only"
         }
       >
-        {note?.text}
+        {note && <span key={note.id}>{note.text}</span>}
       </p>
-      {!cuts.length && !cold?.picking && <span className="ml-auto hidden font-mono text-[11px] text-faint xl:inline">{t.keys}</span>}
     </div>
   );
 }
@@ -698,19 +715,23 @@ export function TrimHandles({
 // Штриховка вырезанного — красные полосы поверх притушенной волны
 const HATCH = "repeating-linear-gradient(-45deg, color-mix(in srgb, var(--color-rec) 70%, transparent) 0 1.5px, transparent 1.5px 5px)";
 
-/** Поверх волны: вырезанные куски штриховкой и отметки I/O (между ними — кусок, который вырежет X) */
+/**
+ * Поверх волны: удалённые куски штриховкой, разрезы белыми чертами с «зарубкой» сверху и рамка вокруг куска под
+ * курсором — его уберёт (или вернёт) «Удалить кусок». Рамка — только когда клип уже разрезан: выбирать есть из чего
+ */
 export function CutOverlay({
   duration,
   cuts,
-  marks,
+  splits,
+  active,
 }: {
   duration: number;
   cuts: { start: number; end: number }[];
-  marks: { in: number | null; out: number | null };
+  splits: number[];
+  active: Piece | null;
 }) {
   if (!duration) return null;
   const pct = (x: number) => `${(x / duration) * 100}%`;
-  const { in: a, out: b } = marks;
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-12">
       {cuts.map((c) => (
@@ -725,30 +746,17 @@ export function CutOverlay({
           }}
         />
       ))}
-      {a != null && b != null && b > a && (
+      {active && (
         <div
-          className="absolute inset-y-0 border-y border-dashed border-signal/70 bg-signal/10"
-          style={{ left: pct(a), width: pct(b - a) }}
+          className={`absolute inset-y-0 rounded-[3px] border-2 ${active.removed ? "border-signal/80" : "border-fg/80"}`}
+          style={{ left: pct(active.start), width: `max(4px, ${pct(active.end - active.start)})` }}
         />
       )}
-      {(
-        [
-          [a, "I"],
-          [b, "O"],
-        ] as const
-      ).map(([at, key]) =>
-        at == null ? null : (
-          <div key={key} className="absolute inset-y-0 w-px bg-signal" style={{ left: pct(at) }}>
-            <span
-              className={`absolute top-0 rounded-[2px] bg-signal px-0.5 font-mono text-[9px] font-semibold leading-3 text-on-signal ${
-                key === "I" ? "left-0" : "right-0"
-              }`}
-            >
-              {key}
-            </span>
-          </div>
-        ),
-      )}
+      {splits.map((at) => (
+        <div key={at} className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-fg" style={{ left: pct(at) }}>
+          <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 rounded-[1px] bg-fg" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -821,6 +829,7 @@ export function ColdHandles({
   end,
   onAdjust,
   onGrab,
+  onTap,
 }: {
   track: RefObject<HTMLDivElement | null>;
   duration: number;
@@ -828,13 +837,17 @@ export function ColdHandles({
   end: number;
   /** move — t это новое начало тизера, len — его длина, когда взяли; in/out — новое положение края */
   onAdjust: (kind: "move" | Edge, t: number, snap: number, len?: number) => void;
-  /** Взяли тизер — видео на паузу, кадр идёт за ним */
+  /** Тизер потянули — видео на паузу, кадр идёт за ним */
   onGrab: () => void;
+  /** Щёлкнули по тизеру, не сдвинув, — как щелчок по таймлайну: курсор туда */
+  onTap: (clientX: number) => void;
 }) {
   const c = av[useLocale()].cold;
   // Что тянут; grab — сколько секунд от начала тизера до пальца; len — длина, когда взяли: по дороге тизер
-  // укорачивается у вырезанных пауз (fitCold), а за ними снова прежний
-  const [drag, setDrag] = useState<{ kind: "move" | Edge; grab: number; len: number } | null>(null);
+  // укорачивается у вырезанных пауз (fitCold), а за ними снова прежний; x0/moved — щелчок это или перетяжка
+  const [drag, setDrag] = useState<{ kind: "move" | Edge; grab: number; len: number; x0: number; moved: boolean } | null>(
+    null,
+  );
   if (!duration) return null;
   const pct = (x: number) => `${(x / duration) * 100}%`;
 
@@ -861,17 +874,25 @@ export function ColdHandles({
       e.currentTarget.setPointerCapture(e.pointerId);
       e.currentTarget.focus();
       const p = at(e.clientX);
-      setDrag({ kind, grab: p ? p.t - start : 0, len: end - start });
-      onGrab();
+      setDrag({ kind, grab: p ? p.t - start : 0, len: end - start, x0: e.clientX, moved: false });
     },
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
       if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      // Дрожь руки при щелчке — ещё не перетяжка
+      if (!drag.moved) {
+        if (Math.abs(e.clientX - drag.x0) < 3) return;
+        setDrag({ ...drag, moved: true });
+        onGrab();
+      }
       const p = at(e.clientX);
       if (!p) return;
       onAdjust(kind, kind === "move" ? p.t - drag.grab : p.t, e.altKey ? 0 : (8 / p.px) * duration, drag.len);
     },
-    onPointerUp: () => setDrag(null),
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (drag && !drag.moved) onTap(e.clientX);
+      setDrag(null);
+    },
     onLostPointerCapture: () => setDrag(null),
     onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
       const step = e.shiftKey ? 1 : 0.1;
@@ -899,7 +920,7 @@ export function ColdHandles({
         <span
           aria-hidden="true"
           className={`pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-electric px-1 py-px font-mono text-[10px] text-white ${
-            drag ? "block" : "hidden group-focus-visible:block"
+            drag?.moved ? "block" : "hidden group-focus-visible:block"
           }`}
         >
           {ft(start)}–{ft(end)} · {c.length((Math.round((end - start) * 10) / 10).toLocaleString())}
