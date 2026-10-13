@@ -55,6 +55,9 @@ EN = {
         "The translator is overloaded right now — try again in a minute",
     "Зарегистрируйтесь — это бесплатно — чтобы скачать клип.": "Sign up — it's free — to download the clip.",
     "Неверный отрезок": "Invalid clip range",
+    "Неверный вырез в клипе": "Invalid cut in the clip",
+    "Вырезано почти всё — в клипе должна остаться хотя бы секунда":
+        "Almost everything is cut — at least one second of the clip must remain",
     "Цвет в формате #RRGGBB": "Use a #RRGGBB color",
     "Формат видео: 9:16, 16:9 или 1:1": "Video format must be 9:16, 16:9 or 1:1",
     "Рендер не найден": "Render not found",

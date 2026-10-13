@@ -96,35 +96,85 @@ def limiter() -> str:
 
 
 # ——— время ———
+def clip_cuts(cuts: list | None, start: float, end: float) -> list[tuple[float, float]]:
+    """Куски, которые человек вырезал сам: только внутри клипа, по порядку, наложенные и стыкующиеся — одним куском.
+    Короче 0.05 с не считаем: такой вырез не слышен, а склейка на нём лишняя. Та же обработка — в Editor.tsx."""
+    out: list[tuple[float, float]] = []
+    for a, b in sorted((max(float(a), start), min(float(b), end)) for a, b in cuts or []
+                       if math.isfinite(float(a)) and math.isfinite(float(b))):
+        if b <= a:
+            continue  # целиком за границами клипа
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return [(a, b) for a, b in out if b - a >= 0.05]
+
+
 def keep_intervals(words: list[dict], start: float, end: float, remove_pauses: bool, remove_fillers: bool = False,
-                   min_gap: float = 0.45, pad: float = 0.12) -> list[tuple[float, float]]:
-    """Какие куски исходника оставить: выкидываем тишину длиннее min_gap и слова-паразиты."""
-    # Пометки считаем по всему ролику: «ну» в начале клипа — паразит, только если он и в ролике после паузы
+                   min_gap: float = 0.45, pad: float = 0.12, manual: list[dict] | None = None,
+                   cuts: list | None = None) -> list[tuple[float, float]]:
+    """Какие куски исходника оставить: выкидываем тишину длиннее min_gap, слова-паразиты и то, что человек вырезал
+    сам (cuts — пары [начало, конец] в секундах исходника). manual — слова из субтитров, которые человек вписал сам
+    (распознавание их пропустило): это речь — не паразиты, и кусок под ними как тишину не режем.
+    Та же логика — keepIntervals() в Editor.tsx."""
+    # Пометки считаем по всему ролику: «ну» в начале клипа — паразит, только если он и в ролике после паузы.
+    # Только по распознанным словам — как пометки filler в редакторе: вписанное рядом слово их не меняет
     all_flags = audio_fx.mark_fillers(words) if remove_fillers else [False] * len(words)
     pairs = [(w, f) for w, f in zip(words, all_flags) if w["end"] > start and w["start"] < end]
+    hand = [(w, False) for w in manual or [] if w["end"] > start and w["start"] < end]
+    if hand:
+        # Вписанное слово ложится поверх распознанных или в дыру между ними — общий список по началу
+        pairs = sorted(pairs + hand, key=lambda p: p[0]["start"])
     ws = [w for w, _ in pairs]
     flags = [f for _, f in pairs]
     keep = [w for w, f in pairs if not f]
     if not keep or (not remove_pauses and not any(flags)):
-        return [(start, end)]
-    fillers = [w for w, f in zip(ws, flags) if f]
+        spans = [(start, end)]
+    else:
+        fillers = [w for w, f in zip(ws, flags) if f]
 
-    lead = remove_pauses or flags[0]
-    a = max(start, keep[0]["start"] - (pad if remove_pauses else 0.04)) if lead else start
-    intervals = []
-    for cur, nxt in zip(keep, keep[1:]):
-        if any(cur["end"] <= f["start"] < nxt["start"] for f in fillers):
-            cut = (cur["end"] + 0.04, nxt["start"] - 0.04)  # паразит — режем вплотную
-        elif remove_pauses and nxt["start"] - cur["end"] > min_gap:
-            cut = (cur["end"] + pad, nxt["start"] - pad)
-        else:
-            continue
-        if cut[1] - cut[0] > 0.05:
-            intervals.append((a, cut[0]))
-            a = cut[1]
-    trail = remove_pauses or flags[-1]
-    intervals.append((a, min(end, keep[-1]["end"] + (pad + 0.15 if remove_pauses else 0.08)) if trail else end))
-    return [(round(x, 3), round(y, 3)) for x, y in intervals if y - x > 0.05]
+        lead = remove_pauses or flags[0]
+        a = max(start, keep[0]["start"] - (pad if remove_pauses else 0.04)) if lead else start
+        spans = []
+        reach = -math.inf  # докуда уже звучит речь
+        for cur, nxt in zip(keep, keep[1:]):
+            # С вписанными словами отрезки речи накладываются (длинное вписанное слово накрывает распознанные) —
+            # паузу меряем от самого дальнего конца речи, иначе резали бы посреди слова. Без них — как раньше
+            reach = max(reach, cur["end"]) if hand else cur["end"]
+            if any(reach <= f["start"] < nxt["start"] for f in fillers):
+                cut = (reach + 0.04, nxt["start"] - 0.04)  # паразит — режем вплотную
+            elif remove_pauses and nxt["start"] - reach > min_gap:
+                cut = (reach + pad, nxt["start"] - pad)
+            else:
+                continue
+            if cut[1] - cut[0] > 0.05:
+                spans.append((a, cut[0]))
+                a = cut[1]
+        last = max(w["end"] for w in keep) if hand else keep[-1]["end"]
+        trail = remove_pauses or flags[-1]
+        spans.append((a, min(end, last + (pad + 0.15 if remove_pauses else 0.08)) if trail else end))
+        spans = [(round(x, 3), round(y, 3)) for x, y in spans if y - x > 0.05]
+
+    cuts = clip_cuts(cuts, start, end)
+    if not cuts:
+        return spans
+
+    def minus(parts):
+        out = []
+        for a, b in parts:
+            for c0, c1 in cuts:
+                if c1 <= a or c0 >= b:
+                    continue
+                if c0 > a:
+                    out.append((a, c0))
+                a = max(a, c1)
+            if b > a:
+                out.append((a, b))
+        return [(round(x, 3), round(y, 3)) for x, y in out if y - x > 0.05]
+
+    # Вырезали всю речь, а осталась тишина — оставляем её как есть: пустой клип не собрать
+    return minus(spans) or minus([(start, end)])
 
 
 def inside(t: float, intervals) -> bool:
@@ -410,14 +460,24 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
 
     # Грубый seek до начала клипа: декодировать час видео ради последней минуты незачем
     offset = max(0.0, start - 1.0)
-    intervals = keep_intervals(words, start, end, req.get("removePauses", False), req.get("removeFillers", False))
+    # Слова, которые человек вписал в субтитры сам, — тоже речь: паузы под ними не вырезаем, звуки ставим и по ним
+    manual = [w for ph in req.get("phrases", []) for w in ph["words"] if w.get("manual")]
+    speech_words = words + manual if manual else words
+    cuts = clip_cuts(req.get("cuts"), start, end)
+    intervals = keep_intervals(words, start, end, req.get("removePauses", False), req.get("removeFillers", False),
+                               manual=manual, cuts=cuts)
+    if not intervals:
+        raise RuntimeError("Вырезан весь клип")  # сайт и create_render такого не пропускают
     local = [(a - offset, b - offset) for a, b in intervals]
     total = sum(b - a for a, b in intervals)
 
     phrases = []
     drop_fillers = req.get("removeFillers", False)
     for ph in req.get("phrases", []):
-        ws = [w for w in ph["words"] if w["end"] > start and w["start"] < end and not (drop_fillers and w.get("filler"))]
+        # Слово целиком внутри выреза не звучит — и в субтитрах его нет (иначе мелькнуло бы на кадр у склейки)
+        ws = [w for w in ph["words"] if w["end"] > start and w["start"] < end
+              and not (drop_fillers and w.get("filler") and not w.get("manual"))
+              and not any(a <= w["start"] and w["end"] <= b for a, b in cuts)]
         if ws:
             phrases.append({"words": ws, **({"emoji": ph["emoji"]} if "emoji" in ph else {})})
     OW, OH = canvas_of(req.get("aspect"))  # формат готового видео
@@ -500,10 +560,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         wm_idx, idx = idx, idx + 1
 
     audio = meta.get("has_audio", True)
+    # Громкость звука исходника (голоса): 1 — как есть; множитель амплитуды, как volume у <video> в превью.
+    # 0 — голос не слышен совсем, музыка и эффекты остаются
+    voice = min(max(float(req.get("voiceVolume", 100)), 0.0), 100.0) / 100
 
     # Звуковые эффекты — одной дорожкой в шкале готового рилса
     sfx_idx = music_idx = None
-    events = clip_sfx(plan, req, start, end, intervals, total, words, phrases, track, bool(follow), split, voice_db)
+    events = clip_sfx(plan, req, start, end, intervals, total, speech_words, phrases, track, bool(follow), split, voice_db)
     if events:
         sfx_wav = os.path.join(workdir, "sfx.wav")
         audio_fx.build_sfx_track(events, total, sfx_wav)
@@ -517,7 +580,9 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         ]
         vol = max(0.0, min(float(req.get("musicVolume", 35)), 100.0)) / 100 * 0.5
         music_wav = os.path.join(workdir, "music.wav")
-        audio_fx.build_music_track(music_path, tool("ffmpeg"), total, speech if audio else [], vol, music_wav)
+        # Приглушение считается по таймкодам слов, а не по звуку: без голоса (в видео нет звука или его выключили)
+        # музыка не проседает на неслышной речи — играет ровно
+        audio_fx.build_music_track(music_path, tool("ffmpeg"), total, speech if audio and voice > 0 else [], vol, music_wav)
         inputs += ["-i", music_wav]
         music_idx, idx = idx, idx + 1
     # Концовка-логотип со звуком — вместе с водяным знаком по кнопке в редакторе (на платных тарифах)
@@ -595,15 +660,23 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     # Звук: голос + музыка (приглушается, когда говорят) + эффекты
     fmt = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo"
     mix = []
-    if audio:
-        f.append(f"[ac]{fmt}[voice0]")
+    if audio and voice > 0:
+        f.append(f"[ac]{fmt}" + (f",volume={voice:.3f}" if voice < 1 else "") + "[voice0]")
         mix.append("voice0")
+    elif audio:
+        # Голос выключен, но склеиваем его как обычно: concat со звуком ставит куски по более длинной дорожке —
+        # картинка и субтитры идут ровно так же, как в клипе со звуком. Саму дорожку глушим
+        f.append("[ac]anullsink")
     if music_idx is not None:
         f.append(f"[{music_idx}:a]{fmt}[music]")
         mix.append("music")
     if sfx_idx is not None:
         f.append(f"[{sfx_idx}:a]{fmt}[sfx]")
         mix.append("sfx")
+    if audio and not mix:
+        # Голос выключен, а музыки и эффектов нет — тихая дорожка: у видео со звуком она остаётся
+        f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={total:.3f}[silence]")
+        mix.append("silence")
     has_out_audio = bool(mix)
     if len(mix) > 1:
         f.append("".join(f"[{m}]" for m in mix) + f"amix=inputs={len(mix)}:normalize=0:duration=first,{limiter()}[aout]")

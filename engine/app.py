@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import shutil
@@ -1246,6 +1247,9 @@ class Word(BaseModel):
     start: float
     end: float
     filler: bool = False
+    # Слово из субтитра, который человек добавил сам (распознавание его пропустило): это речь — паузу под ним
+    # не вырезаем, паразитом не считаем
+    manual: bool = False
 
 
 class Phrase(BaseModel):
@@ -1272,6 +1276,10 @@ class RenderRequest(BaseModel):
     progressBar: bool = False
     emoji: bool = False
     removeFillers: bool = False
+    # Куски, которые человек вырезал из клипа сам: [начало, конец] в секундах исходника. create_render проверяет их
+    # и приводит к виду, в котором их применит рендер (render.clip_cuts)
+    cuts: list[tuple[float, float]] = Field([], max_length=50)
+    voiceVolume: float = Field(100, ge=0, le=100)  # громкость звука исходника 0–100; 0 — без голоса, музыка и эффекты остаются
     sfx: str | None = None  # звуковые эффекты: off | clean (аккуратно) | punchy (динамично)
     sfxMeme: bool = False  # мемные звуки: касса, «неверно», блеск… — на эмодзи или в паузе
     sfxVolume: float = Field(70, ge=0, le=100)  # громкость эффектов 0–100
@@ -1457,6 +1465,13 @@ def create_render(job_id: str, req: RenderRequest, user: dict = Depends(current_
             raise HTTPException(429, f"Во Free — {RENDERS_PER_DAY} экспортов в сутки. Завтра лимит обновится.")
     if req.end - req.start < 1 or req.start < 0:
         raise HTTPException(400, "Неверный отрезок")
+    # Вырезы: каждый — настоящий отрезок; дальше — внутри клипа, по порядку, без наложений, как их применит рендер.
+    # Конец клипа уже обрезан по длине видео — вырезы за ним просто отпадут
+    if any(not (math.isfinite(a) and math.isfinite(b)) or b <= a for a, b in req.cuts):
+        raise HTTPException(400, "Неверный вырез в клипе")
+    req.cuts = render.clip_cuts(req.cuts, req.start, req.end)
+    if req.end - req.start - sum(b - a for a, b in req.cuts) < 1:
+        raise HTTPException(400, "Вырезано почти всё — в клипе должна остаться хотя бы секунда")
     # Сначала проверяем запрос, потом списываем клип Free: из-за неверного цвета или пропавшей музыки
     # бесплатный клип не должен сгорать
     for c in (req.accent, req.textColor):
