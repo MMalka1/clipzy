@@ -105,6 +105,30 @@ export type Speaker = { x: number; y: number; size: number; panel: Panel };
 
 export type RecentJob = { id: string; name: string; duration: number; created: number; clips: number };
 
+/**
+ * Надпись, эмодзи или стрелка поверх видео (до 20 на клип). Лежит над видео и субтитрами, под водяным знаком.
+ * x, y — центр в долях готового кадра; start/end — время исходника, как у субтитров: видно, пока это место
+ * исходника есть в клипе (вырезанное не показывается).
+ */
+export type Overlay = {
+  id: string;
+  kind: "text" | "emoji" | "arrow";
+  /** До 60 знаков; у эмодзи — сам эмодзи, у стрелки не используется */
+  text: string;
+  x: number;
+  y: number;
+  /** 0.3–3, 1 — обычный размер */
+  scale: number;
+  /** −45…45 градусов */
+  rotate: number;
+  start: number;
+  end: number;
+  /** Вид надписи; у эмодзи и стрелки не используется */
+  style: "plate" | "sticker" | "outline" | "marker";
+  /** Акцентный цвет "#RRGGBB" или null — цвет по умолчанию */
+  color: string | null;
+};
+
 export type RenderOptions = {
   start: number;
   end: number;

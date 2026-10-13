@@ -1,0 +1,166 @@
+/*
+ * Надписи поверх кадра (OverlayLayer, OverlayPanel).
+ * Слой надписей нарисован в пикселях готового кадра (короткая сторона 1080) и уменьшен под превью одним transform,
+ * поэтому числа здесь — те же, что в overlays_render.py движка. --p — кегль надписи (64 px кадра при scale 1):
+ * отступы, обводки, тени и скругления — в долях кегля, как в движке. Строки разбивает OverlayView (как _wrap),
+ * браузер их не переносит.
+ */
+
+.ovl-text {
+  display: block;
+  width: max-content;
+  font-family: var(--font-onest), sans-serif;
+  font-weight: 800;
+  font-size: var(--p);
+  line-height: calc(var(--p) * 1.18);
+  text-align: center;
+  color: var(--ovl-c);
+}
+.ovl-line {
+  display: block;
+  white-space: pre;
+}
+
+/* Плашка цвета надписи, текст по контрасту (ink_for); мягкая тень снизу */
+.ovl-plate {
+  padding: calc(var(--p) * 0.28) calc(var(--p) * 0.5);
+  border-radius: calc(var(--p) * 0.36);
+  background: var(--ovl-c);
+  color: var(--ovl-ink);
+  box-shadow: 0 calc(var(--p) * 0.08) calc(var(--p) * 0.5) rgba(0, 0, 0, 0.43);
+}
+
+/* Стикер: буквы цвета надписи в толстой белой обводке (0.16 кегля наружу) — как вырезанная наклейка. Обводка
+   в CSS идёт по обе стороны контура, поэтому вдвое толще, а заливка поверх неё (paint-order) */
+.ovl-sticker {
+  padding: calc(var(--p) * 0.12) calc(var(--p) * 0.3);
+  font-family: var(--font-unbounded), var(--font-onest), sans-serif;
+  font-size: calc(var(--p) * 0.9);
+  -webkit-text-stroke: calc(var(--p) * 0.32) #fff;
+  paint-order: stroke fill;
+  filter: drop-shadow(calc(var(--p) * 0.05) calc(var(--p) * 0.08) calc(var(--p) * 0.15) rgba(0, 0, 0, 0.59));
+}
+
+/* Контур: буквы цвета надписи с чёрной обводкой (0.1 кегля наружу) */
+.ovl-outline {
+  padding: calc(var(--p) * 0.12) calc(var(--p) * 0.3);
+  -webkit-text-stroke: calc(var(--p) * 0.2) #000;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 calc(var(--p) * 0.05) calc(var(--p) * 0.25) rgba(0, 0, 0, 0.43));
+}
+
+/* Маркер: под каждой строкой — полоса цвета надписи, чуть наклонённая, как выделение от руки */
+.ovl-marker {
+  padding: calc(var(--p) * 0.12) calc(var(--p) * 0.3);
+  color: var(--ovl-ink);
+}
+.ovl-marker .ovl-line {
+  position: relative;
+  isolation: isolate;
+  width: max-content;
+  margin: 0 auto;
+}
+.ovl-marker .ovl-line::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(50% - var(--p) * 0.42) calc(var(--p) * -0.22) calc(50% - var(--p) * 0.5);
+  border-radius: calc(var(--p) * 0.22);
+  background: var(--ovl-c);
+  transform: rotate(-2deg);
+}
+
+.ovl-emoji {
+  display: block;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ovl-arrow {
+  display: block;
+  overflow: visible;
+}
+
+/* ——— Рамка выделения: в пикселях экрана, поверх превью и не обрезается его краями ——— */
+
+.ovl-box {
+  position: absolute;
+  border: 1.5px solid var(--color-signal);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  cursor: move;
+  touch-action: none;
+  outline: none;
+}
+.ovl-box:focus-visible {
+  border-width: 2px;
+  box-shadow:
+    0 0 0 3px rgba(249, 220, 12, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.ovl-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-signal);
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  touch-action: none;
+}
+/* Зона нажатия больше самого уголка — удобно и пальцем */
+.ovl-handle::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+.ovl-handle-scale {
+  right: 0;
+  bottom: 0;
+  transform: translate(50%, 50%);
+  cursor: nwse-resize;
+}
+.ovl-handle-rotate {
+  left: 50%;
+  top: -30px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+}
+.ovl-handle-rotate:active {
+  cursor: grabbing;
+}
+/* Ножка от рамки к кружку поворота */
+.ovl-stem {
+  position: absolute;
+  left: 50%;
+  top: -23px;
+  width: 1.5px;
+  height: 23px;
+  background: var(--color-signal);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Направляющие по центру кадра: надпись к ним липнет */
+.ovl-guide {
+  position: absolute;
+  pointer-events: none;
+  background: repeating-linear-gradient(var(--ovl-dir, 90deg), #22e5ff 0 6px, transparent 6px 10px);
+}
+.ovl-guide-x {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  --ovl-dir: 180deg;
+}
+.ovl-guide-y {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+}
