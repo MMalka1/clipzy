@@ -58,6 +58,12 @@ EN = {
     "Неверный вырез в клипе": "Invalid cut in the clip",
     "Вырезано почти всё — в клипе должна остаться хотя бы секунда":
         "Almost everything is cut — at least one second of the clip must remain",
+    "Неверный тизер в начале клипа": "Invalid cold open",
+    "Тизер в начале — от 1 до 4 секунд": "The cold open must be 1 to 4 seconds long",
+    "Тизер в начале должен быть внутри клипа": "The cold open must be inside the clip",
+    "Тизер в начале попал в вырезанный кусок — выберите момент, который остаётся в клипе":
+        "The cold open falls into a part that's cut out — pick a moment that stays in the clip",
+    "Неверное время у надписи или стикера": "Invalid timing for a text or sticker overlay",
     "Цвет в формате #RRGGBB": "Use a #RRGGBB color",
     "Формат видео: 9:16, 16:9 или 1:1": "Video format must be 9:16, 16:9 or 1:1",
     "Рендер не найден": "Render not found",
