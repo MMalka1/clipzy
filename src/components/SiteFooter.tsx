@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Mail, Send } from "lucide-react";
+import BigWordmark from "@/components/BigWordmark";
 import LangSwitch from "@/components/LangSwitch";
 import Logo, { LogoIcon } from "@/components/Logo";
 import { getLocale } from "@/i18n/server";
@@ -92,6 +93,10 @@ export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
               )}
             </ul>
           </div>
+        </div>
+        {/* Подпись в самом низу: «clipzy» из вырезанных букв (декорация — настоящий логотип выше) */}
+        <div className="mx-auto max-w-[1400px] px-5 pb-10 pt-2 md:pb-16 md:pt-4">
+          <BigWordmark />
         </div>
       </div>
     </footer>
