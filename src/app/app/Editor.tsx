@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   RotateCw,
+  Scissors,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -77,6 +78,7 @@ import { track as trackGoal } from "@/lib/analytics"; // «track» в редак
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
 import Inspector, { DEFAULT_SETTINGS, type Settings } from "./Inspector";
+import MontagePanel, { CutOverlay, type CutResult, type Edge, type Marks, TrimHandles } from "./MontagePanel";
 import Preview, { Outro, previewWidth } from "./Preview";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
@@ -115,6 +117,8 @@ type Batch = {
 const FALLBACK_PEAKS = fakePeaks(480, 5);
 const PAUSE_MIN = 0.45; // как в движке
 const PAUSE_PAD = 0.12;
+const MIN_CLIP = 1; // клип короче секунды движок не соберёт («Неверный отрезок»)
+const MAX_CUTS = 50; // столько вырезок на клип принимает движок
 
 // Этапы обработки по порядку; подписи — в словаре (editor.stages)
 const STAGES = ["upload", "download", "audio", "transcribe", "highlights", "face"] as const satisfies readonly (
@@ -122,10 +126,13 @@ const STAGES = ["upload", "download", "audio", "transcribe", "highlights", "face
   | "upload"
 )[];
 
+/** Слово, которое человек вписал сам (manual): это речь — паузой не вырезается и паразитом не бывает */
+const typedWord = (w: Phrase["words"][number]) => "manual" in w && Boolean(w.manual);
+
 /** Какие куски исходника останутся в рилсе — та же логика, что keep_intervals в движке. */
 function keepIntervals(phrases: Phrase[], range: Range, removePauses: boolean, removeFillers: boolean): Range[] {
   const ws = phrases.flatMap((p) => p.words).filter((w) => w.end > range.start && w.start < range.end);
-  const flags = ws.map((w) => removeFillers && Boolean(w.filler));
+  const flags = ws.map((w) => removeFillers && Boolean(w.filler) && !typedWord(w));
   const keep = ws.filter((_, i) => !flags[i]);
   if (!keep.length || (!removePauses && !flags.some(Boolean))) return [range];
   const fillers = ws.filter((_, i) => flags[i]);
@@ -151,6 +158,54 @@ function keepIntervals(phrases: Phrase[], range: Range, removePauses: boolean, r
     end: trail ? Math.min(range.end, last.end + (removePauses ? PAUSE_PAD + 0.15 : 0.08)) : range.end,
   });
   return out.filter((r) => r.end - r.start > 0.05);
+}
+
+/** Вырезки клипа так, как их получает движок (cuts): только внутри [start, end], по порядку, наложения слиты */
+function normCuts(cuts: Range[] | undefined, start: number, end: number): Range[] {
+  const out: Range[] = [];
+  const list = (cuts ?? [])
+    .map((c) => ({ start: Math.max(c.start, start), end: Math.min(c.end, end) }))
+    .filter((c) => c.end - c.start > 0.05)
+    .sort((a, b) => a.start - b.start);
+  for (const c of list) {
+    const last = out[out.length - 1];
+    if (last && c.start <= last.end) last.end = Math.max(last.end, c.end);
+    else out.push(c);
+  }
+  return out;
+}
+
+/** Оставленные куски минус вырезанные (cuts — из normCuts): движок так же вычитает cuts из keep_intervals */
+function subtractCuts(keep: Range[], cuts: Range[]): Range[] {
+  if (!cuts.length) return keep;
+  const out: Range[] = [];
+  for (const r of keep) {
+    let a = r.start;
+    for (const c of cuts) {
+      if (c.end <= a || c.start >= r.end) continue;
+      if (c.start > a) out.push({ start: a, end: c.start });
+      a = Math.max(a, c.end);
+    }
+    if (r.end > a) out.push({ start: a, end: r.end });
+  }
+  return out.filter((r) => r.end - r.start > 0.05);
+}
+
+/** Сколько секунд вырезано (cuts — из normCuts) */
+const cutLength = (cuts: Range[]) => cuts.reduce((acc, c) => acc + c.end - c.start, 0);
+
+/** Ближайшее к t значение отсортированного списка (или null): к нему липнет край клипа */
+function nearest(sorted: number[], t: number): number | null {
+  if (!sorted.length) return null;
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  const prev = lo > 0 ? sorted[lo - 1] : null;
+  return prev != null && t - prev < sorted[lo] - t ? prev : sorted[lo];
 }
 
 /** Сайт открыт локально (тогда движок — на этом же компьютере и подсказка про start-engine.bat уместна) */
@@ -225,6 +280,10 @@ export default function Editor() {
   const [langError, setLangError] = useState("");
   const [tab, setTab] = useState<"clips" | "text">("clips");
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
+  // Монтаж: свои границы клипов (по id), вырезанные куски (по клипу, "all" — всё видео) и отметки I/O
+  const [trims, setTrims] = useState<Record<number, Range>>({});
+  const [cuts, setCuts] = useState<Record<string, Range[]>>({});
+  const [marks, setMarks] = useState<Marks>({ key: "", in: null, out: null });
 
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -514,6 +573,9 @@ export default function Editor() {
     setHooks(Object.fromEntries(hl.map((h) => [`orig:${h.id}`, h.title])));
     setLang("orig");
     setTranslated({});
+    setTrims({});
+    setCuts({});
+    setMarks({ key: "", in: null, out: null });
     setSelected(hl.length ? hl[0].id : "all");
     if (j.peaks?.length) setPeaks(j.peaks);
     // В кадре двое — сразу «экран пополам» (субтитры на стыке); один — обычный кадр. Переключается в «Кадре»
@@ -588,15 +650,24 @@ export default function Editor() {
 
   /* ——— Текущий клип ——— */
   const clip = selected === "all" ? undefined : highlights.find((h) => h.id === selected);
-  const range: Range = clip ? { start: clip.start, end: clip.end } : { start: 0, end: duration || job?.duration || 0 };
+  /** Границы клипа: обрезанные в «Монтаже» или найденные движком — их видят превью, субтитры и экспорт */
+  const clipRange = (h: Highlight): Range => trims[h.id] ?? { start: h.start, end: h.end };
+  const range: Range = clip ? clipRange(clip) : { start: 0, end: duration || job?.duration || 0 };
+  const cutKey = String(selected);
+  const ownCuts = cuts[cutKey];
+  const clipCuts = useMemo(() => normCuts(ownCuts, range.start, range.end), [ownCuts, range.start, range.end]);
   const clipPhrases = useMemo(
     () => phrases.filter((p) => p.end > range.start && p.start < range.end),
     [phrases, range.start, range.end],
   );
-  const intervals = useMemo(
-    () => keepIntervals(clipPhrases, { start: range.start, end: range.end }, s.removePauses, s.removeFillers),
-    [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers],
-  );
+  const intervals = useMemo(() => {
+    const whole = { start: range.start, end: range.end };
+    const keep = subtractCuts(keepIntervals(clipPhrases, whole, s.removePauses, s.removeFillers), clipCuts);
+    if (keep.length) return keep;
+    // Вырезки съели всё, что осталось после пауз, — тогда клип без пауз-вырезок (так же и движок)
+    const rest = subtractCuts([whole], clipCuts);
+    return rest.length ? rest : [whole];
+  }, [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers, clipCuts]);
   const outTotal = mapTime(range.end, intervals);
   // Free: из видео можно скачать exportLimit клипов — как считает движок (clip_key в app.py)
   const exportLimit = job?.exportLimit ?? null;
@@ -774,6 +845,14 @@ export default function Editor() {
     const target = speaking ? base * 0.22 : base; // как duck в движке
     m.volume = Math.min(1, Math.max(0, m.volume + (target - m.volume) * 0.35));
   }, [speaking, s.musicVolume, time]);
+
+  // Звук самого видео — как voiceVolume в рендере (0 — без звука). Музыка и эффекты идут мимо <video>
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.volume = Math.min(1, Math.max(0, s.voiceVolume / 100));
+    v.muted = s.voiceVolume === 0;
+  }, [s.voiceVolume, stage, videoUrl]);
 
   /* ——— Воспроизведение: цикл по клипу, пропуск вырезанного, эффекты ——— */
   const hookOn = s.hookOn && hookText.trim().length > 0;
@@ -974,7 +1053,7 @@ export default function Editor() {
   function selectClip(id: number | "all") {
     setSelected(id);
     const h = highlights.find((x) => x.id === id);
-    seek(h ? h.start : 0);
+    seek(h ? clipRange(h).start : 0);
   }
 
   function seekFromPointer(clientX: number) {
@@ -982,8 +1061,101 @@ export default function Editor() {
     if (!el || !duration) return;
     const r = el.getBoundingClientRect();
     const t = ((clientX - r.left) / r.width) * duration;
-    if (clip && (t < clip.start || t > clip.end)) setSelected("all");
+    if (clip && (t < range.start || t > range.end)) setSelected("all");
     seek(t);
+  }
+
+  /* ——— Монтаж: края клипа, вырезанные куски, отметки I/O ——— */
+  // Края слов: к ним липнет край клипа, когда его тянут, — начало чуть до слова, конец чуть после
+  const wordEdges = useMemo(() => {
+    const ws = phrases.flatMap((p) => p.words);
+    return {
+      in: ws.map((w) => Math.max(0, w.start - 0.05)).sort((a, b) => a - b),
+      out: ws.map((w) => w.end + 0.05).sort((a, b) => a - b),
+    };
+  }, [phrases]);
+
+  /** Новый край выбранного клипа: внутри видео и клип не короче секунды. snap — допуск (с), в котором край липнет к слову */
+  function trimClip(edge: Edge, t: number, snap = 0) {
+    if (!clip) return null;
+    const cur = clipRange(clip);
+    if (snap > 0) {
+      const w = nearest(wordEdges[edge], t);
+      if (w != null && Math.abs(w - t) <= snap) t = w;
+    }
+    t = Math.round(t * 100) / 100;
+    const total = duration || job?.duration || Infinity;
+    const next =
+      edge === "in"
+        ? { start: Math.min(Math.max(0, t), cur.end - MIN_CLIP), end: cur.end }
+        : { start: cur.start, end: Math.max(Math.min(total, t), cur.start + MIN_CLIP) };
+    // Вернули края движка — клип снова «как нашёл Clipzy» (и снова совпадает с уже скачанным во Free)
+    const same = Math.abs(next.start - clip.start) < 0.005 && Math.abs(next.end - clip.end) < 0.005;
+    const id = clip.id;
+    setTrims((tr) => {
+      const copy = { ...tr };
+      if (same) delete copy[id];
+      else copy[id] = next;
+      return copy;
+    });
+    return edge === "in" ? next.start : next.end;
+  }
+
+  /** Край сдвинули (тянут, стрелки, ±0,1 с) — превью показывает кадр на этом краю */
+  function onTrim(edge: Edge, t: number, snap = 0) {
+    const at = trimClip(edge, t, snap);
+    if (at != null) seek(edge === "out" ? at - 0.04 : at);
+  }
+
+  function resetTrim() {
+    if (!clip) return;
+    const id = clip.id;
+    setTrims((tr) => {
+      const copy = { ...tr };
+      delete copy[id];
+      return copy;
+    });
+    seek(clip.start);
+  }
+
+  // Отметки I/O действуют только в клипе, где их поставили
+  const curMarks = marks.key === cutKey ? marks : { key: cutKey, in: null, out: null };
+
+  /** Отметка I или O там, где курсор (в пределах клипа). Начало позже конца (и наоборот) снимает другую отметку */
+  function mark(edge: Edge) {
+    const now = videoRef.current?.currentTime ?? time;
+    const t = Math.min(Math.max(now, range.start), range.end);
+    setMarks((m) => {
+      const cur = m.key === cutKey ? m : { key: cutKey, in: null, out: null };
+      return edge === "in"
+        ? { key: cutKey, in: t, out: cur.out != null && cur.out > t + 0.05 ? cur.out : null }
+        : { key: cutKey, in: cur.in != null && cur.in < t - 0.05 ? cur.in : null, out: t };
+    });
+  }
+
+  /** «Вырезать» (X): кусок между отметками, а если отметка одна — от неё до курсора. Превью его пропускает, движок убирает */
+  function addCut(): CutResult {
+    const now = videoRef.current?.currentTime ?? time;
+    const { in: i, out: o } = curMarks;
+    if (i == null && o == null) return { status: "need" };
+    const a = Math.max(Math.min(i ?? now, o ?? now), range.start);
+    const b = Math.min(Math.max(i ?? now, o ?? now), range.end);
+    if (b - a < 0.1) return { status: "need" };
+    const list = ownCuts ?? [];
+    if (list.length >= MAX_CUTS) return { status: "full" };
+    if (range.end - range.start - cutLength(normCuts([...list, { start: a, end: b }], range.start, range.end)) < MIN_CLIP) {
+      return { status: "short" };
+    }
+    setCuts((c) => ({ ...c, [cutKey]: [...(c[cutKey] ?? []), { start: a, end: b }] }));
+    setMarks({ key: cutKey, in: null, out: null });
+    // Курсор остался в вырезанном — на паузе показываем первый кадр после куска
+    if (now >= a && now < b) seek(b);
+    return { status: "ok", start: a, end: b };
+  }
+
+  /** «вернуть» и «Отменить»: кусок снова в клипе (i — место в списке вырезок клипа) */
+  function restoreCut(i: number) {
+    setCuts((c) => ({ ...c, [cutKey]: (c[cutKey] ?? []).filter((_, k) => k !== i) }));
   }
 
   useEffect(() => {
@@ -1093,7 +1265,8 @@ export default function Editor() {
   });
 
   /** Настройки рендера клипа [start, end] — одни для «Экспорта» и «Скачать все», чтобы клипы архива
-   *  не отличались от скачанных по одному. Фразы — оригинал или перевод, как сейчас в редакторе */
+   *  не отличались от скачанных по одному. Фразы — оригинал или перевод, как сейчас в редакторе.
+   *  cutList — вырезанные куски клипа (из normCuts) */
   function renderOptions(
     start: number,
     end: number,
@@ -1101,6 +1274,7 @@ export default function Editor() {
     fx: number | null,
     fy: number | null,
     u: EngineUser | null,
+    cutList: Range[],
   ): RenderOptions {
     const src = lang === "orig" ? phrases : (translated[lang] ?? phrases);
     return {
@@ -1131,6 +1305,9 @@ export default function Editor() {
       sfxVolume: s.sfxVolume,
       music: s.music,
       musicVolume: s.musicVolume,
+      voiceVolume: s.voiceVolume,
+      // Секунды с точностью до миллисекунды — как округляет keep_intervals в движке
+      cuts: cutList.map((c): [number, number] => [Math.round(c.start * 1000) / 1000, Math.round(c.end * 1000) / 1000]),
       badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
     };
   }
@@ -1154,7 +1331,7 @@ export default function Editor() {
     try {
       const name = clip ? (hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title).slice(0, 200) : null;
       const { id } = await startRender(job.id, {
-        ...renderOptions(range.start, range.end, hookText, faceX, faceY, u ?? null),
+        ...renderOptions(range.start, range.end, hookText, faceX, faceY, u ?? null, clipCuts),
         name,
       });
       if (exportLimit != null && !exported.includes(key)) setJob((j) => (j ? { ...j, exported: [...(j.exported ?? []), key] } : j));
@@ -1244,10 +1421,13 @@ export default function Editor() {
       const title = hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title;
       const fx = h.faceX ?? job.faceX ?? null;
       const fy = h.faceY ?? job.faceY ?? null;
+      // Клип — с обрезкой и вырезками из «Монтажа», как при экспорте по одному
+      const r = clipRange(h);
+      const cut = normCuts(cuts[String(h.id)], r.start, r.end);
       return {
         h,
         title,
-        opts: { ...renderOptions(h.start, h.end, hooks[`${lang}:${h.id}`] ?? "", fx, fy, u ?? null), name: title.slice(0, 200) },
+        opts: { ...renderOptions(r.start, r.end, hooks[`${lang}:${h.id}`] ?? "", fx, fy, u ?? null, cut), name: title.slice(0, 200) },
       };
     });
     const sig = JSON.stringify(clips.map((c) => c.opts));
@@ -1753,7 +1933,11 @@ export default function Editor() {
                 )}
                 {highlights.map((h, i) => {
                   const on = h.id === selected;
-                  const locked = lockedFor(h.start, h.end);
+                  // Границы и длина — с обрезкой и вырезками из «Монтажа»
+                  const r = clipRange(h);
+                  const cutSec = cutLength(normCuts(cuts[String(h.id)], r.start, r.end));
+                  const edited = Boolean(trims[h.id]) || cutSec > 0;
+                  const locked = lockedFor(r.start, r.end);
                   return (
                     <li key={h.id}>
                       <button
@@ -1768,8 +1952,9 @@ export default function Editor() {
                           <span className={`block text-[15px] leading-snug ${on ? "text-fg" : "text-dim"}`}>
                             {hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
                           </span>
-                          <span className="mt-1 block font-mono text-[11px] text-faint">
-                            {formatTime(h.start)}–{formatTime(h.end)} · {Math.round(h.end - h.start)} {t.sec}
+                          <span className="mt-1 flex items-center gap-1 font-mono text-[11px] text-faint">
+                            {formatTime(r.start)}–{formatTime(r.end)} · {Math.round(r.end - r.start - cutSec)} {t.sec}
+                            {edited && <Scissors className="h-3 w-3 text-signal/80" aria-hidden="true" />}
                           </span>
                         </span>
                         <span
@@ -1885,7 +2070,7 @@ export default function Editor() {
                 onLoaded={() => {
                   const d = videoRef.current?.duration ?? 0;
                   setDuration(Number.isFinite(d) && d > 0 ? d : (job?.duration ?? 0));
-                  if (videoRef.current && clip) videoRef.current.currentTime = clip.start;
+                  if (videoRef.current && clip) videoRef.current.currentTime = range.start;
                 }}
                 onTime={(t) => !playing && setTime(t)}
                 phrase={active}
@@ -1944,6 +2129,22 @@ export default function Editor() {
 
       {/* Таймлайн всего ролика */}
       <div className="shrink-0 border-t border-line bg-panel px-3 pb-3 pt-2 sm:px-4">
+        <MontagePanel
+          clip={Boolean(clip)}
+          start={range.start}
+          end={range.end}
+          kept={range.end - range.start - cutLength(clipCuts)}
+          trimmed={Boolean(clip && trims[clip.id])}
+          marks={curMarks}
+          cuts={(ownCuts ?? []).map((c, i) => ({ ...c, i })).filter((c) => c.end > range.start && c.start < range.end)}
+          onNudge={(edge, d) => onTrim(edge, (edge === "in" ? range.start : range.end) + d)}
+          onReset={resetTrim}
+          onMark={mark}
+          onClearMarks={() => setMarks({ key: cutKey, in: null, out: null })}
+          onCut={addCut}
+          onRestore={restoreCut}
+          onSeek={seek}
+        />
         <div className="mb-2 flex items-center gap-3">
           <button
             onClick={togglePlay}
@@ -1987,28 +2188,47 @@ export default function Editor() {
         >
           <Waveform
             peaks={peaks}
-            highlight={clip && duration ? [[clip.start / duration, clip.end / duration]] : undefined}
+            // Клип подсвечен без вырезанных кусков — они поверх волны штриховкой
+            highlight={
+              clip && duration
+                ? subtractCuts([range], clipCuts).map((r): [number, number] => [r.start / duration, r.end / duration])
+                : undefined
+            }
             className="h-12 w-full text-line-strong"
           />
+          <CutOverlay duration={duration} cuts={clipCuts} marks={curMarks} />
           <div className="relative mt-1 h-5">
-            {highlights.map((h, i) => (
-              <button
-                key={h.id}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => selectClip(h.id)}
-                title={hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
-                className={`absolute top-0 h-full cursor-pointer overflow-hidden rounded-[3px] border px-1 text-left font-mono text-[10px] leading-[18px] transition-colors ${
-                  h.id === selected ? "border-signal bg-signal/20 text-fg" : "border-line bg-raised text-faint hover:text-dim"
-                }`}
-                style={{
-                  left: `${(h.start / (duration || 1)) * 100}%`,
-                  width: `max(18px, calc(${((h.end - h.start) / (duration || 1)) * 100}% - 2px))`,
-                }}
-              >
-                {String(i + 1).padStart(2, "0")}
-              </button>
-            ))}
+            {highlights.map((h, i) => {
+              const r = clipRange(h);
+              return (
+                <button
+                  key={h.id}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => selectClip(h.id)}
+                  title={hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
+                  className={`absolute top-0 h-full cursor-pointer overflow-hidden rounded-[3px] border px-1 text-left font-mono text-[10px] leading-[18px] transition-colors ${
+                    h.id === selected ? "z-[1] border-signal bg-signal/20 text-fg" : "border-line bg-raised text-faint hover:text-dim"
+                  }`}
+                  style={{
+                    left: `${(r.start / (duration || 1)) * 100}%`,
+                    width: `max(18px, calc(${((r.end - r.start) / (duration || 1)) * 100}% - 2px))`,
+                  }}
+                >
+                  {String(i + 1).padStart(2, "0")}
+                </button>
+              );
+            })}
           </div>
+          {clip && duration > 0 && (
+            <TrimHandles
+              track={timelineRef}
+              duration={duration}
+              start={range.start}
+              end={range.end}
+              onTrim={onTrim}
+              onGrab={() => videoRef.current?.pause()}
+            />
+          )}
           <div className="pointer-events-none absolute -top-1 bottom-0 w-px bg-fg" style={{ left: `${playhead * 100}%` }}>
             <div className="absolute -left-[4px] -top-0.5 h-2 w-[9px] rounded-sm bg-fg" />
           </div>

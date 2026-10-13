@@ -108,7 +108,11 @@ export type RecentJob = { id: string; name: string; duration: number; created: n
 export type RenderOptions = {
   start: number;
   end: number;
-  phrases: { words: { text: string; start: number; end: number; filler?: boolean }[]; emoji: string | null }[];
+  /** manual — слово из субтитра, который человек вписал сам: это речь (паузой не вырезается) и не паразит */
+  phrases: {
+    words: { text: string; start: number; end: number; filler?: boolean; manual?: boolean }[];
+    emoji: string | null;
+  }[];
   style: string;
   size: number;
   captionY: number;
@@ -129,6 +133,10 @@ export type RenderOptions = {
   sfxVolume: number;
   music: string | null;
   musicVolume: number;
+  /** Громкость звука самого видео 0–100: 0 — без звука (музыка и эффекты остаются), 100 — как в исходнике */
+  voiceVolume?: number;
+  /** Вырезанные куски клипа — пары [начало, конец] во времени исходника (до 50, внутри клипа): в рилсе их нет */
+  cuts?: [number, number][];
   layout: "single" | "split";
   aspect: Aspect;
   /** Водяной знак по желанию на платном тарифе */
