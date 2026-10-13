@@ -26,6 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import AuthModal from "@/components/AuthModal";
+import BigWordmark from "@/components/BigWordmark";
 import LegalLinks from "@/components/LegalLinks";
 import LangSwitch from "@/components/LangSwitch";
 import { Wordmark } from "@/components/Logo";
@@ -343,6 +344,11 @@ export default function Editor() {
   const inputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const previewBox = useRef<HTMLDivElement>(null);
+  // Ошибка на экране загрузки стоит под формой ссылки — на невысоком экране она за краем: докручиваем к ней
+  const uploadStatus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && stage === "upload") uploadStatus.current?.scrollIntoView({ block: "nearest" });
+  }, [error, stage]);
   // Выбранная надпись — общая для кадра и вкладки «Надписи»; сами надписи хранятся в браузере по проекту
   const ov = useOverlays(job?.id ?? null, overlays, setOverlays);
 
@@ -1854,8 +1860,15 @@ export default function Editor() {
         <TopBar user={user} />
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
         {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
-        <div className="flex flex-1 items-center justify-center px-5 py-16">
+        <div className="flex flex-1 items-center justify-center px-5 py-16 [@media(max-height:760px)]:py-8">
           <div className="w-full max-w-xl">
+            {/* «clipzy» из вырезанных букв на графите, как в подвале лендинга: падают при открытии, привстают,
+                когда несут файл. На невысоком экране — меньше и ближе, чтобы зона загрузки осталась на виду */}
+            <BigWordmark
+              intro="mount"
+              lift={dragOver}
+              className="graphite bw-upload mb-10 sm:mb-12 [@media(max-height:760px)]:mb-6"
+            />
             <div className="flex items-center justify-between gap-4">
               <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.035em] sm:text-[40px]">{t.newProject}</h1>
               <EngineBadge ok={engineOk} wake={wake} />
@@ -1917,13 +1930,14 @@ export default function Editor() {
                   e.preventDefault();
                   setDragOver(true);
                 }}
-                onDragLeave={() => setDragOver(false)}
+                // Ушли с зоны, а не на её иконку или подпись (внутренности и так не ловят мышь — буквы не дёргаются)
+                onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragOver(false);
                   if (engineOk) acceptFile(e.dataTransfer.files[0]);
                 }}
-                className={`mt-8 flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-14 transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                className={`mt-8 flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-14 transition-colors disabled:cursor-wait disabled:opacity-60 [&_*]:pointer-events-none [@media(max-height:760px)]:py-10 ${
                   dragOver ? "border-signal bg-signal/5" : "border-line-strong bg-panel hover:border-dim"
                 }`}
               >
@@ -1990,7 +2004,7 @@ export default function Editor() {
               hidden
               onChange={(e) => acceptFile(e.target.files?.[0])}
             />
-            <p role="status" className="mt-4 flex min-h-5 items-start gap-2 text-sm text-rec">
+            <p ref={uploadStatus} role="status" className="mt-4 flex min-h-5 items-start gap-2 text-sm text-rec">
               {error && <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
               {error}
             </p>

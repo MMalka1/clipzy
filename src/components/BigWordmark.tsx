@@ -125,12 +125,25 @@ const em = (units: number) => `${+(units / 1000).toFixed(3)}em`;
 const toBaseline = (p: Piece) => p.pad[0] + p.ink[2];
 const LINE = Math.max(...PIECES.map(toBaseline));
 
-export default function BigWordmark() {
+/**
+ * intro: "scroll" — буквы падают, когда коллаж въехал в экран (подвал); "mount" — сразу при показе (экран
+ * загрузки редактора: он и так на виду). lift — над окном несут файл: буквы привстают по одной, ждут видео.
+ * className — размер и отступы (font-size задаёт масштаб всего коллажа)
+ */
+export default function BigWordmark({
+  intro = "scroll",
+  lift = false,
+  className = "",
+}: {
+  intro?: "scroll" | "mount";
+  lift?: boolean;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!el || intro === "mount" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const r = el.getBoundingClientRect();
     if (r.top < innerHeight && r.bottom > 0) return; // уже на экране — просто лежит
     el.dataset.armed = ""; // до показа буквы прячем (стили — только без reduced-motion)
@@ -145,10 +158,17 @@ export default function BigWordmark() {
     );
     io.observe(el);
     return () => io.disconnect();
-  }, []);
+  }, [intro]);
 
   return (
-    <div ref={ref} className="bw font-logo font-extrabold" aria-hidden="true">
+    <div
+      ref={ref}
+      className={`bw font-logo font-extrabold ${className}`}
+      // «mount»: падение — сразу в разметке, CSS-анимация с backwards прячет буквы до их очереди (без мигания)
+      data-drop={intro === "mount" ? "" : undefined}
+      data-lift={lift ? "" : undefined}
+      aria-hidden="true"
+    >
       {PIECES.map((p, i) => {
         const [x0, x1, asc, desc] = p.ink;
         const [pt, pr, pb, pl] = p.pad;
