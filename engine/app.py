@@ -1076,6 +1076,10 @@ def link_error_text(e: Exception) -> str:
     if "country" in text or "geo" in text:
         return "Видео недоступно в этой стране. Загрузите файл."
     if "not a bot" in text or "sign in" in text or "login" in text:
+        # YouTube не пускает облачные серверы («подтвердите, что вы не бот») — ни один клиент yt-dlp не проходит,
+        # дело в адресе машины. Говорим, что делать: файл или ссылка с VK Видео / Rutube (их отдают)
+        if "[youtube]" in text:
+            return "YouTube не даёт скачивать видео на наш сервер. Скачайте видео себе и загрузите файлом — или вставьте ссылку с VK Видео или Rutube."
         return "Сайт не отдал видео без входа в аккаунт. Загрузите файл."
     if "unavailable" in text or "removed" in text or "404" in text:
         return "Видео недоступно или удалено."

@@ -27,6 +27,8 @@ EN = {
     "Сайт не отдал видео без входа в аккаунт. Загрузите файл.":
         "The site won't give the video without signing in. Upload the file.",
     "Видео недоступно или удалено.": "The video is unavailable or was removed.",
+    "YouTube не даёт скачивать видео на наш сервер. Скачайте видео себе и загрузите файлом — или вставьте ссылку с VK Видео или Rutube.":
+        "YouTube won't let our server download this video. Download it yourself and upload the file — or paste a VK Video or Rutube link.",
     "Не удалось скачать видео по ссылке. Попробуйте ещё раз или загрузите файл.":
         "Couldn't download the video from the link. Try again or upload the file.",
     "Это плейлист — вставьте ссылку на одно видео.": "That's a playlist — paste a link to a single video.",
