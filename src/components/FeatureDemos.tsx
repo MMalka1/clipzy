@@ -10,6 +10,9 @@ type T = (typeof landing)["ru"]["features"];
 
 const ICONS = [ScanFace, Palette, AudioLines, Languages, Ratio, TextCursorInput];
 
+/** Номер события в монтажном листе (EDL): 001, 002… */
+const evt = (n: number) => String(n).padStart(3, "0");
+
 /**
  * «Что умеет»: четыре главные функции — маленькие работающие демо (чистый CSS, крутятся только на экране),
  * остальные — компактным списком. Демо декоративны (aria-hidden), смысл — в заголовках и тексте.
@@ -152,23 +155,42 @@ export default function FeatureDemos({ t, phrase }: { t: T; phrase: string[] }) 
         ))}
       </div>
 
-      <ul className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-x-10 sm:gap-y-7 md:mt-14 lg:grid-cols-3">
-        {t.items.map(([title, text], i) => {
-          const Icon = ICONS[i % ICONS.length];
-          return (
-            <li key={title} data-reveal="up" style={cssVars({ "--d": `${i * 70}ms` })} className="flex items-start gap-3 sm:gap-4">
-              <span className="blob">
-                <Icon className="h-5 w-5 text-[#17140f]" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="text-[14px] font-bold leading-snug sm:text-[17px]">{title}</h3>
-                {/* описание — с планшета: на телефоне хватает названия */}
-                <p className="mt-1 hidden text-[15px] leading-relaxed text-dim sm:block">{text}</p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {/* Остальное — распечатка монтажного листа (EDL) на фальцованной бумаге: зелёные полосы, перфорация
+          с дырками под тракт принтера, внизу сгиб к следующей странице. Лист выезжает рывками, как из
+          матричного принтера, строки «печатаются» по очереди (см. paper-features.css) */}
+      <div data-reveal="feed" className="edl mt-8 md:mt-14">
+        <div className="edl-sheet">
+          {/* шапка распечатки — декорация: смысл раздела уже в заголовке */}
+          <p className="edl-head" aria-hidden="true">
+            <span>EDL · CLIPZY · {t.title}</span>
+            <span>
+              {evt(1)}—{evt(t.items.length)}
+            </span>
+          </p>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-x-10 sm:gap-y-7 lg:grid-cols-3">
+            {t.items.map(([title, text], i) => {
+              const Icon = ICONS[i % ICONS.length];
+              return (
+                <li key={title} style={cssVars({ "--i": i })} className="edl-row flex items-start gap-3 sm:gap-4">
+                  <span className="blob">
+                    <Icon className="h-5 w-5 text-[#17140f]" aria-hidden="true" />
+                  </span>
+                  <div>
+                    {/* номер события, как в монтажном листе */}
+                    <span className="edl-no" aria-hidden="true">
+                      {evt(i + 1)}
+                    </span>
+                    <h3 className="text-[14px] font-bold leading-snug sm:text-[17px]">{title}</h3>
+                    {/* описание — с планшета: на телефоне хватает названия */}
+                    <p className="mt-1 hidden text-[15px] leading-relaxed text-dim sm:block">{text}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <i className="edl-fold" aria-hidden="true" />
+        </div>
+      </div>
     </>
   );
 }

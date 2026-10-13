@@ -110,40 +110,45 @@ export default function StylePlayground() {
             <span aria-hidden="true">{t.autoHint}</span>
           </Note>
         </div>
-        <div
-          role="radiogroup"
-          aria-label={t.styleAria}
-          className="-mx-5 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 py-3 [mask-image:linear-gradient(90deg,transparent,#000_16px,#000_calc(100%-28px),transparent)] [scrollbar-width:none] md:mx-0 md:mt-4 md:flex-wrap md:gap-y-4 md:overflow-visible md:px-0 md:py-0 md:[mask-image:none]"
-        >
-          {CAPTION_STYLES.map((s, i) => {
-            const picked = !touring && s.id === style; // выбор пользователя
-            const onTour = touring && s.id === shown; // сейчас показывает экскурсия
-            const name = names.styles[s.id];
-            return (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={s.id === style}
-                aria-label={name}
-                onClick={() => {
-                  setStyle(s.id);
-                  setAuto(false);
-                }}
-                className={`relative flex h-14 min-w-[104px] shrink-0 cursor-pointer snap-start items-center justify-center rounded-[10px] bg-[#16130f] px-4 shadow-[0_8px_16px_-10px_rgba(40,25,5,0.6)] transition-transform duration-150 hover:-translate-y-0.5 ${
-                  picked
-                    ? "chip-on rotate-0 scale-105 ring-[3px] ring-rec ring-offset-2 ring-offset-ink"
-                    : onTour
-                      ? "rotate-0 scale-105 outline-2 outline-offset-4 outline-rec outline-dashed"
-                      : TILT[i % TILT.length]
-                }`}
-              >
-                <span className={`cap cap-${s.id} pointer-events-none text-[17px]`} style={vars} aria-hidden="true">
-                  <span className="cap-w on">{name}</span>
-                </span>
-              </button>
-            );
-          })}
+        {/* Лист наклеек: стили — вырубные наклейки на глянцевой подложке (вид — в paper-features.css).
+            Выбранная «отклеена» и обведена ручкой — это и есть отметка выбора вместо прежнего кольца */}
+        <div className="stsheet mt-3 md:mt-4">
+          <div
+            role="radiogroup"
+            aria-label={t.styleAria}
+            className="flex snap-x snap-mandatory scroll-px-6 gap-4 overflow-x-auto px-6 py-5 [mask-image:linear-gradient(90deg,transparent,#000_16px,#000_calc(100%-28px),transparent)] [scrollbar-width:none] md:flex-wrap md:gap-5 md:overflow-visible md:p-0 md:[mask-image:none]"
+          >
+            {CAPTION_STYLES.map((s, i) => {
+              const picked = !touring && s.id === style; // выбор пользователя
+              const onTour = touring && s.id === shown; // сейчас показывает экскурсия
+              const name = names.styles[s.id];
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={s.id === style}
+                  aria-label={name}
+                  onClick={() => {
+                    setStyle(s.id);
+                    setAuto(false);
+                  }}
+                  className={`stk relative flex h-14 min-w-[104px] shrink-0 cursor-pointer snap-start items-center justify-center px-4 transition-transform duration-150 hover:-translate-y-0.5 ${
+                    picked ? "stk-on chip-on rotate-0 scale-105" : onTour ? "stk-tour rotate-0 scale-105" : TILT[i % TILT.length]
+                  }`}
+                >
+                  <span className={`cap cap-${s.id} pointer-events-none text-[17px]`} style={vars} aria-hidden="true">
+                    <span className="cap-w on">{name}</span>
+                  </span>
+                  {/* загнутый уголок и обвод ручкой — рисует CSS */}
+                  <i className="stk-fx" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <p className="stsheet-print" aria-hidden="true">
+            Clipzy · {t.styleAria} · 01—{String(CAPTION_STYLES.length).padStart(2, "0")}
+          </p>
         </div>
 
         <Note className="mt-6 block text-[26px] md:mt-10">{t.colorNote}</Note>
