@@ -29,7 +29,7 @@ import LangSwitch from "@/components/LangSwitch";
 import { Wordmark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import Waveform, { fakePeaks } from "@/components/Waveform";
-import { buildSegment, captionVars, formatTime, segmentText } from "@/lib/captions";
+import { captionVars, formatTime, segmentText } from "@/lib/captions";
 import {
   type Highlight,
   type EngineUser,
@@ -78,6 +78,7 @@ import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
 import Inspector, { DEFAULT_SETTINGS, type Settings } from "./Inspector";
 import Preview, { Outro, previewWidth } from "./Preview";
+import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
@@ -224,6 +225,8 @@ export default function Editor() {
   const [translating, setTranslating] = useState(false);
   const [langError, setLangError] = useState("");
   const [tab, setTab] = useState<"clips" | "text">("clips");
+  // Правка субтитров: фразы текущего языка, отмена, «Вернуть как было» и сохранение правок в браузере
+  const subs = useSubtitleEdits({ jobId: job?.id ?? null, lang, phrases, translated, setPhrases, setTranslated });
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
 
   const [time, setTime] = useState(0);
@@ -509,7 +512,7 @@ export default function Editor() {
     setJob(j);
     setOutro(false); // концовка прошлого проекта не доигрывает поверх нового
     setNoteHidden(false);
-    setPhrases(j.phrases ?? []);
+    setPhrases(subs.adopt(j.id, "orig", j.phrases ?? [])); // с правками, сохранёнными в браузере
     setHighlights(hl);
     setHooks(Object.fromEntries(hl.map((h) => [`orig:${h.id}`, h.title])));
     setLang("orig");
@@ -999,19 +1002,17 @@ export default function Editor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [stage, togglePlay]);
 
-  function editPhrase(id: number, text: string) {
-    const edit = (list: Phrase[]) =>
-      list.map((p) => {
-        if (p.id !== id) return p;
-        const next = buildSegment(p.id, text, p.start, p.end);
-        next.words = next.words.map((w, i) =>
-          p.words[i]?.text === w.text ? { ...w, filler: p.words[i].filler, key: p.words[i].key } : w,
-        );
-        return { ...next, emoji: p.emoji };
-      });
-    if (lang === "orig") setPhrases(edit);
-    else setTranslated((t) => ({ ...t, [lang]: edit(t[lang] ?? []) }));
-  }
+  // Список субтитров перерисовывается только при смене активной фразы, а не на каждом кадре превью, —
+  // ему нужны постоянные колбэки: перемотка через последнюю версию seek и время прямо из плеера
+  const seekLatest = useRef(seek);
+  useEffect(() => {
+    seekLatest.current = seek;
+  });
+  const seekSubs = useCallback((t: number, pause?: boolean) => {
+    if (pause) videoRef.current?.pause(); // свой субтитр вписывают на паузе — иначе он уедет из кадра
+    seekLatest.current(t);
+  }, []);
+  const playerTime = useCallback(() => videoRef.current?.currentTime ?? 0, []);
 
   /* ——— Перевод субтитров ——— */
   const srcLang = job?.language ?? "ru";
@@ -1031,7 +1032,8 @@ export default function Editor() {
     setLangError("");
     try {
       const res = await translateJob(job.id, id);
-      setTranslated((t) => ({ ...t, [id]: res.phrases }));
+      const list = subs.adopt(job.id, id, res.phrases); // правки перевода — поверх того же перевода
+      setTranslated((t) => ({ ...t, [id]: list }));
       setHooks((h) => ({
         ...Object.fromEntries(Object.entries(res.titles).map(([k, v]) => [`${id}:${k}`, v])),
         ...h,
@@ -1804,61 +1806,22 @@ export default function Editor() {
                 )}
               </ul>
             ) : (
-              captionPhrases.map((p) => {
-                const on = active?.id === p.id;
-                return (
-                  <div
-                    key={p.id}
-                    className={`relative flex gap-3 border-b border-line px-4 py-2.5 transition-colors ${on ? "bg-panel" : ""}`}
-                  >
-                    {on && <span className="absolute inset-y-0 left-0 w-0.5 bg-signal" aria-hidden="true" />}
-                    <button
-                      onClick={() => seek(p.start + 0.01)}
-                      className={`shrink-0 cursor-pointer pt-[3px] font-mono text-[11px] transition-colors hover:text-signal ${
-                        on ? "text-fg" : "text-faint"
-                      }`}
-                      aria-label={t.jumpTo(formatTime(p.start))}
-                    >
-                      {formatTime(p.start)}
-                    </button>
-                    <label className="sr-only" htmlFor={`ph-${p.id}`}>
-                      {t.phraseText(formatTime(p.start))}
-                    </label>
-                    <div className="min-w-0 flex-1">
-                      <textarea
-                        id={`ph-${p.id}`}
-                        value={segmentText(p)}
-                        onChange={(e) => editPhrase(p.id, e.target.value)}
-                        rows={1}
-                        className={`field-sizing-content w-full resize-none bg-transparent text-[15px] leading-relaxed outline-none focus:text-fg ${
-                          on ? "text-fg" : "text-dim"
-                        }`}
-                      />
-                      {p.words.some((w) => (w.p ?? 1) < 0.45 && !w.filler) && (
-                        <p className="mt-0.5 text-[11px] text-signal/80">
-                          {t.checkWords}{" "}
-                          {p.words
-                            .filter((w) => (w.p ?? 1) < 0.45 && !w.filler)
-                            .map((w) => w.text)
-                            .join(", ")}
-                        </p>
-                      )}
-                      {s.removeFillers && p.words.some((w) => w.filler) && (
-                        <p className="mt-0.5 text-[11px] text-faint">
-                          {t.willCut}{" "}
-                          {p.words
-                            .filter((w) => w.filler)
-                            .map((w, i) => (
-                              <s key={i} className="mr-1 decoration-rec">
-                                {w.text}
-                              </s>
-                            ))}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+              <PhraseList
+                list={subs.list}
+                rangeStart={range.start}
+                rangeEnd={range.end}
+                duration={duration || job?.duration || 0}
+                activeId={active?.id ?? null}
+                playing={playing}
+                removeFillers={s.removeFillers}
+                edited={subs.edited}
+                canUndo={subs.canUndo}
+                onChange={subs.change}
+                onUndo={subs.undo}
+                onReset={subs.reset}
+                onSeek={seekSubs}
+                now={playerTime}
+              />
             )}
           </div>
         </section>
