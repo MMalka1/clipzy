@@ -19,6 +19,12 @@ const ru = {
     pop: "Одно слово",
     mrbeast: "Жирный",
     gradient: "Градиент",
+    highlight: "Хайлайт",
+    extrude: "Объём",
+    glitch: "Глитч",
+    news: "Новости",
+    sketch: "Скетч",
+    terminal: "Терминал",
   } satisfies Record<CaptionStyleId, string>,
   // по значению цвета (null — «как в стиле»)
   accents: {
@@ -58,6 +64,12 @@ const en: typeof ru = {
     pop: "One word",
     mrbeast: "Bold",
     gradient: "Gradient",
+    highlight: "Highlight",
+    extrude: "3D",
+    glitch: "Glitch",
+    news: "News",
+    sketch: "Sketch",
+    terminal: "Terminal",
   },
   accents: {
     default: "Style default",

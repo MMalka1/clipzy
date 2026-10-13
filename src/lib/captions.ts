@@ -19,6 +19,13 @@ export const CAPTION_STYLES = [
   { id: "pop", name: "Одно слово" },
   { id: "mrbeast", name: "Жирный" },
   { id: "gradient", name: "Градиент" },
+  // Вторая часть: вид — в caption-styles-extra.css, в движке — те же id в STYLES
+  { id: "highlight", name: "Хайлайт" },
+  { id: "extrude", name: "Объём" },
+  { id: "glitch", name: "Глитч" },
+  { id: "news", name: "Новости" },
+  { id: "sketch", name: "Скетч" },
+  { id: "terminal", name: "Терминал" },
 ] as const;
 
 export type CaptionStyleId = (typeof CAPTION_STYLES)[number]["id"];

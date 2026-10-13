@@ -10,6 +10,7 @@
 @import "./paper-features.css";
 @import "./paper-final.css";
 @import "./paper-pages.css";
+@import "./caption-styles-extra.css";
 
 @theme {
   --color-ink: #0b0b0b;

@@ -27,7 +27,9 @@ function frameAt(phrases: string[][], pos: number) {
 // Наклейки чуть вразнобой — как налеплены руками
 const TILT = ["-rotate-2", "rotate-1", "-rotate-1", "rotate-2", "rotate-0", "-rotate-[1.5deg]"];
 // Экскурсия по самым непохожим стилям, пока посетитель ничего не трогал
-const TOUR: CaptionStyleId[] = ["beat", "box", "neon", "comic", "typewriter", "marker", "mrbeast", "gradient", "glass", "pop"];
+const TOUR: CaptionStyleId[] = [
+  "beat", "box", "highlight", "neon", "comic", "news", "typewriter", "marker", "extrude", "mrbeast", "gradient", "sketch", "glass", "pop",
+];
 
 export default function StylePlayground() {
   const locale = useLocale();
