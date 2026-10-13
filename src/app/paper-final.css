@@ -1,1 +1,383 @@
 /* Бумажный стол монтажёра: final — стили этого слоя (подключены в globals.css) */
+
+/* Финал и навигация по краю: грифельная хлопушка с мелом на вызывном листе, флажки-закладки у правого края
+   экрана, «высокая печать» у заголовков разделов. Всё декоративное — aria-hidden и без pointer-events;
+   базовые стили — финальный кадр (так видят без JS и с reduced-motion), движение — только transform/opacity.
+   Текстуры — статичные SVG-картинки (браузер растрирует их один раз), без filter на больших площадях. */
+
+:root {
+  /* Матовая грифельная доска: мелкое светлое зерно — как у сланца, стёртого тряпкой */
+  --slate-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.93  0 0 0 0 0.95  0 0 0 0 0.96  0 0 0 0.12 -0.03'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+  /* Следы губки: размытые дуги, а внутри — полосы вдоль движения руки (шум, вытянутый по горизонтали) */
+  --slate-smudge: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 420' preserveAspectRatio='none'><filter id='e' x='-30%' y='-30%' width='160%' height='160%'><feTurbulence type='fractalNoise' baseFrequency='0.004 0.05' numOctaves='3' seed='8' result='t'/><feColorMatrix in='t' values='0 0 0 0 0.95  0 0 0 0 0.96  0 0 0 0 0.97  0 0 0 2.6 -0.95' result='s'/><feGaussianBlur in='SourceGraphic' stdDeviation='20' result='b'/><feComposite in='s' in2='b' operator='in'/></filter><g filter='url(%23e)' fill='none' stroke='%23fff' stroke-linecap='round'><path d='M300 120 Q 460 30 610 110' stroke-width='86' stroke-opacity='.17'/><path d='M30 300 Q 180 220 330 310' stroke-width='74' stroke-opacity='.13'/><path d='M410 360 Q 520 312 620 372' stroke-width='54' stroke-opacity='.11'/></g></svg>");
+  /* Недотёртые палочки — счёт прошлых дублей: этот — «последний» */
+  --slate-tally: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 80'><g fill='none' stroke='%23f7f3ea' stroke-opacity='.085' stroke-width='3.4' stroke-linecap='round'><path d='M16 16 Q 13 40 14 64'/><path d='M31 13 Q 30 40 29 65'/><path d='M46 16 Q 44 40 44 63'/><path d='M61 14 Q 60 40 58 64'/><path d='M6 52 Q 36 40 70 22'/><path d='M90 17 Q 88 40 88 62'/><path d='M105 15 Q 104 40 103 63'/></g></svg>");
+  /* Мел ложится не везде: мелкие проплешины там, где доска «провалилась» под палочкой. Маска, не filter */
+  --chalk-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><filter id='c' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='1.1 0.7' numOctaves='2' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 8 -2.3'/></filter><rect width='100%' height='100%' filter='url(%23c)'/></svg>");
+  /* Зерно молочной бумаги для бланка */
+  --sheet-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.38  0 0 0 0 0.26  0 0 0 0.16 -0.02'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>");
+}
+
+/* ═══════════ Хлопушка: грифельная доска ═══════════
+   Вместо плоского почти-чёрного — матовый сланец с холодным отливом: зерно, следы губки и тень мела у нижнего
+   края (там лежит пыль). Контраст текста не страдает: следы дают плюс 3–5% светлоты, текст молочный */
+.clap-slate {
+  background:
+    var(--slate-grain) 0 0 / 180px 180px,
+    var(--slate-smudge) 0 0 / 100% 100% no-repeat,
+    linear-gradient(0deg, rgb(247 243 234 / 0.07), transparent 34px),
+    radial-gradient(ellipse 90% 70% at 40% 35%, rgb(255 255 255 / 0.035), transparent 70%),
+    #22272a;
+}
+/* Шире телефона справа внизу есть пустое место — там недотёртый счёт дублей */
+@media (min-width: 640px) {
+  .clap-slate {
+    background:
+      var(--slate-grain) 0 0 / 180px 180px,
+      var(--slate-tally) right 7% bottom 15% / 132px 70px no-repeat,
+      var(--slate-smudge) 0 0 / 100% 100% no-repeat,
+      linear-gradient(0deg, rgb(247 243 234 / 0.07), transparent 34px),
+      radial-gradient(ellipse 90% 70% at 40% 35%, rgb(255 255 255 / 0.035), transparent 70%),
+      #22272a;
+  }
+}
+
+/* Значения сцены и дубля — мелом: молочный, с проплешинами и лёгкой пыльной каймой.
+   text-shadow — не filter: кайма рисуется вместе с буквами и тоже попадает под маску */
+.clap-chalk {
+  color: var(--color-milk);
+  text-shadow:
+    0 0 1px rgb(247 243 234 / 0.45),
+    0.4px 0.3px 0 rgb(247 243 234 / 0.25);
+  -webkit-mask: var(--chalk-grain) 0 0 / 72px 72px;
+  mask: var(--chalk-grain) 0 0 / 72px 72px;
+}
+/* у каждой графы свой кусок зерна — иначе проплешины повторялись бы в одних и тех же местах букв */
+.clap div:nth-child(2) > .clap-chalk {
+  -webkit-mask-position: 31px 17px;
+  mask-position: 31px 17px;
+}
+.clap div:nth-child(3) > .clap-chalk {
+  -webkit-mask-position: 53px 41px;
+  mask-position: 53px 41px;
+}
+
+/* ═══════════ Вызывной лист под доской ═══════════
+   Бланк лежит под хлопушкой под другим углом: виден низ с заполненными на машинке графами, а на компьютере ещё
+   и левое поле с дырками от дырокола. На телефоне лист шире доски всего на пару пикселей — поля 20px хватает.
+   У листа и флажка нет z-index: они и доска ложатся друг на друга по порядку в разметке */
+.callsheet {
+  position: absolute;
+  inset: 48px -6px -118px;
+  rotate: 1.6deg;
+  border-radius: 2px;
+  background:
+    var(--sheet-grain) 0 0 / 160px 160px,
+    linear-gradient(172deg, #fbf8f1 0%, var(--color-milk) 60%, #f1ebdd 100%);
+  box-shadow:
+    0 1px 1px rgb(60 40 10 / 0.12),
+    0 3px 6px -3px rgb(60 40 10 / 0.16),
+    0 22px 40px -24px rgb(60 40 10 / 0.5);
+  pointer-events: none;
+}
+.callsheet-form {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0 70px 12px 14px; /* справа — место под флажок, который торчит из-под доски вниз */
+}
+/* Типографский бланк: графы с подписями мелким кеглем, линейки — бледной краской */
+.callsheet-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid #cfc5b2;
+}
+.callsheet-rows > div {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid #cfc5b2;
+}
+.callsheet-rows > div:nth-child(odd) {
+  border-right: 1px solid #cfc5b2;
+}
+.callsheet-rows > div:nth-child(even) {
+  padding-left: 9px;
+}
+.callsheet-rows dt {
+  font:
+    600 9px/1.2 var(--font-mono),
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #645d50;
+}
+/* Значения напечатаны на машинке поверх бланка: строка чуть съехала, краска — с лёгким ореолом */
+.callsheet-rows dd {
+  margin-top: 2px;
+  font:
+    500 12.5px/1.25 var(--font-mono),
+    monospace;
+  color: #24211c;
+  text-shadow: 0 0 0.6px rgb(36 33 28 / 0.55);
+  white-space: nowrap;
+  translate: 2px 0.5px;
+  rotate: -0.4deg;
+}
+.callsheet-rows > div:nth-child(2n) dd {
+  translate: -1px -0.5px;
+  rotate: 0.3deg;
+}
+/* Правка красной ручкой поверх машинописи: зачёркнуто одной линией, новое время — от руки, чуть выше строки */
+.callsheet-struck {
+  text-decoration-line: line-through;
+  text-decoration-color: var(--color-rec);
+  text-decoration-thickness: 1.6px;
+}
+.callsheet-fix {
+  display: inline-block;
+  margin-left: 2px;
+  font:
+    700 19px/1 var(--font-hand),
+    cursive;
+  color: var(--color-rec);
+  text-shadow: none;
+  rotate: -6deg;
+  translate: 0 -3px;
+}
+.callsheet-foot {
+  margin-top: 6px;
+  font:
+    600 9px/1.2 var(--font-mono),
+    monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #645d50;
+}
+@media (min-width: 768px) {
+  .callsheet {
+    inset: 64px -22px -112px -48px;
+    rotate: 2deg;
+  }
+  /* Дырки от дырокола на левом поле: сквозь них виден стол, верхний край отверстия — в тени */
+  .callsheet::before {
+    content: "";
+    position: absolute;
+    left: 15px;
+    top: 24%;
+    width: 15px;
+    height: 44%;
+    background:
+      radial-gradient(circle at 50% 46%, #e7e0d1 0 5.2px, #c9bfac 6.4px, transparent 7.1px) top / 15px 15px no-repeat,
+      radial-gradient(circle at 50% 46%, #e7e0d1 0 5.2px, #c9bfac 6.4px, transparent 7.1px) bottom / 15px 15px no-repeat;
+  }
+  .callsheet-form {
+    padding: 0 70px 14px 64px;
+  }
+  .callsheet-rows {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .callsheet-rows > div,
+  .callsheet-rows > div:nth-child(even) {
+    padding: 6px 10px 6px 10px;
+  }
+  .callsheet-rows > div:first-child {
+    padding-left: 0;
+  }
+  .callsheet-rows > div:not(:last-child) {
+    border-right: 1px solid #cfc5b2;
+  }
+  .callsheet-rows dd {
+    font-size: 13.5px;
+  }
+}
+
+/* ——— Жёлтый флажок-закладка: прилеплен к бланку и торчит из-под доски ———
+   Как настоящий: прозрачная плёнка, под доской она бледнее, у кончика — сплошной цвет и надпись ручкой.
+   На телефоне и планшете торчит вниз (справа от доски поля нет), с ноутбука — вправо, под другим углом, чем лист */
+.callsheet-flag {
+  position: absolute;
+  right: 22px;
+  bottom: -60px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 36px;
+  height: 128px;
+  padding-block-end: 10px;
+  writing-mode: vertical-rl;
+  rotate: 7deg;
+  border-radius: 1px 1px 3px 3px;
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 0.22), transparent 30%, transparent 75%, rgb(120 90 0 / 0.08)),
+    linear-gradient(180deg, rgb(249 220 12 / 0.45), rgb(249 220 12 / 0.55) 46%, rgb(249 220 12 / 0.95) 52%, #f5d40c);
+  box-shadow:
+    0 1px 1px rgb(60 40 10 / 0.2),
+    0 6px 10px -6px rgb(60 40 10 / 0.45);
+  font:
+    600 21px/1 var(--font-hand),
+    cursive;
+  color: var(--color-pen);
+  pointer-events: none;
+}
+@media (min-width: 1024px) {
+  /* флажок ушёл вправо — графам бланка больше не нужно уступать ему место */
+  .callsheet-form {
+    padding-right: 30px;
+  }
+  .callsheet-flag {
+    right: -78px;
+    bottom: auto;
+    top: 61%;
+    width: 156px;
+    height: 38px;
+    padding-block-end: 0;
+    padding-inline-end: 14px;
+    writing-mode: horizontal-tb;
+    rotate: -8deg;
+    border-radius: 1px 3px 3px 1px;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.22), transparent 30%, transparent 75%, rgb(120 90 0 / 0.08)),
+      linear-gradient(90deg, rgb(249 220 12 / 0.45), rgb(249 220 12 / 0.55) 46%, rgb(249 220 12 / 0.95) 52%, #f5d40c);
+    font-size: 22px;
+  }
+}
+
+/* Появление: лист подсовывают под доску, флажок вытягивают из-под неё уже после хлопка */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .motion [data-reveal="callsheet"]:not([data-shown]) {
+    transform: translate(-26px, 34px) rotate(-2.5deg);
+  }
+  .motion [data-reveal="callsheet-flag"]:not([data-shown]) {
+    transform: translateY(-58px);
+  }
+}
+@media screen and (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .motion [data-reveal="callsheet-flag"]:not([data-shown]) {
+    transform: translateX(-74px);
+  }
+}
+
+/* ═══════════ Высокая печать у заголовков разделов ═══════════
+   Буквы будто вдавлены в крафт: по нижней кромке — светлый край в 1px, где свет ловит стенку оттиска.
+   Только на светлой бумаге: на графите и на хлопушке светлая кромка дала бы ореол; у h1 в шапке — свой субтитр */
+.paper main section h2:not(:where(.graphite, .clap) *) {
+  text-shadow: 0 1px 0 rgb(255 252 244 / 0.85);
+}
+
+/* ═══════════ Флажки-закладки у правого края экрана (IndexFlags, только с 1280px) ═══════════
+   Пять полупрозрачных флажков прилеплены к краю страницы. Торчат ровно на ширину правого поля (колонка —
+   64rem), минус запас на полосу прокрутки и на то, что флажок текущего раздела выдвинут ещё на 14px:
+   так они не ложатся на текст. Узкое поле — видно только начало флажка, целиком он выезжает при наведении/фокусе */
+.flags {
+  --flag-w: 136px;
+  --flag-peek: clamp(30px, calc((100vw - 64rem) / 2 - 34px), calc(var(--flag-w) - 16px));
+  position: fixed;
+  z-index: 30; /* под шапкой (40), баннерами и окнами */
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+  pointer-events: none; /* сама полоска прозрачна для кликов — ловят только флажки */
+}
+.flags ol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+}
+.flag-link {
+  --x: calc(var(--flag-w) - var(--flag-peek));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: var(--flag-w);
+  height: 34px;
+  padding-left: 15px;
+  font:
+    600 10.5px/1 var(--font-mono),
+    monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #17140f;
+  border-radius: 2px 0 0 2px;
+  /* кончик — сплошной цвет, дальше прозрачная плёнка; у края экрана — клеевая полоса, она бледнее */
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.3), transparent 28%, transparent 78%, rgb(90 70 20 / 0.07)),
+    linear-gradient(90deg, rgb(var(--tip)) 0 6px, rgb(var(--tone) / 0.94) 6px calc(100% - 34px), rgb(var(--tone) / 0.6) calc(100% - 30px));
+  box-shadow:
+    0 1px 1px rgb(60 40 10 / 0.16),
+    0 7px 12px -7px rgb(60 40 10 / 0.42),
+    inset 0 0 0 1px rgb(60 40 10 / 0.05);
+  transform: translateX(var(--x));
+  pointer-events: auto;
+}
+.flag-no {
+  font-weight: 800;
+  color: #4a4438;
+}
+.flag-link[aria-current] {
+  --x: calc(var(--flag-w) - var(--flag-peek) - 14px);
+  box-shadow:
+    0 1px 1px rgb(60 40 10 / 0.2),
+    0 10px 16px -8px rgb(60 40 10 / 0.5),
+    inset 0 0 0 1px rgb(60 40 10 / 0.06);
+}
+.flag-link[aria-current] .flag-no {
+  color: #17140f;
+}
+/* наведение и фокус — флажок выезжает целиком: подпись читается при любой ширине поля */
+.flag-link:is(:hover, :focus-visible) {
+  --x: 0px;
+}
+/* Пять цветов канцелярских флажков, приглушённых под бумагу; каждый приклеен чуть криво */
+.flags li:nth-child(1) .flag-link {
+  --tone: 247 223 96;
+  --tip: 240 196 0;
+  rotate: -1.6deg;
+}
+.flags li:nth-child(2) .flag-link {
+  --tone: 218 239 128;
+  --tip: 176 214 40;
+  rotate: 1.1deg;
+}
+.flags li:nth-child(3) .flag-link {
+  --tone: 251 248 240;
+  --tip: 214 204 186;
+  rotate: -0.6deg;
+}
+.flags li:nth-child(4) .flag-link {
+  --tone: 245 204 211;
+  --tip: 232 150 166;
+  rotate: 1.5deg;
+}
+.flags li:nth-child(5) .flag-link {
+  --tone: 206 216 255;
+  --tip: 128 156 255;
+  rotate: -1.1deg;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .flag-link {
+    transition: transform 0.4s var(--ease-spring);
+    /* при загрузке флажки по одному прилепляют к краю */
+    animation: flag-in 0.75s var(--ease-spring) backwards;
+  }
+  .flags li:nth-child(1) .flag-link {
+    animation-delay: 0.5s;
+  }
+  .flags li:nth-child(2) .flag-link {
+    animation-delay: 0.58s;
+  }
+  .flags li:nth-child(3) .flag-link {
+    animation-delay: 0.66s;
+  }
+  .flags li:nth-child(4) .flag-link {
+    animation-delay: 0.74s;
+  }
+  .flags li:nth-child(5) .flag-link {
+    animation-delay: 0.82s;
+  }
+}
+@keyframes flag-in {
+  from {
+    transform: translateX(calc(var(--flag-w) + 10px));
+  }
+}
