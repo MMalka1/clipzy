@@ -94,6 +94,8 @@ import MontagePanel, {
 } from "./MontagePanel";
 import Preview, { Outro, previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
+import OverlayLayer from "./OverlayLayer";
+import OverlayPanel, { OverlayTabLabel, useOverlays } from "./OverlayPanel";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
@@ -304,7 +306,7 @@ export default function Editor() {
   const [translated, setTranslated] = useState<Record<string, Phrase[]>>({});
   const [translating, setTranslating] = useState(false);
   const [langError, setLangError] = useState("");
-  const [tab, setTab] = useState<"clips" | "text">("clips");
+  const [tab, setTab] = useState<"clips" | "text" | "overlays">("clips");
   // Правка субтитров: фразы текущего языка, отмена, «Вернуть как было» и сохранение правок в браузере
   const subs = useSubtitleEdits({ jobId: job?.id ?? null, lang, phrases, translated, setPhrases, setTranslated });
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
@@ -339,6 +341,8 @@ export default function Editor() {
   const inputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const previewBox = useRef<HTMLDivElement>(null);
+  // Выбранная надпись — общая для кадра и вкладки «Надписи»; сами надписи хранятся в браузере по проекту
+  const ov = useOverlays(job?.id ?? null, overlays, setOverlays);
 
   const set = useCallback((patch: Partial<Settings>) => setS((prev) => ({ ...prev, ...patch })), []);
   const vars = useMemo(() => captionVars(s.accent, s.textColor), [s.accent, s.textColor]);
@@ -2127,6 +2131,7 @@ export default function Editor() {
               [
                 ["clips", t.tabClips(highlights.length)],
                 ["text", t.tabText],
+                ["overlays", <OverlayTabLabel key="overlays" count={overlays.length} />],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -2236,6 +2241,23 @@ export default function Editor() {
                   </li>
                 )}
               </ul>
+            ) : tab === "overlays" ? (
+              <OverlayPanel
+                overlays={overlays}
+                selected={ov.selected}
+                onSelect={ov.select}
+                onAdd={ov.add}
+                onChange={ov.update}
+                onRemove={ov.remove}
+                onDuplicate={ov.duplicate}
+                rangeStart={range.start}
+                rangeEnd={range.end}
+                intervals={intervals}
+                duration={duration || job?.duration || 0}
+                now={playerTime}
+                onSeek={seekSubs}
+                accent={s.accent}
+              />
             ) : (
               <PhraseList
                 list={subs.list}
@@ -2263,10 +2285,10 @@ export default function Editor() {
             ref={previewBox}
             className={
               s.aspect === "16:9"
-                ? "aspect-video w-full max-w-[880px] max-lg:max-w-full"
+                ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-full"
                 : s.aspect === "1:1"
-                  ? "aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-[440px] max-lg:max-w-full"
-                  : "aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[560px] max-lg:max-w-full"
+                  ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-[440px] max-lg:max-w-full"
+                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[560px] max-lg:max-w-full"
             }
           >
             {videoUrl && (
@@ -2311,6 +2333,25 @@ export default function Editor() {
                   />
                 )}
               </Preview>
+            )}
+            {videoUrl && (
+              <OverlayLayer
+                overlays={overlays}
+                selected={ov.selected}
+                onSelect={(id, fromPreview) => {
+                  ov.select(id);
+                  if (id && fromPreview) setTab("overlays"); // взяли надпись на кадре — рядом её настройки
+                }}
+                onChange={ov.update}
+                time={time}
+                intervals={intervals}
+                canvas={canvas}
+                hidden={outro}
+                onGrab={() => videoRef.current?.pause()}
+                removed={ov.removed}
+                onUndo={ov.undoRemove}
+                accent={s.accent}
+              />
             )}
           </div>
         </section>
