@@ -5,6 +5,11 @@
 @import "./paper-stationery.css";
 @import "./paper-physics.css";
 @import "./paper-labels.css";
+@import "./paper-brand.css";
+@import "./paper-example.css";
+@import "./paper-features.css";
+@import "./paper-final.css";
+@import "./paper-pages.css";
 
 @theme {
   --color-ink: #0b0b0b;
