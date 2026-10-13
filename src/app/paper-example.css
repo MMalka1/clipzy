@@ -1,1 +1,434 @@
 /* Бумажный стол монтажёра: example — стили этого слоя (подключены в globals.css) */
+
+/* «Было → стало» в музейном паспарту, пример с рамкой (восковой карандаш и скобы), ролик «как это работает»
+   в фотоуголках. Всё декоративное — aria-hidden и не ловит указатель. Базовые стили — финальный кадр
+   (так видят без JS и с reduced-motion); движение — только transform/opacity и рисование штриха.
+   Файл подключён раньше основных правил globals.css, поэтому то, что там уже задано (.excut-face, .tape),
+   перебиваем более точным селектором, а не порядком. */
+
+:root {
+  /* Восковой карандаш по глянцу ложится не сплошь: мелкие пропуски. Статичная SVG-маска —
+     браузер растрирует её один раз, а не на каждом кадре, как было бы с filter */
+  --wax-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><filter id='w' x='0' y='0' width='100%' height='100%' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='1.3 0.75' numOctaves='2' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  11 0 0 0 -2.95'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>");
+  /* Волокна картона и крафта: мелкое тёплое зерно поверх заливки */
+  --board-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.8 0.5' numOctaves='2' seed='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.42  0 0 0 0 0.33  0 0 0 0 0.2  0 0 0 0.16 0'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
+  /* Перфорация склеечного скотча: окошко с блестящим срезом, сквозь него видно кадр без плёнки */
+  --splice-hole: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='5' height='12'><rect x='0.4' y='3' width='4.2' height='6' rx='1.2' fill='rgba(12,10,6,0.42)' stroke='rgba(255,255,255,0.62)' stroke-width='0.7'/></svg>");
+}
+
+/* ═══════════ «Было → стало»: паспарту ═══════════
+   Как гравюра в музее: кремовый картон, окно в нём вырезано под 45°. На срезе видна светлая сердцевина картона:
+   нижний срез смотрит на свет и почти белый, верхний — в тени. Сам кадр лежит под картоном, на него падает
+   тень от края окна. Нижнее поле шире боковых — так оформляют работы, чтобы картинка на глаз не «съезжала» вниз */
+.ba-mat {
+  position: relative;
+  padding: 10px 10px 14px;
+  border-radius: 2px;
+  background:
+    var(--board-grain) 0 0 / 180px 180px,
+    linear-gradient(168deg, #fbf8f0 0%, #f8f3e8 45%, #f3ecde 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -1px 0 rgba(120, 95, 55, 0.12),
+    0 0 0 1px rgba(120, 95, 55, 0.1),
+    0 2px 3px rgba(60, 40, 10, 0.1),
+    0 16px 26px -16px rgba(60, 40, 10, 0.4),
+    0 44px 70px -42px rgba(60, 40, 10, 0.55);
+}
+@media (min-width: 640px) {
+  .ba-mat {
+    padding: 26px 26px 50px;
+  }
+}
+@media (min-width: 1024px) {
+  .ba-mat {
+    padding: 34px 34px 62px;
+  }
+}
+/* Скошенный срез окна: у рамки с разноцветными сторонами углы сходятся под 45° — ровно как у срезанного картона */
+.ba-bevel {
+  position: relative;
+  border: 3px solid;
+  border-color: #d3c6aa #f9f5ec #fffefb #e5dbc8;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); /* кромка, где нож вошёл в картон, ловит свет */
+}
+@media (min-width: 640px) {
+  .ba-bevel {
+    border-width: 5px;
+  }
+}
+@media (min-width: 1024px) {
+  .ba-bevel {
+    border-width: 6px;
+  }
+}
+/* Тень картона на кадре: сверху гуще (свет сверху), по бокам — чуть-чуть. Сквозь неё тянут ручку */
+.ba-bevel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 4px 6px -3px rgba(30, 20, 5, 0.55),
+    inset 3px 0 4px -3px rgba(30, 20, 5, 0.35),
+    inset -2px 0 3px -2px rgba(30, 20, 5, 0.25),
+    inset 0 0 0 1px rgba(30, 20, 5, 0.3);
+}
+
+/* Подписи «до / после» — наклейки с этикет-пистолета (.dymo из paper-film.css). Внутри кадра им тесно,
+   поэтому лента мельче; размер на sm задаём здесь же — наш селектор точнее, чем медиа-правило .dymo */
+.ba-tag {
+  pointer-events: none;
+}
+.ba-tag .dymo {
+  padding: 4px 8px 3px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+@media (min-width: 640px) {
+  .ba-tag .dymo {
+    padding: 5px 11px 4px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+}
+/* «После» — на жёлтой ленте: жёлтое на сайте = то, что вырезал Clipzy. Буквы тёмные, выдавлены в ленту */
+.ba-tag .dymo-signal {
+  color: #17140f;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.45),
+    0 -1px 0 rgba(110, 85, 0, 0.3);
+}
+.ba-tag .dymo-signal::before {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.04) 42%, rgba(120, 90, 0, 0.2)),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px),
+    var(--color-signal);
+}
+
+/* ——— Ручка: полоска прозрачного склеечного скотча ———
+   Таким скотчем на монтажном столе склеивают плёнку встык — тут встык склеены «до» и «после».
+   Лента почти прозрачная (кадр под ней виден), по краям — перфорация, по центру — жёлтая линия реза.
+   Без filter и blur: под лентой может оказаться видео */
+.ba-splice {
+  position: absolute;
+  inset-block: 0;
+  width: 22px;
+  translate: -50% 0;
+  pointer-events: none;
+  background:
+    var(--splice-hole) left 2px top 0 / 5px 12px repeat-y,
+    var(--splice-hole) right 2px top 6px / 5px 12px repeat-y,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.07) 24%, rgba(255, 255, 255, 0.13) 50%, rgba(255, 255, 255, 0.06) 76%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    inset 1px 0 rgba(255, 255, 255, 0.55),
+    inset -1px 0 rgba(255, 255, 255, 0.5),
+    0 0 0 0.5px rgba(0, 0, 0, 0.35),
+    2px 0 6px -2px rgba(0, 0, 0, 0.35);
+}
+/* жёлтая линия реза */
+.ba-splice::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 3px;
+  translate: -50% 0;
+  background: var(--color-signal);
+  box-shadow: 0 0 0 0.5px rgba(23, 20, 15, 0.35);
+}
+/* блики на плёнке скотча: свет ложится полосами, лента чуть неровно прижата */
+.ba-splice::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0 14%,
+    rgba(255, 255, 255, 0.2) 24%,
+    transparent 36% 62%,
+    rgba(255, 255, 255, 0.14) 74%,
+    transparent 84%
+  );
+}
+@media (min-width: 640px) {
+  .ba-splice {
+    width: 28px;
+    background:
+      var(--splice-hole) left 3px top 0 / 5px 12px repeat-y,
+      var(--splice-hole) right 3px top 0 / 5px 12px repeat-y,
+      linear-gradient(90deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.07) 24%, rgba(255, 255, 255, 0.13) 50%, rgba(255, 255, 255, 0.06) 76%, rgba(255, 255, 255, 0.22));
+  }
+}
+
+/* ——— Карандашом на нижнем поле, как на авторском оттиске: номер тиража и подпись ———
+   На телефоне поле узкое — не показываем. Цвет графита — 5:1 к картону */
+.ba-pencil {
+  position: absolute;
+  inset-inline: 26px;
+  bottom: 15px;
+  display: none;
+  align-items: baseline;
+  justify-content: space-between;
+  color: #67615a;
+  font-family: var(--font-hand);
+  font-size: 19px;
+  line-height: 1;
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .ba-pencil {
+    display: flex;
+  }
+}
+@media (min-width: 1024px) {
+  .ba-pencil {
+    inset-inline: 34px;
+    bottom: 20px;
+    font-size: 21px;
+  }
+}
+.ba-pencil-ed {
+  letter-spacing: 0.04em;
+  rotate: -1deg;
+}
+.ba-pencil-sig {
+  position: relative;
+  padding-right: 6px;
+  rotate: -3deg;
+}
+.ba-pencil-sig svg {
+  position: absolute;
+  left: -6px;
+  right: 0;
+  bottom: -7px;
+  width: calc(100% + 10px);
+  height: 8px;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* подпись не «всплывает», а пишется — прозрачность у обёртки не трогаем */
+  .motion .ba-pencil[data-reveal]:not([data-shown]) {
+    opacity: 1;
+  }
+  .ba-pencil .note-write {
+    --write-delay: 450ms;
+  }
+  .ba-pencil .hand-draw {
+    --draw-delay: 1100ms;
+  }
+}
+
+/* ═══════════ «Вот как это выглядит»: восковой карандаш и скобы ═══════════ */
+
+/* Белая пунктирная рамка вокруг лица больше не нужна — лицо обведено карандашом. Подпись «лицо» остаётся:
+   теперь тем же жёлтым воском, чуть выше — над петлёй */
+.excut .excut-face {
+  border-color: transparent;
+}
+.excut .excut-face::after {
+  translate: -50% -4px;
+  color: var(--color-signal);
+  font-size: 14px;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 8px rgba(0, 0, 0, 0.5);
+}
+@media (min-width: 640px) {
+  .excut .excut-face::after {
+    translate: -50% -14px;
+    font-size: 17px;
+  }
+}
+
+/* Петля жёлтым восковым карандашом вокруг лица, которое выбрал движок. Слой во весь кадр, координаты —
+   пиксели исходника 960×540. Три штриха по одной линии: тёмный край воска, сам воск, жирный блик посередине.
+   Толщина в единицах кадра — на телефоне кадр втрое меньше, поэтому там штрих в единицах толще */
+.excut-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  -webkit-mask: var(--wax-grain) 0 0 / 90px 90px;
+  mask: var(--wax-grain) 0 0 / 90px 90px;
+}
+.excut-ink path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+}
+.excut-ink .ink-edge {
+  stroke: #a88a00;
+  stroke-opacity: 0.6;
+  stroke-width: 13;
+}
+.excut-ink .ink {
+  stroke: var(--color-signal);
+  stroke-opacity: 0.9;
+  stroke-width: 9;
+}
+.excut-ink .ink-sheen {
+  stroke: #fff6b0;
+  stroke-opacity: 0.5;
+  stroke-width: 2.4;
+}
+@media (max-width: 639px) {
+  .excut-ink .ink-edge {
+    stroke-width: 19;
+  }
+  .excut-ink .ink {
+    stroke-width: 14;
+  }
+  .excut-ink .ink-sheen {
+    stroke-width: 3.6;
+  }
+}
+/* Обведено то лицо, на котором стоит рамка: на обложке и без движения — правая ведущая */
+.excut-mark[data-face="1"],
+.excut[data-host="1"] .excut-mark[data-face="0"] {
+  opacity: 0;
+}
+.excut[data-host="1"] .excut-mark[data-face="1"] {
+  opacity: 1;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Петля рисуется, когда блок доехал до экрана, и заново — когда рамка переехала на другую ведущую.
+     Старая гаснет, и уже невидимой «стирается» — чтобы в следующий раз снова нарисоваться */
+  .excut-mark {
+    transition: opacity 0.2s linear;
+  }
+  .excut-mark path {
+    transition: stroke-dashoffset 0.75s cubic-bezier(0.45, 0.05, 0.3, 1) 0.3s;
+  }
+  .excut[data-host="0"] .excut-mark[data-face="1"] path,
+  .excut[data-host="1"] .excut-mark[data-face="0"] path,
+  .motion .excut-ink[data-reveal]:not([data-shown]) path {
+    stroke-dashoffset: 1.05;
+    transition: stroke-dashoffset 0s linear 0.2s;
+  }
+  /* слой не проявляется прозрачностью — его рисуют */
+  .motion .excut-ink[data-reveal]:not([data-shown]) {
+    opacity: 1;
+  }
+}
+
+/* Две скобы степлера держат снимок за верхний край (вместо скотча): серебряная проволока с бликом,
+   по краям — ямки, где ножки прошли сквозь бумагу */
+.excut-staple {
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  width: 22px;
+  height: 7px;
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .excut-staple {
+    width: 34px;
+    height: 11px;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Степлер щёлкает: скоба прилетает «из-под руки» и встаёт с крошечным отскоком, вторая — следом */
+  .motion .excut-staple[data-reveal] {
+    transition:
+      opacity 0.1s linear var(--d, 0ms),
+      transform 0.32s var(--ease-spring) var(--d, 0ms);
+  }
+  .motion .excut-staple[data-reveal]:not([data-shown]) {
+    opacity: 0;
+    transform: translateY(-6px) scale(1.5);
+  }
+}
+
+/* ═══════════ «Как это работает»: снимок в фотоуголках ═══════════
+   Четыре кармашка из крафта держат углы снимка, как в старом альбоме. Скотч на этом снимке прячем —
+   крепление одно. Форма — у ::before (clip-path), тень — фильтром на самом уголке: так она повторяет
+   треугольник. Уголки не поворачиваем, у каждого своя форма, — иначе тень развернулась бы вместе с ним */
+.photo:has(> .pcorner) > .tape {
+  display: none;
+}
+.pcorner {
+  --pc-shape: polygon(0 0, 100% 0, 0 100%);
+  --pc-ang: 135deg;
+  position: absolute;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 0.6px rgba(50, 32, 8, 0.42)) drop-shadow(0 3px 4px rgba(50, 32, 8, 0.18));
+}
+.pcorner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--pc-shape);
+  /* у среза кармашка — светлая кромка бумаги, сразу за ней тень сгиба */
+  background:
+    linear-gradient(var(--pc-ang), transparent 39%, rgba(255, 238, 205, 0.55) 46%, rgba(255, 238, 205, 0) 48.5%, rgba(80, 50, 15, 0.22) 50%),
+    var(--board-grain) 0 0 / 120px 120px,
+    linear-gradient(var(--pc-ang), #c9a06b 0%, #b98c56 30%, #a97c47 50%);
+}
+.pcorner[data-c="tl"] {
+  left: -4px;
+  top: -4px;
+  --pc-x: -10px;
+  --pc-y: -10px;
+}
+.pcorner[data-c="tr"] {
+  --pc-shape: polygon(0 0, 100% 0, 100% 100%);
+  --pc-ang: 225deg;
+  right: -4px;
+  top: -4px;
+  --pc-x: 10px;
+  --pc-y: -10px;
+}
+.pcorner[data-c="br"] {
+  --pc-shape: polygon(100% 0, 100% 100%, 0 100%);
+  --pc-ang: 315deg;
+  right: -4px;
+  bottom: -4px;
+  --pc-x: 10px;
+  --pc-y: 10px;
+}
+.pcorner[data-c="bl"] {
+  --pc-shape: polygon(0 0, 100% 100%, 0 100%);
+  --pc-ang: 45deg;
+  left: -4px;
+  bottom: -4px;
+  --pc-x: -10px;
+  --pc-y: 10px;
+}
+@media (min-width: 640px) {
+  .pcorner {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Снимок оседает на стол (data-reveal="settle" у figure), и уголки по одному надевают на его углы */
+  .pcorner {
+    transition:
+      opacity 0.15s linear var(--pc-d, 0ms),
+      transform 0.45s var(--ease-spring) var(--pc-d, 0ms);
+  }
+  .pcorner[data-c="tl"] {
+    --pc-d: 520ms;
+  }
+  .pcorner[data-c="tr"] {
+    --pc-d: 610ms;
+  }
+  .pcorner[data-c="br"] {
+    --pc-d: 700ms;
+  }
+  .pcorner[data-c="bl"] {
+    --pc-d: 790ms;
+  }
+  .motion [data-reveal]:not([data-shown]) .pcorner {
+    opacity: 0;
+    transform: translate(var(--pc-x), var(--pc-y)) scale(1.2);
+  }
+}
