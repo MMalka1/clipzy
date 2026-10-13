@@ -106,35 +106,49 @@
   color: var(--cap-ink, #fff);
 }
 
-/* Скетч: активное слово обведено ручкой — две неровные петли, как пометка на распечатке.
+/* Скетч: активное слово обведено маркером от руки — неровная петля с захлёстом и второй, тонкий проход,
+   как пометка на распечатке. Пути и толщины — те же, что SCRIBBLES в captions_render.py; маска растягивается
+   по коробке слова без сохранения пропорций (preserveAspectRatio=none) — движок растягивает так же.
    position: relative только у активного — петли ложатся поверх соседних слов, как в движке */
 .cap.cap-sketch {
+  --sk-loop: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -2 108 76' preserveAspectRatio='none'><path d='M30 11 C 52 3, 84 4, 96 20 C 106 34, 98 58, 70 66 C 44 73, 10 66, 4 46 C -1 29, 12 13, 36 8 C 50 5, 64 3, 79 1' fill='none' stroke='black' stroke-width='5.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --sk-loop2: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -2 108 76' preserveAspectRatio='none'><path d='M66 5 C 88 8, 102 26, 96 46 C 90 64, 60 71, 33 67 C 11 63, 0 47, 4 30 C 8 14, 30 4, 56 4 C 66 4, 76 7, 86 12' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --sk-spark: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='M10 27 C 9 20, 9 14, 9 7' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round'/><path d='M17 30 C 22 23, 27 18, 33 13' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round'/><path d='M21 36 C 27 35, 32 34, 37 33' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round'/></svg>");
   font-weight: 800;
-  line-height: 1.36; /* петли не задевают соседнюю строку */
+  line-height: 1.66; /* петли и вспышка не задевают соседнюю строку */
 }
 .cap.cap-sketch .cap-w {
-  margin: 0 0.24em;
+  margin: 0 0.34em;
   line-height: 1.12;
   color: var(--cap-text, #fff);
   text-shadow: 0 0.05em 0.25em rgba(0, 0, 0, 0.75);
 }
 .cap.cap-sketch .cap-w.on {
   position: relative;
+  transform: rotate(-1.5deg);
 }
 .cap.cap-sketch .cap-w.on::before,
 .cap.cap-sketch .cap-w.on::after {
   content: "";
   position: absolute;
-  inset: -0.22em -0.36em;
-  border: 0.08em solid var(--cap-accent, #ff3b30);
-  border-radius: 50%;
-  transform: rotate(-3deg);
+  /* коробка шире петли на 0.62em вправо и 0.6em вверх: там «вспышка» — штрихи отлетают от петли наружу
+     (в движке — on_spark). Сама петля — слой у левого нижнего угла, размером как раньше */
+  inset: -1.02em -1.26em -0.46em -0.64em;
+  background: var(--cap-accent, #ff3b30);
+  -webkit-mask:
+    var(--sk-loop) left bottom / calc(100% - 0.62em) calc(100% - 0.6em) no-repeat,
+    var(--sk-spark) right top / 0.9em 0.9em no-repeat;
+  mask:
+    var(--sk-loop) left bottom / calc(100% - 0.62em) calc(100% - 0.6em) no-repeat,
+    var(--sk-spark) right top / 0.9em 0.9em no-repeat;
+  filter: drop-shadow(0 0.04em 0.05em rgba(0, 0, 0, 0.5)); /* читается на пёстром фоне; в движке — scribble_shadow */
   pointer-events: none;
 }
 .cap.cap-sketch .cap-w.on::after {
-  inset: -0.14em -0.28em -0.28em -0.32em;
-  border-width: 0.05em;
-  transform: rotate(2deg);
+  inset: -0.34em -0.54em -0.54em -0.72em;
+  opacity: 0.6;
+  -webkit-mask: var(--sk-loop2) 0 0 / 100% 100% no-repeat;
+  mask: var(--sk-loop2) 0 0 / 100% 100% no-repeat;
 }
 
 /* Терминал: моноширинный текст в тёмном окне, сказанное — белым, впереди — «призрачный» текст,

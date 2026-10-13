@@ -7,6 +7,7 @@
 import colorsys
 import math
 import os
+import re
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -119,9 +120,11 @@ STYLES: dict[str, dict] = {
                  container_pad=(0.28, 0.55), container_radius=0.08, container_stripe=0.2,
                  container_shadow=(0.3, 0.8, "#00000066"), wrap_in_container=True, accent="#FF3B30"),
     # Скетч: активное слово обведено ручкой — две петли (top, right, bottom, left, толщина, поворот°), всё в em
-    "sketch": dict(font="onest", weight=800, gap=0.24, box_line=1.12, line=1.36, line_exact=True, text="T", on="T",
-                   shadows=[(0, 0.05, 0.25, "#000000BF")],
-                   on_ring=[(-0.22, -0.36, -0.22, -0.36, 0.08, -3), (-0.14, -0.28, -0.28, -0.32, 0.05, 2)],
+    "sketch": dict(font="onest", weight=800, gap=0.34, box_line=1.12, line=1.66, line_exact=True, text="T", on="T",
+                   shadows=[(0, 0.05, 0.25, "#000000BF")], on_rotate=-1.5,
+                   on_scribble=[("loop", -0.42, -0.64, -0.46, -0.64, 5.4, 1.0),
+                                ("loop2", -0.34, -0.54, -0.54, -0.72, 2.2, 0.6)],
+                   on_spark=("spark", 0.9, 3.2, 0.62, 0.6), scribble_shadow=(0.04, 0.05, 0.5), tile_margin=1.5,
                    accent="#FF3B30"),
     # Терминал: моноширинный текст в тёмном окне, впереди — «призрачный» текст, за активным словом — курсор
     "terminal": dict(font="mono", weight=500, lower=True, gap=0.14, box_line=1.25, line=1.25, line_exact=True,
@@ -129,6 +132,68 @@ STYLES: dict[str, dict] = {
                      container="#080C0ADB", container_pad=(0.32, 0.6), container_radius=0.3,
                      container_border="A-ring", container_border_w=0.06, wrap_in_container=True, accent="#39FF7A"),
 }
+
+
+# ——— петли «от руки» (Скетч) ———
+# Пути в системе координат SCRIBBLE_VB — те же строки, что в маске .cap-sketch на сайте (caption-styles-extra.css).
+# Как SVG с preserveAspectRatio="none": рисуем крупно в квадратной системе, потом растягиваем по коробке слова —
+# поэтому на длинном слове боковые штрихи толще верхних, как у маркера, который держат под углом
+SCRIBBLE_VB = (-4.0, -2.0, 108.0, 76.0)
+SCRIBBLES = {
+    "loop": "M30 11 C 52 3, 84 4, 96 20 C 106 34, 98 58, 70 66 C 44 73, 10 66, 4 46 C -1 29, 12 13, 36 8 C 50 5, 64 3, 79 1",
+    "loop2": "M66 5 C 88 8, 102 26, 96 46 C 90 64, 60 71, 33 67 C 11 63, 0 47, 4 30 C 8 14, 30 4, 56 4 C 66 4, 76 7, 86 12",
+}
+
+
+def _path_points(d: str, steps: int = 28) -> list[tuple[float, float]]:
+    """Абсолютные M и C (как в наших путях) → ломаная из точек кривых Безье."""
+    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", d)]
+    pts = [(nums[0], nums[1])]
+    i = 2
+    while i + 5 < len(nums) + 0:
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pts[-1], nums[i:i + 2], nums[i + 2:i + 4], nums[i + 4:i + 6]
+        for k in range(1, steps + 1):
+            t = k / steps
+            u = 1 - t
+            pts.append((u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3,
+                        u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3))
+        i += 6
+    return pts
+
+
+@lru_cache(maxsize=256)
+def _scribble_mask(d: str, w: float, h: float, width: float) -> Image.Image:
+    """Маска петли размером w×h: штрих шириной width в единицах SCRIBBLE_VB, круглые концы."""
+    vx, vy, vw, vh = SCRIBBLE_VB
+    k = 6  # рисуем в 6 раз крупнее системы координат — после сжатия край гладкий
+    big = Image.new("L", (int(vw * k), int(vh * k)), 0)
+    dr = ImageDraw.Draw(big)
+    pts = [((x - vx) * k, (y - vy) * k) for x, y in _path_points(d)]
+    sw = width * k
+    dr.line(pts, fill=255, width=max(1, round(sw)), joint="curve")
+    for x, y in (pts[0], pts[-1]):  # stroke-linecap: round
+        dr.ellipse((x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2), fill=255)
+    return big.resize((max(1, round(w)), max(1, round(h))), Image.LANCZOS)
+
+
+# «Вспышка» у петли: три коротких штриха наружу, система координат 0..40 (квадрат, без растяжения)
+SPARKS = {
+    "spark": ["M10 27 C 9 20, 9 14, 9 7", "M17 30 C 22 23, 27 18, 33 13", "M21 36 C 27 35, 32 34, 37 33"],
+}
+
+
+@lru_cache(maxsize=64)
+def _spark_mask(key: str, side: float, width: float) -> Image.Image:
+    k = 12
+    big = Image.new("L", (40 * k, 40 * k), 0)
+    dr = ImageDraw.Draw(big)
+    sw = width * k
+    for d in SPARKS[key]:
+        pts = [(x * k, y * k) for x, y in _path_points(d)]
+        dr.line(pts, fill=255, width=max(1, round(sw)), joint="curve")
+        for x, y in (pts[0], pts[-1]):
+            dr.ellipse((x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2), fill=255)
+    return big.resize((max(1, round(side)), max(1, round(side))), Image.LANCZOS)
 
 
 # ——— цвета ———
@@ -260,7 +325,7 @@ def _word_tile(text, st, state, px, fnt, palette) -> Image.Image:
     # Высота «коробки» слова: по метрикам шрифта или, как у inline-block в CSS, ровно line-height (box_line)
     content_h = st["box_line"] * px if st.get("box_line") else ascent + descent
     bw, bh = adv + 2 * pad_x, content_h + 2 * pad_y
-    m = int(px * 0.9)
+    m = int(px * st.get("tile_margin", 0.9))  # запас под то, что торчит за слово (петли и вспышка Скетча)
     tile = Image.new("RGBA", (int(bw + 2 * m), int(bh + 2 * m)), (0, 0, 0, 0))
     draw = ImageDraw.Draw(tile)
     ox, oy = m + pad_x, m + pad_y + (content_h - ascent - descent) / 2 + ascent  # базовая линия текста
@@ -331,6 +396,35 @@ def _word_tile(text, st, state, px, fnt, palette) -> Image.Image:
             ImageDraw.Draw(layer).ellipse(box, outline=ring_c, width=max(1, round(width * px)))
             center = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
             tile.alpha_composite(layer.rotate(-ring_angle, resample=Image.BICUBIC, center=center))
+
+    if on and st.get("on_scribble"):  # Скетч: петля маркером от руки — те же пути, что маска ::before/::after на сайте
+        ink = hex_rgba(resolve("A", palette))
+        shadow = st.get("scribble_shadow")  # как filter: drop-shadow(0 dy blur rgba(0,0,0,a)) у ::before/::after
+
+        def stamp(mask: Image.Image, x: float, y: float, alpha: float = 1.0):
+            if alpha < 1:
+                mask = mask.point(lambda v, a=alpha: int(v * a))
+            if shadow:
+                dy, blur, sa = shadow
+                pad = int(blur * px * 2) + 2
+                sh = Image.new("L", (mask.width + 2 * pad, mask.height + 2 * pad), 0)
+                sh.paste(mask, (pad, pad))
+                sh = sh.filter(ImageFilter.GaussianBlur(blur * px / 2)).point(lambda v: int(v * sa))
+                dark = Image.new("RGBA", sh.size, (0, 0, 0, 0))
+                dark.putalpha(sh)
+                tile.alpha_composite(dark, (int(round(x)) - pad, int(round(y + dy * px)) - pad))
+            layer = Image.new("RGBA", mask.size, ink[:3] + (0,))
+            layer.putalpha(mask)
+            tile.alpha_composite(layer, (int(round(x)), int(round(y))))
+
+        for n, (key, top, right, bottom, left, width, alpha) in enumerate(st["on_scribble"]):
+            x0, y0 = m + left * px, m + top * px
+            w, h = bw - (left + right) * px, bh - (top + bottom) * px
+            stamp(_scribble_mask(SCRIBBLES[key], w, h, width), x0, y0, alpha)
+            if n == 0 and st.get("on_spark"):  # штрихи-«вспышка» в правом верхнем углу коробки петли (2-й слой маски)
+                skey, size, sw, dx, dy = st["on_spark"]  # коробка вспышки: правый край петли + dx, верх петли − dy
+                side = size * px
+                stamp(_spark_mask(skey, side, sw), x0 + w + dx * px - side, y0 - dy * px)
 
     angle = st.get("rotate", 0) + (st.get("on_rotate", 0) if on else 0)
     scale = st.get("on_scale", 1) if on else 1
@@ -484,7 +578,7 @@ def render_caption(words: list[str], active: int, style: str, size: float, cente
 
     # Слово с transform (scale/rotate) в CSS рисуется поверх соседей — здесь тоже кладём его последним
     order = list(range(len(shown)))
-    if (st.get("on_scale") or st.get("on_rotate") or st.get("on_ring")) and 0 <= active < len(shown):
+    if (st.get("on_scale") or st.get("on_rotate") or st.get("on_ring") or st.get("on_scribble")) and 0 <= active < len(shown):
         order.remove(active)
         order.append(active)
     for i in order:
