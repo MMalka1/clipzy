@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type landing from "@/i18n/dict/landing";
 import { cssVars } from "@/lib/cssVars";
 import { useReducedMotion } from "@/lib/useReducedMotion";
@@ -13,6 +13,41 @@ const SWITCH_AT = 8.8;
 const TICK_AT = [0.3, SWITCH_AT, 1.0, 1.8];
 // Переход на вторую ведущую отмечается позже всех — показываем его последним, чтобы галочки шли по порядку
 const ORDER = [0, 2, 3, 1];
+// Петли восковым карандашом вокруг лиц, в пикселях исходника 960×540: [0] — правая ведущая, [1] — левая.
+// Обводили «от руки»: чуть больше оборота против часовой, к концу петля расходится и не замыкается
+const RINGS = [
+  "M718 143C712 143 695 142 684 145C673 148 662 153 653 161C645 169 637 181 633 193C630 205 631 220 634 232C638 244 646 256 654 265C662 273 673 281 684 285C696 288 709 290 720 288C732 285 744 279 753 271C762 263 770 252 774 240C779 228 781 214 779 201C778 188 772 174 765 164C757 154 744 146 733 141C722 137 709 136 697 137C685 139 668 147 662 149",
+  "M245 139C239 138 222 133 212 134C201 135 189 141 180 148C171 155 163 165 158 176C153 187 149 201 149 213C150 225 153 240 159 250C165 260 176 269 186 275C196 280 209 281 220 281C231 280 243 278 253 272C263 267 274 258 281 248C288 238 293 224 294 211C295 198 291 184 286 172C281 161 272 151 262 144C253 136 241 131 229 129C218 128 199 133 193 134",
+];
+
+/** Скоба степлера: серебряная проволока с бликом и крошечной тенью, по краям — ямки от ножек в бумаге */
+function Staple({ className, delay = "0ms" }: { className: string; delay?: string }) {
+  const id = `staple${useId().replace(/[^\w-]/g, "")}`; // в url(#…) годятся не все символы, что отдаёт useId
+  return (
+    <svg
+      viewBox="0 0 28 9"
+      data-reveal="staple"
+      className={`excut-staple ${className}`}
+      style={cssVars({ "--d": delay })}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f7f8fa" />
+          <stop offset="0.45" stopColor="#c6cad1" />
+          <stop offset="1" stopColor="#7e848d" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="2.6" cy="5" rx="1.6" ry="1.2" fill="rgba(60,42,15,0.38)" />
+      <ellipse cx="25.4" cy="5" rx="1.6" ry="1.2" fill="rgba(60,42,15,0.38)" />
+      <rect x="1.6" y="4.4" width="24.8" height="3.4" rx="1.7" fill="rgba(45,30,8,0.16)" />
+      <rect x="1.8" y="3.5" width="24.4" height="3.1" rx="1.55" fill="rgba(45,30,8,0.3)" />
+      <rect x="1.8" y="2.4" width="24.4" height="3.1" rx="1.55" fill={`url(#${id})`} />
+      <path d="M3.6 3.1H24.4" stroke="#fff" strokeOpacity={0.85} strokeWidth={0.6} strokeLinecap="round" />
+      <rect x="8.5" y="2.7" width="4.5" height="1" rx="0.5" fill="#fff" />
+    </svg>
+  );
+}
 
 /**
  * «Было → стало» вживую: жёлтая рамка 9:16 стоит на той ведущей, которую сейчас показывает настоящий рилс,
@@ -57,7 +92,9 @@ export default function ExampleCut({
             {t.watch}
           </Note>
           <div className="photo relative">
-            <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
+            {/* снимок пришпилен к столу двумя скобами степлера — вместо скотча */}
+            <Staple className="left-[13%] -rotate-[4deg]" />
+            <Staple className="right-[15%] rotate-[3deg]" delay="110ms" />
             <div className="excut-frame">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/demo/source.jpg" alt={t.sourceAlt} className="aspect-video w-full object-cover" />
@@ -79,6 +116,17 @@ export default function ExampleCut({
                 style={{ left: "20%", top: "27%", width: "10%", height: "20%" }}
                 aria-hidden="true"
               />
+              {/* Жёлтый восковой карандаш обводит лицо, которое выбрал движок. Рисуется, когда пример доехал
+                  до экрана, и заново — когда рамка переезжает на другую ведущую (paper-example.css) */}
+              <svg data-reveal="ink" className="excut-ink" viewBox="0 0 960 540" aria-hidden="true">
+                {RINGS.map((d, i) => (
+                  <g key={i} className="excut-mark" data-face={i}>
+                    <path className="ink-edge" d={d} pathLength={1} />
+                    <path className="ink" d={d} pathLength={1} />
+                    <path className="ink-sheen" d={d} pathLength={1} />
+                  </g>
+                ))}
+              </svg>
             </div>
           </div>
           {/* подписи «было / стало» — наклейки с этикет-пистолета, как на коробках с плёнкой */}
