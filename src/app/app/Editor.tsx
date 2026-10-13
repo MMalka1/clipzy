@@ -79,11 +79,13 @@ import {
 import { track as trackGoal } from "@/lib/analytics"; // «track» в редакторе — слежение за лицом
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
-import { coldForPhrase, coldParts, coldSuggestions, coldWhoosh, fitCold } from "@/lib/coldopen";
+import { COLD_MAX, COLD_MIN, coldForPhrase, coldParts, coldSuggestions, coldWhoosh, fitCold } from "@/lib/coldopen";
 import Inspector, { DEFAULT_SETTINGS, type Settings, speedLabel } from "./Inspector";
 import MontagePanel, {
   ColdFlash,
+  ColdHandles,
   ColdOverlay,
+  SpeechLane,
   type ColdPhrase,
   type ColdView,
   CutOverlay,
@@ -742,6 +744,32 @@ export default function Editor() {
   const speaking = clipPhrases.some((p) =>
     p.words.some((w) => !w.filler && time >= w.start - 0.05 && time < w.end + 0.1),
   );
+  // Где в видео говорят (на языке субтитров) — полоска под волной таймлайна; фразы с паузой до 0,6 с сливаются
+  const speechSpans = useMemo(() => {
+    const src = lang === "orig" ? phrases : (translated[lang] ?? phrases);
+    const spans = src
+      .filter((p) => p.words.length > 0)
+      .map((p): Range => ({ start: p.words[0].start, end: p.words[p.words.length - 1].end }))
+      .sort((a, b) => a.start - b.start);
+    const out: Range[] = [];
+    for (const r of spans) {
+      const last = out[out.length - 1];
+      if (last && r.start - last.end <= 0.6) last.end = Math.max(last.end, r.end);
+      else out.push({ ...r });
+    }
+    return out;
+  }, [lang, phrases, translated]);
+  // Клип продлили туда, где никто не говорит (заставка, музыка): субтитров там не будет — панель монтажа скажет об этом
+  const silentAdds = useMemo(() => {
+    if (!clip) return [];
+    const added: Range[] = [
+      { start: range.start, end: Math.min(clip.start, range.end) },
+      { start: Math.max(clip.end, range.start), end: range.end },
+    ];
+    return added.filter(
+      (r) => r.end - r.start >= 1 && !captionPhrases.some((p) => p.words.some((w) => w.end > r.start && w.start < r.end)),
+    );
+  }, [clip, range.start, range.end, captionPhrases]);
   const hookKey = `${lang}:${selected}`;
   const hookText = hooks[hookKey] ?? "";
 
@@ -1289,6 +1317,37 @@ export default function Editor() {
     const gap = (p: ColdPhrase) => (t < p.start ? p.start - t : t > p.end ? t - p.end : 0);
     const near = coldPhrases.reduce<ColdPhrase | null>((a, p) => (!a || gap(p) < gap(a) ? p : a), null);
     if (near && gap(near) <= Math.max(1.5, (12 / r.width) * duration)) coldPhrase(near);
+  }
+
+  /**
+   * Тизер тянут на таймлайне: целиком (t — новое начало, длина та же) или за край. Края липнут к словам,
+   * тизер держит 1–4 с, не выходит за клип и обходит вырезанное (fitCold — так же его проверит движок)
+   */
+  function coldAdjust(kind: "move" | Edge, t: number, snap = 0, keep?: number) {
+    const cur = coldRange;
+    if (!cur) return;
+    const stick = (edges: number[], x: number) => {
+      if (snap <= 0) return x;
+      const w = nearest(edges, x);
+      return w != null && Math.abs(w - x) <= snap ? w : x;
+    };
+    // Тянут целиком — длина та, что была, когда взяли (у вырезанной паузы тизер подрезается, за ней — прежний)
+    const len = Math.min(keep ?? cur.end - cur.start, range.end - range.start);
+    let next: Range;
+    if (kind === "move") {
+      const a = Math.min(Math.max(stick(wordEdges.in, t), range.start), range.end - len);
+      next = { start: a, end: a + len };
+    } else if (kind === "in") {
+      const a = Math.min(Math.max(stick(wordEdges.in, t), range.start, cur.end - COLD_MAX), cur.end - COLD_MIN);
+      next = { start: a, end: cur.end };
+    } else {
+      const b = Math.max(Math.min(stick(wordEdges.out, t), range.end, cur.start + COLD_MAX), cur.start + COLD_MIN);
+      next = { start: cur.start, end: b };
+    }
+    const fit = fitCold({ start: Math.round(next.start * 1000) / 1000, end: Math.round(next.end * 1000) / 1000 }, intervals);
+    if (!fit) return;
+    setCold(fit);
+    seek(kind === "out" ? Math.max(fit.start, fit.end - 0.04) : fit.start);
   }
 
   /* ——— Монтаж: края клипа, вырезанные куски, отметки I/O ——— */
@@ -2395,6 +2454,8 @@ export default function Editor() {
           marks={curMarks}
           cuts={(ownCuts ?? []).map((c, i) => ({ ...c, i })).filter((c) => c.end > range.start && c.start < range.end)}
           onNudge={(edge, d) => onTrim(edge, (edge === "in" ? range.start : range.end) + d)}
+          onSet={(edge, at) => onTrim(edge, at)}
+          silent={silentAdds}
           onReset={resetTrim}
           onMark={mark}
           onClearMarks={() => setMarks({ key: cutKey, in: null, out: null })}
@@ -2467,8 +2528,19 @@ export default function Editor() {
             }
             className="h-12 w-full text-line-strong"
           />
+          <SpeechLane duration={duration} spans={speechSpans} />
           <CutOverlay duration={duration} cuts={clipCuts} marks={curMarks} />
           <ColdOverlay duration={duration} range={coldRange} phrases={coldPhrases} />
+          {coldRange && !coldPick && duration > 0 && (
+            <ColdHandles
+              track={timelineRef}
+              duration={duration}
+              start={coldRange.start}
+              end={coldRange.end}
+              onAdjust={coldAdjust}
+              onGrab={() => videoRef.current?.pause()}
+            />
+          )}
           <div className="relative mt-1 h-5">
             {highlights.map((h, i) => {
               const r = clipRange(h);

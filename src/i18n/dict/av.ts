@@ -35,6 +35,11 @@ const ru = {
     none: "Не нашлось момента: нужна речь хотя бы на полторы секунды",
     off: "Холодное начало выключено",
     badge: "тизер",
+    moveLabel: "Тизер на таймлайне: перетащить",
+    inLabel: "Начало тизера",
+    outLabel: "Конец тизера",
+    dragHint: "Тяните тизер целиком или за края (1–4 с). Края липнут к словам, с Alt — нет. Стрелки — по 0,1 с, с Shift — по секунде",
+    length: (s: string) => `${s} с`,
     quote: (text: string) => `«${text}»`,
   },
   header: {
@@ -76,6 +81,11 @@ const en: typeof ru = {
     none: "No moment found: it needs at least a second and a half of speech",
     off: "Cold open is off",
     badge: "teaser",
+    moveLabel: "Teaser on the timeline: drag",
+    inLabel: "Teaser start",
+    outLabel: "Teaser end",
+    dragHint: "Drag the teaser or its edges (1–4 s). Edges snap to words, hold Alt to move freely. Arrows move by 0.1 s, Shift by 1 s",
+    length: (s: string) => `${s} s`,
     quote: (text: string) => `“${text}”`,
   },
   header: {

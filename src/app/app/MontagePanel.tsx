@@ -1,7 +1,20 @@
 "use client";
 
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
-import { MousePointerClick, RotateCcw, Scissors, Shuffle, Undo2, Volume2, VolumeX, X, Zap } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  MicOff,
+  MousePointerClick,
+  RotateCcw,
+  Scissors,
+  Shuffle,
+  Undo2,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
 import { formatTime } from "@/lib/captions";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { useLocale } from "@/i18n/client";
@@ -33,6 +46,187 @@ export type ColdView = {
 /** Время с десятыми — округлённое: 27.9 в двоичной записи чуть меньше, и formatTime показал бы «0:27.8» */
 const ft = (t: number) => formatTime(Math.round(t * 10) / 10 + 1e-6, true);
 
+/** Вписанное время → секунды: «1:05», «1:05.3», «65», «1:02:03», с запятой тоже; null — это не время */
+function parseTime(s: string) {
+  const parts = s.trim().replace(",", ".").split(":");
+  if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d*)?$/.test(p))) return null;
+  return parts.reduce((acc, p) => acc * 60 + parseFloat(p), 0);
+}
+
+/** Край едет сам, пока стрелку держат (шаг — каждые 60 мс) и разгоняется: до 12-го шага по 0,1 с, потом по 0,5, 1 и 2 с */
+const HOLD_STEPS: [number, number][] = [
+  [12, 0.1],
+  [24, 0.5],
+  [40, 1],
+  [Infinity, 2],
+];
+
+/**
+ * Край клипа: стрелки «раньше / позже» и время между ними. Нажатие — край на 0,1 с, с Shift — на секунду; держать —
+ * край едет сам и разгоняется (шаг виден над временем). Щелчок по времени — вписать своё: 1:05 или 1:05.3
+ */
+function EdgeControl({
+  edge,
+  at,
+  onNudge,
+  onSet,
+}: {
+  edge: Edge;
+  at: number;
+  onNudge: (edge: Edge, delta: number) => void;
+  onSet: (edge: Edge, t: number) => void;
+}) {
+  const locale = useLocale();
+  const t = montage[locale];
+  const label = edge === "in" ? t.trimIn : t.trimOut;
+  const [typing, setTyping] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  const [rate, setRate] = useState<number | null>(null); // шаг, пока стрелку держат
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Таймер удержания берёт свежий обработчик: край после каждого шага уже другой
+  const nudge = useRef(onNudge);
+  useEffect(() => {
+    nudge.current = onNudge;
+  });
+  useEffect(() => () => clearTimeout(hold.current), []);
+
+  function stop() {
+    clearTimeout(hold.current);
+    hold.current = undefined;
+    setRate(null);
+  }
+
+  function press(dir: -1 | 1, shift: boolean) {
+    stop();
+    nudge.current(edge, dir * (shift ? 1 : 0.1));
+    let n = 0;
+    const tick = () => {
+      n += 1;
+      const d = shift ? 1 : (HOLD_STEPS.find(([k]) => n < k) ?? HOLD_STEPS[HOLD_STEPS.length - 1])[1];
+      setRate(d);
+      nudge.current(edge, dir * d);
+      hold.current = setTimeout(tick, 60);
+    };
+    hold.current = setTimeout(tick, 400);
+  }
+
+  function commit() {
+    if (typing == null) return;
+    const v = parseTime(typing);
+    if (v == null) return setBad(true);
+    setTyping(null);
+    setBad(false);
+    if (Math.abs(v - at) >= 0.05) onSet(edge, v);
+  }
+
+  const arrow = (dir: -1 | 1) => {
+    const name = dir < 0 ? t.earlier(label) : t.later(label);
+    return (
+      <button
+        type="button"
+        aria-label={name}
+        title={`${name}. ${t.stepHint}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          press(dir, e.shiftKey);
+        }}
+        onPointerUp={stop}
+        onPointerCancel={stop}
+        onLostPointerCapture={stop}
+        // С клавиатуры (Enter, пробел) — один шаг; мышь и палец шагают в onPointerDown
+        onClick={(e) => e.detail === 0 && onNudge(edge, dir * (e.shiftKey ? 1 : 0.1))}
+        onContextMenu={(e) => e.preventDefault()} // долгое нажатие на телефоне — не меню
+        className="flex h-full w-7 cursor-pointer touch-none select-none items-center justify-center text-dim transition-colors hover:bg-raised hover:text-fg active:bg-raised"
+      >
+        {dir < 0 ? (
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <span className="relative flex">
+      {rate != null && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-5 left-1/2 z-[1] -translate-x-1/2 whitespace-nowrap rounded bg-signal px-1 py-px font-mono text-[10px] text-on-signal"
+        >
+          {t.step(rate.toLocaleString(locale === "ru" ? "ru-RU" : "en-US"))}
+        </span>
+      )}
+      <span className="flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong">
+        {arrow(-1)}
+        {typing == null ? (
+          <button
+            type="button"
+            onClick={() => setTyping(ft(at))}
+            aria-label={t.typeLabel(label, ft(at))}
+            title={t.typeHint}
+            className="flex min-w-[54px] cursor-text items-center justify-center border-x border-line px-1.5 font-mono tabular-nums text-fg transition-colors hover:bg-raised"
+          >
+            {ft(at)}
+          </button>
+        ) : (
+          <input
+            autoFocus // поле появляется по щелчку человека по времени
+            value={typing}
+            onChange={(e) => {
+              setTyping(e.target.value);
+              setBad(false);
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setTyping(null);
+                setBad(false);
+              }
+            }}
+            // Ушли из поля: понятное время — применяем, непонятное — возвращаем как было
+            onBlur={() => (parseTime(typing) == null ? (setTyping(null), setBad(false)) : commit())}
+            aria-label={label}
+            aria-invalid={bad}
+            title={bad ? t.badTime : t.typeHint}
+            inputMode="decimal"
+            spellCheck={false}
+            className={`w-[64px] border-x border-line bg-raised px-1 text-center font-mono tabular-nums outline-none ${
+              bad ? "text-rec" : "text-fg"
+            }`}
+          />
+        )}
+        {arrow(1)}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Где в видео говорят — тонкая полоска внизу волны: из речи делаются субтитры. Видно сразу, что клип продлили
+ * туда, где никто не говорит (заставка, музыка), — субтитров там не будет
+ */
+export function SpeechLane({ duration, spans }: { duration: number; spans: { start: number; end: number }[] }) {
+  if (!duration || !spans.length) return null;
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-[45px] h-[3px] w-full text-dim"
+      viewBox={`0 0 ${duration} 1`}
+      preserveAspectRatio="none"
+    >
+      {spans.map((s, i) => (
+        <rect key={i} x={s.start} y={0} width={Math.max(s.end - s.start, duration / 1500)} height={1} fill="currentColor" />
+      ))}
+    </svg>
+  );
+}
+
 /**
  * Панель монтажа над таймлайном: границы клипа с точной подгонкой (±0,1 с и ±1 с), отметки I/O и «Вырезать»,
  * список вырезанных кусков с «вернуть». Клавиши I, O, X работают, пока человек не печатает в поле.
@@ -45,7 +239,9 @@ export default function MontagePanel({
   trimmed,
   marks,
   cuts,
+  silent = [],
   onNudge,
+  onSet,
   onReset,
   onMark,
   onClearMarks,
@@ -69,7 +265,11 @@ export default function MontagePanel({
   trimmed: boolean;
   marks: { in: number | null; out: number | null };
   cuts: CutItem[];
+  /** Куски, добавленные к клипу, где никто не говорит: субтитров там не будет — скажем об этом */
+  silent?: { start: number; end: number }[];
   onNudge: (edge: Edge, delta: number) => void;
+  /** Край вписали руками (время исходника) */
+  onSet: (edge: Edge, t: number) => void;
   onReset: () => void;
   onMark: (edge: Edge) => void;
   onClearMarks: () => void;
@@ -140,38 +340,9 @@ export default function MontagePanel({
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const num = (d: number) => `${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString(locale === "ru" ? "ru-RU" : "en-US")}`;
   const hasMark = marks.in != null || marks.out != null;
   const btn =
     "flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
-
-  /** Граница клипа: время и подгонка −1 / −0,1 / +0,1 / +1 с */
-  const edge = (e: Edge) => {
-    const label = e === "in" ? t.trimIn : t.trimOut;
-    const nudge = (d: number) => (
-      <button
-        type="button"
-        onClick={() => onNudge(e, d)}
-        aria-label={t.nudge(label, num(d))}
-        title={t.nudge(label, num(d))}
-        className="h-full cursor-pointer px-1.5 font-mono text-[10px] text-faint transition-colors hover:bg-raised hover:text-fg"
-      >
-        {d > 0 ? "+" : "−"}
-        {Math.abs(d) === 1 ? "1" : ".1"}
-      </button>
-    );
-    return (
-      <span className="flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong">
-        {nudge(-1)}
-        {nudge(-0.1)}
-        <span title={label} className="flex items-center border-x border-line px-1.5 font-mono tabular-nums text-fg">
-          {ft(e === "in" ? start : end)}
-        </span>
-        {nudge(0.1)}
-        {nudge(1)}
-      </span>
-    );
-  };
 
   return (
     <div role="group" aria-label={t.toolbar} className="relative mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]">
@@ -182,11 +353,10 @@ export default function MontagePanel({
 
       {clip ? (
         <div role="group" aria-label={t.clip} className="flex flex-wrap items-center gap-1.5">
-          {edge("in")}
-          <span className="text-faint" aria-hidden="true">
-            →
-          </span>
-          {edge("out")}
+          <span className="text-faint">{t.from}</span>
+          <EdgeControl edge="in" at={start} onNudge={onNudge} onSet={onSet} />
+          <span className="text-faint">{t.to}</span>
+          <EdgeControl edge="out" at={end} onNudge={onNudge} onSet={onSet} />
           <Length kept={kept} speed={speed} />
           {trimmed && (
             <button type="button" onClick={onReset} title={t.resetHint} className={`${btn} text-dim hover:text-fg`}>
@@ -194,6 +364,18 @@ export default function MontagePanel({
               {t.reset}
             </button>
           )}
+          {silent.map((r) => (
+            <button
+              key={`${r.start}-${r.end}`}
+              type="button"
+              onClick={() => onSeek(r.start)}
+              title={t.silentHint}
+              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-raised px-2 text-dim transition-colors hover:text-fg"
+            >
+              <MicOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {t.silent(ft(r.start), ft(r.end))}
+            </button>
+          ))}
         </div>
       ) : (
         <span className="flex items-center gap-1 text-dim">
@@ -624,6 +806,125 @@ export function ColdOverlay({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Тизер «Холодного начала» можно поправить руками прямо на таймлайне: тянуть целиком (длина та же) или за края
+ * (1–4 с); стрелки — по 0,1 с, Shift — по секунде. Край липнет к словам (snap — 8 px таймлайна), с Alt — нет.
+ * Подгонку к краям клипа и вырезанному делает редактор (onAdjust → fitCold), здесь — только жесты
+ */
+export function ColdHandles({
+  track,
+  duration,
+  start,
+  end,
+  onAdjust,
+  onGrab,
+}: {
+  track: RefObject<HTMLDivElement | null>;
+  duration: number;
+  start: number;
+  end: number;
+  /** move — t это новое начало тизера, len — его длина, когда взяли; in/out — новое положение края */
+  onAdjust: (kind: "move" | Edge, t: number, snap: number, len?: number) => void;
+  /** Взяли тизер — видео на паузу, кадр идёт за ним */
+  onGrab: () => void;
+}) {
+  const c = av[useLocale()].cold;
+  // Что тянут; grab — сколько секунд от начала тизера до пальца; len — длина, когда взяли: по дороге тизер
+  // укорачивается у вырезанных пауз (fitCold), а за ними снова прежний
+  const [drag, setDrag] = useState<{ kind: "move" | Edge; grab: number; len: number } | null>(null);
+  if (!duration) return null;
+  const pct = (x: number) => `${(x / duration) * 100}%`;
+
+  function at(clientX: number) {
+    const el = track.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { t: Math.min(Math.max((clientX - r.left) / r.width, 0), 1) * duration, px: r.width };
+  }
+
+  const slider = (kind: "move" | Edge, v: number, label: string) => ({
+    role: "slider" as const,
+    tabIndex: 0,
+    "aria-label": label,
+    "aria-valuemin": 0,
+    "aria-valuemax": Math.round(duration * 10) / 10,
+    "aria-valuenow": Math.round(v * 10) / 10,
+    "aria-valuetext": kind === "move" ? `${ft(start)}–${ft(end)}` : ft(v),
+    title: c.dragHint,
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      // Своя перетяжка: таймлайн под тизером не перематывает
+      e.stopPropagation();
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.focus();
+      const p = at(e.clientX);
+      setDrag({ kind, grab: p ? p.t - start : 0, len: end - start });
+      onGrab();
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const p = at(e.clientX);
+      if (!p) return;
+      onAdjust(kind, kind === "move" ? p.t - drag.grab : p.t, e.altKey ? 0 : (8 / p.px) * duration, drag.len);
+    },
+    onPointerUp: () => setDrag(null),
+    onLostPointerCapture: () => setDrag(null),
+    onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const step = e.shiftKey ? 1 : 0.1;
+      const d =
+        e.key === "ArrowLeft" || e.key === "ArrowDown" ? -step : e.key === "ArrowRight" || e.key === "ArrowUp" ? step : 0;
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation(); // иначе стрелки ещё и перемотали бы видео
+      onAdjust(kind, (kind === "out" ? end : start) + d, 0);
+    },
+  });
+
+  return (
+    <>
+      {/* Тело тизера: тянуть целиком */}
+      <div
+        {...slider("move", start, c.moveLabel)}
+        className={`group absolute top-0 z-[3] h-12 touch-none outline-none ${drag?.kind === "move" ? "cursor-grabbing" : "cursor-grab"}`}
+        style={{ left: pct(start), width: `max(6px, ${pct(end - start)})` }}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-[2px] ring-electric/90 group-hover:bg-electric/10 group-focus-visible:ring-2"
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-electric px-1 py-px font-mono text-[10px] text-white ${
+            drag ? "block" : "hidden group-focus-visible:block"
+          }`}
+        >
+          {ft(start)}–{ft(end)} · {c.length((Math.round((end - start) * 10) / 10).toLocaleString())}
+        </span>
+      </div>
+      {/* Края тизера: начало и конец */}
+      {(["in", "out"] as const).map((edge) => {
+        const v = edge === "in" ? start : end;
+        return (
+          <div
+            key={edge}
+            {...slider(edge, v, edge === "in" ? c.inLabel : c.outLabel)}
+            className="group absolute top-0 z-[4] h-12 w-3 -translate-x-1/2 cursor-ew-resize touch-none outline-none"
+            style={{ left: pct(v) }}
+          >
+            <span
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2 flex h-6 w-2.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[3px] bg-electric shadow group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-white"
+            >
+              <span className="h-3 w-px bg-white/70" />
+            </span>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
