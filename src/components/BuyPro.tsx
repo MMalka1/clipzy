@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { useLocale } from "@/i18n/client";
 import growth from "@/i18n/dict/growth";
 
@@ -61,12 +62,33 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
     <div className={`mx-auto flex w-full max-w-sm flex-col items-stretch gap-3 ${className}`}>
       <div role="radiogroup" aria-label={t.plans.pro + " / " + t.plans.studio} className="flex rounded-xl border-2 border-fg p-1">
         {OFFERS.map((p) => (
-          <button key={p} type="button" role="radio" aria-checked={plan === p} onClick={() => setPlan(p)} className={seg(plan === p)}>
+          <button
+            key={p}
+            type="button"
+            role="radio"
+            aria-checked={plan === p}
+            onClick={() => setPlan(p)}
+            className={`relative ${seg(plan === p)}`}
+          >
             {t.plans[p]}
+            {/* Pro — выбор по умолчанию: пометка помогает решиться, ничего не утверждая о других покупателях */}
+            {p === "pro" && (
+              <span className="absolute -top-2.5 right-2 rounded bg-rec px-1.5 py-px font-mono text-[10px] font-semibold uppercase leading-4 tracking-wider text-white">
+                {t.best}
+              </span>
+            )}
           </button>
         ))}
       </div>
-      <p className="text-center text-[15px] leading-snug text-dim">{t.perks[plan]}</p>
+      {/* Что даёт тариф — списком: его пробегают глазами */}
+      <ul className="mx-auto space-y-1.5 text-[15px] leading-snug">
+        {t.points[plan].map((x) => (
+          <li key={x} className="flex items-start gap-2">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-rec" strokeWidth={3} aria-hidden="true" />
+            {x}
+          </li>
+        ))}
+      </ul>
       <button
         type="button"
         onClick={() => buy(plan)}
@@ -79,11 +101,15 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
         ) : (
           <>
             <span className="text-[17px] font-bold leading-tight">{t.buy(t.plans[plan])}</span>
-            <span className="text-[13px] font-semibold leading-tight">{t.price[plan]}</span>
+            <span className="text-[13px] font-semibold leading-tight">
+              {t.price[plan]} · {t.perDay[plan]}
+            </span>
           </>
         )}
       </button>
-      <p className="text-center text-sm text-dim">{t.note}</p>
+      {/* Главное сомнение — «будут списывать каждый месяц»: снимаем его прямо у кнопки, подробности — мельче */}
+      <p className="text-center text-[15px] font-semibold">{t.once}</p>
+      <p className="text-center text-xs leading-relaxed text-dim">{t.note}</p>
       {error && (
         <p role="alert" className="text-center text-sm text-rec">
           {error}

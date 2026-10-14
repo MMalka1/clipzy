@@ -17,10 +17,15 @@ const ru = {
   pay: {
     plans: { pro: "Pro", studio: "Studio" },
     price: { pro: "990 ₽ за 30 дней", studio: "2 490 ₽ за 30 дней" },
-    perks: {
-      pro: "Без водяного знака, видео до 30 минут, 300 минут в месяц, все клипы",
-      studio: "До 24 клипов из видео одним архивом, видео до 30 минут, 600 минут в месяц",
+    // Цена в день — честная арифметика (990 / 30, 2490 / 30): небольшую сумму решиться заплатить проще
+    perDay: { pro: "≈ 33 ₽ в день", studio: "≈ 83 ₽ в день" },
+    // Что даёт тариф — списком с галочками: его пробегают глазами, а не читают
+    points: {
+      pro: ["Без водяного знака", "Скачивайте все клипы из каждого видео", "Видео до 30 минут", "300 минут видео в месяц"],
+      studio: ["Всё, что в Pro", "Все клипы одним архивом — в один клик", "До 24 клипов из одного видео", "600 минут видео в месяц"],
     },
+    best: "оптимально",
+    once: "Один платёж — без подписки и автосписаний",
     buy: (plan: string) => `Купить ${plan}`,
     note: "Оплата по СБП через Platega, без автопродления. Повторная покупка продлевает срок, а при переходе с Pro на Studio оставшиеся дни Pro зачтутся по цене. Комиссию платёжного сервиса (около 6%) Platega покажет до подтверждения оплаты.",
     already: "На вашем аккаунте тариф без срока — покупать ничего не нужно",
@@ -240,10 +245,13 @@ const en: typeof ru = {
   pay: {
     plans: { pro: "Pro", studio: "Studio" },
     price: { pro: "990 ₽ for 30 days", studio: "2 490 ₽ for 30 days" },
-    perks: {
-      pro: "No watermark, videos up to 30 minutes, 300 minutes a month, every clip",
-      studio: "Up to 24 clips per video in one archive, videos up to 30 minutes, 600 minutes a month",
+    perDay: { pro: "≈ 33 ₽ a day", studio: "≈ 83 ₽ a day" },
+    points: {
+      pro: ["No watermark", "Download every clip from every video", "Videos up to 30 minutes", "300 minutes of video a month"],
+      studio: ["Everything in Pro", "All clips in one archive, one click", "Up to 24 clips per video", "600 minutes of video a month"],
     },
+    best: "best value",
+    once: "One payment — no subscription, no auto-renewal",
     buy: (plan: string) => `Buy ${plan}`,
     note: "Paid in rubles via SBP (Platega), no auto-renewal. Buying again extends the term; switching from Pro to Studio credits your remaining Pro days at their price. Platega shows its payment fee (about 6%) before you confirm.",
     already: "Your account has a plan with no end date — nothing to buy",

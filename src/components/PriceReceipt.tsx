@@ -133,6 +133,8 @@ export default function PriceReceipt({ t }: { t: T }) {
                   {p.per && <span className="ml-1 text-[12px] text-dim sm:text-[13px]">{p.per}</span>}
                 </span>
               </div>
+              {/* Цена в день: 990 ₽ разом пугает больше, чем 33 ₽ в день, — а сумма та же */}
+              {p.perDay && <p className="mt-0.5 font-mono text-[12px] font-semibold text-fg">{p.perDay}</p>}
               <p className="mt-1 text-[15px] text-dim">{p.note}</p>
               {p.featured && <Note className="mt-1 block -rotate-1 text-[20px] text-rec">{t.proNote}</Note>}
               <span

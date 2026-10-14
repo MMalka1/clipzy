@@ -184,6 +184,7 @@ const ru = {
         status: "работает сейчас",
         now: true,
         featured: false,
+        perDay: "",
       },
       {
         name: "Pro",
@@ -193,6 +194,7 @@ const ru = {
         status: "можно купить",
         now: true,
         featured: true,
+        perDay: "≈ 33 ₽ в день — меньше, чем чашка кофе",
       },
       {
         name: "Studio",
@@ -202,6 +204,7 @@ const ru = {
         status: "можно купить",
         now: true,
         featured: false,
+        perDay: "≈ 83 ₽ в день",
       },
     ],
     proNote: "если выкладываете часто",
@@ -472,6 +475,7 @@ const en: typeof ru = {
         status: "live now",
         now: true,
         featured: false,
+        perDay: "",
       },
       {
         name: "Pro",
@@ -481,6 +485,7 @@ const en: typeof ru = {
         status: "available now",
         now: true,
         featured: true,
+        perDay: "≈ 33 ₽ a day — less than a cup of coffee",
       },
       {
         name: "Studio",
@@ -490,6 +495,7 @@ const en: typeof ru = {
         status: "available now",
         now: true,
         featured: false,
+        perDay: "≈ 83 ₽ a day",
       },
     ],
     proNote: "if you post a lot",
