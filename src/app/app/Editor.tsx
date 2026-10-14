@@ -113,6 +113,7 @@ import Preview, { Outro, previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel, { OverlayTabLabel, primeOverlays, useOverlays } from "./OverlayPanel";
+import { ClipsFound, ClipSwitcher, type ClipCard } from "./ClipsFound";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
@@ -438,6 +439,7 @@ export default function Editor() {
   // Проект изменили в другой вкладке или на другом устройстве: версия сервера — показываем выбор
   const [conflict, setConflict] = useState<{ id: string; rev: number; state: unknown } | null>(null);
   const [opening, setOpening] = useState(false); // открываем проект (с движка и правки) — экран ждёт
+  const [found, setFound] = useState(false); // экран «Нашли N рилсов»: сразу после обработки и по «Все клипы»
 
   const set = useCallback((patch: Partial<Settings>) => setS((prev) => ({ ...prev, ...patch })), []);
   const vars = useMemo(() => captionVars(s.accent, s.textColor), [s.accent, s.textColor]);
@@ -705,6 +707,7 @@ export default function Editor() {
     const hl = j.highlights ?? [];
     savedFor.current = j.id;
     baseline.current = true;
+    setFound(false);
     lastSaved.current = "";
     hasSaved.current = Boolean(saved);
     savedSubs.current = saved?.subs ?? {};
@@ -816,6 +819,8 @@ export default function Editor() {
           trackGoal("processed");
           if (fromEngine) setVideoUrl(sourceUrl(j.id));
           openReady(j);
+          // Из видео вышло несколько рилсов — сразу показываем их все, а не только первый
+          if ((j.highlights?.length ?? 0) > 1) setFound(true);
           return;
         }
       } catch (e) {
@@ -833,6 +838,7 @@ export default function Editor() {
 
   /* ——— Текущий клип ——— */
   const clip = selected === "all" ? undefined : highlights.find((h) => h.id === selected);
+  const clipIndex = clip ? highlights.indexOf(clip) : -1; // место в подборке (сильнейший — 0); всё видео — -1
   /** Границы клипа: обрезанные в «Монтаже» или найденные движком — их видят превью, субтитры и экспорт */
   const clipRange = (h: Highlight): Range => trims[h.id] ?? { start: h.start, end: h.end };
   const range: Range = clip ? clipRange(clip) : { start: 0, end: duration || job?.duration || 0 };
@@ -2017,6 +2023,7 @@ export default function Editor() {
 
   function reset() {
     flushSave();
+    setFound(false);
     savedFor.current = null;
     openSeq.current++; // проект, который ещё открывался, уже не откроется поверх
     setOpening(false);
@@ -2789,16 +2796,27 @@ export default function Editor() {
             (высота экрана минус шапка и монтаж, но не меньше 280 px — иначе в лежачем телефоне кадр не разглядеть) */}
         <section
           aria-label={t.preview}
-          className="order-1 flex min-h-0 items-center justify-center bg-[#080808] p-6 max-lg:px-3 max-lg:py-2 lg:order-2"
+          className="order-1 flex min-h-0 flex-col items-center justify-center gap-3 bg-[#080808] p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2"
         >
+          {/* Какой клип открыт и сколько их всего: видно, что из видео вышло несколько рилсов, и их можно листать */}
+          {highlights.length > 1 && (
+            <ClipSwitcher
+              index={clipIndex + 1}
+              total={highlights.length}
+              title={clip ? hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title : ""}
+              onPrev={() => clipIndex > 0 && selectClip(highlights[clipIndex - 1].id)}
+              onNext={() => clipIndex < highlights.length - 1 && selectClip(highlights[clipIndex + 1].id)}
+              onAll={() => setFound(true)}
+            />
+          )}
           <div
             ref={previewBox}
             className={
               s.aspect === "16:9"
-                ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-[calc(clamp(280px,100dvh_-_360px,440px)*16/9)]"
+                ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-[calc(clamp(280px,100dvh_-_400px,440px)*16/9)]"
                 : s.aspect === "1:1"
-                  ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-auto max-lg:min-h-0 max-lg:w-[min(100%,clamp(280px,100dvh_-_360px,440px))]"
-                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[clamp(280px,100dvh_-_360px,560px)] max-lg:min-h-0 max-lg:max-w-full"
+                  ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-auto max-lg:min-h-0 max-lg:w-[min(100%,clamp(280px,100dvh_-_400px,440px))]"
+                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[clamp(280px,100dvh_-_400px,560px)] max-lg:min-h-0 max-lg:max-w-full"
             }
           >
             {videoUrl && (
@@ -3047,6 +3065,39 @@ export default function Editor() {
 
       {s.music && <audio ref={musicRef} src={musicUrl(s.music)} loop preload="auto" hidden />}
       {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
+      {found && highlights.length > 0 && (
+        <ClipsFound
+          // Те же название, длина (с вырезками, тизером и скоростью) и замок Free, что в списке клипов
+          clips={highlights.map((h, i): ClipCard => {
+            const r = clipRange(h);
+            const cutSec = cutLength(normCuts(cuts[String(h.id)], r.start, r.end));
+            const cold = colds[String(h.id)];
+            const coldSec = cold ? Math.min(cold.end - cold.start, 4) : 0;
+            return {
+              id: h.id,
+              n: i + 1,
+              title: hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title,
+              start: r.start,
+              end: r.end,
+              seconds: Math.round((r.end - r.start - cutSec + coldSec) / speed),
+              score: h.score,
+              locked: lockedFor(r.start, r.end),
+            };
+          })}
+          selected={selected}
+          bundle={canBundle(user)}
+          busy={Boolean(batch?.running)}
+          onPick={(id) => {
+            setFound(false);
+            selectClip(id);
+          }}
+          onAll={() => {
+            setFound(false);
+            void exportAll();
+          }}
+          onClose={() => setFound(false)}
+        />
+      )}
       {render && (
         <ExportDialog render={render} aspect={s.aspect} wake={wake} onClose={() => setRender(null)} onRetry={() => exportClip()} />
       )}
