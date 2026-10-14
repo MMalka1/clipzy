@@ -109,7 +109,7 @@ import MontagePanel, {
   TrimHandles,
   WAVE_H,
 } from "./MontagePanel";
-import Preview, { Outro, previewWidth } from "./Preview";
+import Preview, { previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel, { OverlayTabLabel, primeOverlays, useOverlays } from "./OverlayPanel";
@@ -394,7 +394,6 @@ export default function Editor() {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [outro, setOutro] = useState(false); // концовка-логотип играет поверх превью
   const [scale, setScale] = useState(1);
   const [render, setRender] = useState<RenderState | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
@@ -727,7 +726,6 @@ export default function Editor() {
       else window.history.pushState(null, "", target);
     }
     setJob(j);
-    setOutro(false); // концовка прошлого проекта не доигрывает поверх нового
     setNoteHidden(false);
     // С сохранёнными правками; проект сохранён без правок субтитров — старая запись браузера их не вернёт
     setPhrases(subs.adopt(j.id, "orig", j.phrases ?? [], saved ? (saved.subs.orig ?? null) : undefined));
@@ -1221,7 +1219,7 @@ export default function Editor() {
     const box = previewBox.current;
     if (!box || !videoUrl) return;
     box.querySelectorAll("video").forEach((v) => {
-      if (v.getAttribute("src") !== videoUrl) return; // концовку-логотип движок не ускоряет — и мы нет
+      if (v.getAttribute("src") !== videoUrl) return; // только исходник, а не фон и не другие видео превью
       v.defaultPlaybackRate = speed;
       v.playbackRate = speed;
       v.preservesPitch = true;
@@ -1246,8 +1244,6 @@ export default function Editor() {
     [teaser, intervals, setTeasing],
   );
 
-  // «Добавить водяной знак» на платном тарифе: в готовом видео после клипа — концовка-логотип со звуком
-  const outroOn = s.badge && isPaidPlan(user?.plan, user?.anon);
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -1280,13 +1276,6 @@ export default function Editor() {
           }
         }
         if (!inTeaser.current) {
-          if (t >= last.end && outroOn) {
-            // Как в готовом видео: после клипа — концовка, затем клип сначала
-            v.pause();
-            v.currentTime = intervals[0].start + 0.02;
-            setOutro(true);
-            return;
-          }
           if (t >= last.end) {
             toTop(v); // новый круг — как повтор готового видео: снова с тизера
             t = v.currentTime;
@@ -1328,19 +1317,7 @@ export default function Editor() {
       cancelAnimationFrame(raf);
       stopSfx();
     };
-  }, [playing, intervals, sfxEvents, playSfx, stopSfx, outroOn, teaser, whoosh, speed, toTop, setTeasing]);
-
-  // Видео доиграло до самого конца (режим «всё видео») — концовка тоже, потом с начала
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !outroOn) return;
-    const onEnded = () => {
-      v.currentTime = intervals[0]?.start ?? 0;
-      setOutro(true);
-    };
-    v.addEventListener("ended", onEnded);
-    return () => v.removeEventListener("ended", onEnded);
-  }, [outroOn, intervals, stage, videoUrl]);
+  }, [playing, intervals, sfxEvents, playSfx, stopSfx, teaser, whoosh, speed, toTop, setTeasing]);
 
   // Масштаб оверлеев превью под фактический размер кадра
   useEffect(() => {
@@ -1354,13 +1331,6 @@ export default function Editor() {
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    // Идёт концовка — это тоже воспроизведение: пробел или клик её останавливают, клип ждёт на старте.
-    // Так клип и концовка никогда не играют одновременно
-    if (outro) {
-      setOutro(false);
-      v.pause();
-      return;
-    }
     if (v.paused) {
       ensureAudio();
       // Запуск с начала клипа — как готовое видео: сначала тизер «Холодного начала»
@@ -1368,23 +1338,11 @@ export default function Editor() {
       // Пауза сразу после запуска (двойной клик, смена клипа) прерывает play() — это не ошибка
       v.play().catch(() => {});
     } else v.pause();
-  }, [ensureAudio, outro, teaser, intervals, toTop]);
-
-  /** Концовка доиграла (или не смогла играть) — клип снова с начала, как в готовом видео на повторе */
-  const endOutro = useCallback(() => {
-    setOutro(false);
-    const v = videoRef.current;
-    if (v?.paused) {
-      ensureAudio();
-      toTop(v);
-      v.play().catch(() => {});
-    }
-  }, [ensureAudio, toTop]);
+  }, [ensureAudio, teaser, intervals, toTop]);
 
   function seek(t: number) {
     const v = videoRef.current;
     if (!v) return;
-    setOutro(false);
     setTeasing(false); // перемотали — тизер не доигрываем, дальше обычный клип
     v.currentTime = Math.max(0, Math.min(t, duration || t));
     setTime(v.currentTime);
@@ -1719,7 +1677,6 @@ export default function Editor() {
       return;
     }
     videoRef.current?.pause();
-    setOutro(false);
     setCoverBusy(true);
     try {
       const title = (hookOn && hookText.trim()) || (captionPhrases[0] ? segmentText(captionPhrases[0]) : "");
@@ -1833,7 +1790,6 @@ export default function Editor() {
       return;
     }
     videoRef.current?.pause();
-    setOutro(false);
     setRender({ id: "", status: "queued", progress: 0 });
     const key = clipKey(range.start, range.end);
     try {
@@ -1923,7 +1879,6 @@ export default function Editor() {
       }
     }
     videoRef.current?.pause();
-    setOutro(false);
     const jobId = job.id;
     const clips = highlights.map((h) => {
       const title = hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title;
@@ -2031,7 +1986,6 @@ export default function Editor() {
     setSaveStatus("idle");
     if (window.location.search) window.history.replaceState(null, "", "/app");
     videoRef.current?.pause();
-    setOutro(false);
     setStage("upload");
     setVideoUrl(null);
     setJob(null);
@@ -2857,13 +2811,6 @@ export default function Editor() {
                 watermark={!isPaidPlan(user?.plan, user?.anon) || s.badge}
               >
                 {flash > 0 && <ColdFlash key={flash} />}
-                {outro && (
-                  <Outro
-                    src={`/demo/outro-${s.aspect === "16:9" ? "wide" : "tall"}.mp4`}
-                    onEnd={endOutro}
-                    onStop={togglePlay}
-                  />
-                )}
               </Preview>
             )}
             {videoUrl && (
@@ -2878,7 +2825,6 @@ export default function Editor() {
                 time={time}
                 intervals={intervals}
                 canvas={canvas}
-                hidden={outro}
                 onGrab={() => videoRef.current?.pause()}
                 removed={ov.removed}
                 onUndo={ov.undoRemove}
@@ -2945,10 +2891,10 @@ export default function Editor() {
         <div className="mb-2 flex items-center gap-3">
           <button
             onClick={togglePlay}
-            aria-label={playing || outro ? t.pause : t.play}
+            aria-label={playing ? t.pause : t.play}
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-raised pointer-coarse:h-10 pointer-coarse:w-10"
           >
-            {playing || outro ? (
+            {playing ? (
               <Pause className="h-4 w-4 fill-fg" aria-hidden="true" />
             ) : (
               <Play className="h-4 w-4 fill-fg" aria-hidden="true" />

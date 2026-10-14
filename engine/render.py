@@ -22,7 +22,6 @@ from captions_render import H, W, canvas_of, region_h, region_top, render_captio
 
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
-OUTRO_LEN = 3.0  # концовка-логотип clipzy (3 с) со звуком: brand/outro_9x16.mp4 и outro_16x9.mp4
 COLD_MIN = 0.5  # от тизера после вырезов должно остаться хотя бы столько — иначе это вспышка, а не тизер
 # Вспышка на переходе из тизера в клип: 3 кадра разгорается, ярче всего — на первом кадре клипа, гаснет за 0.2 с
 FLASH_IN, FLASH_OUT = 0.1, 0.2
@@ -868,12 +867,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         audio_fx.build_music_track(music_path, tool("ffmpeg"), main_out, speech if audio and voice > 0 else [], vol, music_wav)
         inputs += ["-i", music_wav]
         music_idx, idx = idx, idx + 1
-    # Концовка-логотип со звуком — вместе с водяным знаком по кнопке в редакторе (на платных тарифах)
-    outro_idx = None
-    if req.get("badge"):
-        inputs += ["-i", os.path.join(BRAND, "outro_16x9.mp4" if OW > OH else "outro_9x16.mp4")]
-        outro_idx, idx = idx, idx + 1
-    full = main_out + (OUTRO_LEN if outro_idx is not None else 0.0)
+    # Концовки с логотипом нет (владелец попросил убрать): ролик — ровно сам клип
+    full = main_out
     # Тизер — отдельным входом со своим seek: кусок из середины клипа, который играет первым, из того же входа
     # заставил бы FFmpeg держать в памяти все кадры клипа до него (concat ждёт тизер, а декодер идёт по порядку)
     cold_idx, cold_off = None, 0.0
@@ -980,15 +975,14 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         last = "vp"
     # Ускорение — уже собранному ролику: кадры с метками PTS/speed (в мелкой шкале времени, чтобы метки
     # не слиплись при округлении) и снова 30 кадров в секунду
-    vmain = "vmain" if outro_idx is not None else "vout"
     if wm_idx is None:
-        fast = f",settb=AVTB,setpts=PTS/{speed:g}" + (",fps=30" if outro_idx is None else "") if speed != 1 else ""
-        f.append(f"[{last}]format=yuv420p{fast}[{vmain}]")
+        fast = f",settb=AVTB,setpts=PTS/{speed:g},fps=30" if speed != 1 else ""
+        f.append(f"[{last}]format=yuv420p{fast}[vout]")
     else:
         # Водяной знак — поверх всего (и вспышки, и полосы), уже после ускорения
         fast = f",settb=AVTB,setpts=PTS/{speed:g},fps=30" if speed != 1 else ""
         f.append(f"[{last}]format=yuv420p{fast}[vfast]")
-        f += watermark_filters(wm_idx, "vfast", vmain, OW, OH)
+        f += watermark_filters(wm_idx, "vfast", "vout", OW, OH)
 
     # Звук: голос + музыка (приглушается, когда говорят) + эффекты
     fmt = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo"
@@ -1018,19 +1012,6 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     elif mix:
         f.append(f"[{mix[0]}]anull[aout]")
     aout = "aout"
-    if outro_idx is not None:
-        # Ролик ровно main_out секунд (звук — тишиной, если его нет), следом концовка — без ускорения;
-        # квадрат — центр вертикальной
-        if has_out_audio:
-            f.append(f"[aout]apad,atrim=duration={main_out:.3f},afade=t=out:st={max(main_out - 0.12, 0):.3f}:d=0.12[amain]")
-        else:
-            f.append(f"anullsrc=r=44100:cl=stereo,atrim=duration={main_out:.3f}[amain]")
-        f.append(f"[vmain]fps=30,trim=duration={main_out:.3f},setpts=PTS-STARTPTS,setsar=1[vm]")
-        f.append(f"[{outro_idx}:v]fps=30,scale={OW}:{OH}:force_original_aspect_ratio=increase,crop={OW}:{OH},"
-                 f"setsar=1,format=yuv420p[vo]")
-        f.append(f"[{outro_idx}:a]{fmt},volume=0.85[ao]")
-        f.append("[vm][amain][vo][ao]concat=n=2:v=1:a=1[vout][aend]")
-        aout, has_out_audio = "aend", True
 
     def encode(nvenc: bool):
         vcodec = (["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21", "-b:v", "0"] if nvenc

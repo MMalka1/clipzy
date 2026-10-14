@@ -11,7 +11,6 @@ const ru = {
     title: "Темп",
     speed: "Скорость",
     hint: "Клип играет быстрее, голос — без «мультяшности». Субтитры, зум и эффекты идут в такт",
-    outro: "Концовка с логотипом — без ускорения",
     /** Сколько будет длиться клип: было → стало */
     length: (from: string, to: string) => `Клип: ${from} → ${to}`,
   },
@@ -58,7 +57,6 @@ const en: typeof ru = {
     title: "Pace",
     speed: "Speed",
     hint: "The clip plays faster and the voice stays natural. Captions, zoom and effects keep in sync",
-    outro: "The logo outro plays at normal speed",
     length: (from: string, to: string) => `Clip: ${from} → ${to}`,
   },
   cold: {

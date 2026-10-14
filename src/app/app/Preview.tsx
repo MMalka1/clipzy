@@ -105,7 +105,7 @@ export default function Preview({
   canvas?: { w: number; h: number };
   /** Во Free водяной знак есть в итоговом видео — показываем и в превью */
   watermark?: boolean;
-  /** Поверх всего кадра — концовка-логотип */
+  /** Поверх всего кадра (вспышка «Холодного начала») */
   children?: ReactNode;
 }) {
   const t = inspector[useLocale()].preview;
@@ -247,7 +247,7 @@ export default function Preview({
         )}
       </div>
 
-      {/* Водяной знак — поверх всего, и вспышки тизера тоже (как в итоговом видео); под концовкой */}
+      {/* Водяной знак — поверх всего, и вспышки тизера тоже (как в итоговом видео) */}
       {watermark && <Watermark canvas={canvas} />}
 
       {!playing && (
@@ -261,61 +261,6 @@ export default function Preview({
       )}
       {children}
     </div>
-  );
-}
-
-/**
- * Концовка-логотип поверх превью — как после клипа в готовом видео. Safari без жеста не даёт играть со звуком —
- * тогда играем без звука; не играет вовсе или кадр замер — заканчиваем сразу, чтобы превью не застывало на первом кадре.
- * onEnd — концовка доиграла (клип дальше), onStop — клик по ней (пауза).
- */
-export function Outro({ src, onEnd, onStop }: { src: string; onEnd: () => void; onStop: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    let alive = true;
-    const end = () => {
-      if (!alive) return;
-      alive = false;
-      onEnd();
-    };
-    v.muted = false; // после смены формата — снова пробуем со звуком
-    v.play()
-      .catch(() => {
-        if (!alive) return;
-        v.muted = true;
-        return v.play();
-      })
-      .catch(end);
-    // Кадр не двигается 3 с (не грузится или браузер не дал играть) — дальше клип
-    let last = -1;
-    let still = 0;
-    const timer = setInterval(() => {
-      if (v.currentTime !== last) {
-        last = v.currentTime;
-        still = 0;
-      } else if (++still >= 6) end();
-    }, 500);
-    v.addEventListener("ended", end);
-    v.addEventListener("error", end);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      v.removeEventListener("ended", end);
-      v.removeEventListener("error", end);
-      v.pause();
-    };
-  }, [src, onEnd]);
-  return (
-    <video
-      ref={ref}
-      src={src}
-      playsInline
-      preload="auto"
-      onClick={onStop}
-      className="absolute inset-0 z-10 h-full w-full cursor-pointer bg-[#25262b] object-cover"
-    />
   );
 }
 

@@ -44,7 +44,7 @@ export type Settings = {
   voiceVolume: number;
   /** «Чистый звук»: движок убирает гул и шум и выравнивает громкость звука исходника (до музыки и эффектов) */
   cleanAudio: boolean;
-  /** Скорость готового клипа 1–1.5: голос без «мультяшности», всё остальное в такт; концовка-логотип — как есть */
+  /** Скорость готового клипа 1–1.5: голос без «мультяшности», всё остальное в такт */
   speed: number;
   /** Водяной знак по желанию на платном тарифе (во Free он всегда) */
   badge: boolean;
@@ -351,7 +351,6 @@ export default function Inspector({
           value={s.speed}
           onChange={(v) => set({ speed: v })}
           clipLength={clipLength}
-          outro={s.badge && isPaidPlan(plan)}
         />
       </Panel>
 
@@ -429,13 +428,10 @@ function SpeedPicker({
   value,
   onChange,
   clipLength,
-  outro,
 }: {
   value: number;
   onChange: (v: number) => void;
   clipLength: number;
-  /** После клипа идёт концовка-логотип — её не ускоряем, об этом и скажем */
-  outro: boolean;
 }) {
   const locale = useLocale();
   const t = av[locale].tempo;
@@ -465,7 +461,6 @@ function SpeedPicker({
           {t.length(formatTime(clipLength), formatTime(clipLength / value))}
         </p>
       )}
-      {value > 1 && outro && <p className="mt-1 text-xs leading-relaxed text-faint">{t.outro}</p>}
     </div>
   );
 }
