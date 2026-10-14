@@ -13,6 +13,7 @@ import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
 import { sendMail } from "./mail";
 import { engineInternal } from "./engine-token";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
+import { moveProjectStates } from "./project-state";
 import { redeemPromo } from "./promo";
 import { telegramAuth } from "./telegram-auth";
 
@@ -176,6 +177,11 @@ const options = {
       // Имя нового аккаунта уже проверено на уникальность в databaseHooks.user.create.before
       onLinkAccount: async ({ anonymousUser, newUser }) => {
         const move = { from: anonymousUser.user.id, to: newUser.user.id };
+        // Сохранённые правки проектов — в базе сайта: переносим сразу, пока гостя не удалили (плагин удалит его
+        // сразу после этого хука). Не вышло — правки останутся в браузере и дошлются при открытии проекта
+        await moveProjectStates(move.from, move.to).catch((e) =>
+          console.error("[auth] правки проектов гостя не перенесли:", e instanceof Error ? e.message : e),
+        );
         await engineInternal("/internal/reassign", move).catch(async (e) => {
           // Движок спит или недоступен — перенесём, когда проснётся
           console.error("[auth] проекты гостя перенесём позже:", e instanceof Error ? e.message : e);

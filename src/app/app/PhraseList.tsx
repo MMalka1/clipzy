@@ -39,6 +39,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { useLocale } from "@/i18n/client";
 import editor from "@/i18n/dict/editor";
 import subs from "@/i18n/dict/subs";
+import type { SubsEntry } from "@/lib/project-save";
 
 type SubsDict = (typeof subs)["ru"];
 type EditorDict = (typeof editor)["ru"];
@@ -104,6 +105,28 @@ function pruneSubs(keep: string) {
     .forEach(([k]) => localStorage.removeItem(k));
 }
 
+/** Правки языка для сохранения проекта: неизменённая фраза — её id, изменённая или новая — целиком.
+ *  Так и у часового видео с парой правок это килобайты, а не весь список */
+function packList(base: Phrase[], cur: Phrase[]): unknown[] {
+  const byId = new Map(base.map((p) => [p.id, p]));
+  return cur.map((p) => {
+    const b = byId.get(p.id);
+    return b && (b === p || JSON.stringify(b) === JSON.stringify(p)) ? p.id : p;
+  });
+}
+
+/** Обратно: id — фраза расшифровки, объект — своя. Не сходится (правки к другой расшифровке) — null */
+function unpackList(base: Phrase[], seq: unknown[]): Phrase[] | null {
+  const byId = new Map(base.map((p) => [p.id, p]));
+  const out: Phrase[] = [];
+  for (const x of seq) {
+    const p = typeof x === "number" ? byId.get(x) : (x as Phrase);
+    if (!p) return null;
+    out.push(p);
+  }
+  return validList(out) ? out : null;
+}
+
 /** list null — правок нет (вернули как было): запись удаляем */
 function saveSubs(job: string, lang: string, base: string, list: Phrase[] | null) {
   const key = `${STORE}${job}:${lang}`;
@@ -131,7 +154,8 @@ type Base = Record<string, { list: Phrase[]; sig: string }>;
 /**
  * Правка субтитров для редактора. Фразы лежат в состоянии Editor (phrases — оригинал, translated[lang] —
  * перевод): их же читают превью и экспорт, поэтому свои субтитры и правки сразу видны везде.
- * adopt — фразы пришли от движка: запоминаем их как «было» и подставляем сохранённые правки, если подходят.
+ * adopt — фразы пришли от движка: запоминаем их как «было» и подставляем сохранённые правки, если подходят
+ * (saved — из сохранённого проекта, иначе — из браузера). pack — правки всех языков для сохранения проекта.
  */
 export function useSubtitleEdits({
   jobId,
@@ -170,7 +194,9 @@ export function useSubtitleEdits({
     dirty.current.clear();
   }, [jobId, phrases, translated, base]);
 
-  const adopt = useCallback((job: string, l: string, engine: Phrase[]) => {
+  /** saved: правки языка из сохранённого проекта; null — проект сохранён, а этот язык не правили;
+   *  undefined — сохранённого проекта нет (тогда — старая запись правок в браузере) */
+  const adopt = useCallback((job: string, l: string, engine: Phrase[], saved?: SubsEntry | null) => {
     const sig = segmentsSignature(engine);
     if (l === "orig") {
       // Новый проект: история и переводы прошлого не нужны
@@ -183,8 +209,29 @@ export function useSubtitleEdits({
       setDepth((d) => ({ ...d, [l]: 0 }));
       setBase((b) => ({ ...b, [l]: { list: engine, sig } }));
     }
+    // Сохранённый проект (сервер или браузер — что новее) главнее старой записи только этого языка: и когда в нём
+    // есть правки, и когда их нет (правки откатили на другом устройстве — старая запись их не вернёт)
+    if (saved !== undefined) {
+      const restored = saved && saved.sig === sig ? unpackList(engine, saved.seq) : null;
+      dirty.current.add(l); // старую запись браузера — в то же состояние (без правок — удалится)
+      return restored ?? engine;
+    }
     return loadSubs(job, l, sig) ?? engine;
   }, []);
+
+  /** Правки всех языков. keep — сохранённые раньше правки языков, которые в этот раз ещё не открывали */
+  const pack = useCallback(
+    (keep: Record<string, SubsEntry>) => {
+      const out: Record<string, SubsEntry> = {};
+      for (const [l, e] of Object.entries(keep)) if (!base[l]) out[l] = e;
+      for (const [l, b] of Object.entries(base)) {
+        const cur = l === "orig" ? phrases : translated[l];
+        if (cur && cur !== b.list) out[l] = { sig: b.sig, seq: packList(b.list, cur) };
+      }
+      return out;
+    },
+    [base, phrases, translated],
+  );
 
   const apply = useCallback(
     (l: string, next: Phrase[]) => {
@@ -228,7 +275,7 @@ export function useSubtitleEdits({
     if (b) change(() => b.list);
   }, [b, change]);
 
-  return { list, adopt, change, undo, reset, canUndo: (depth[lang] ?? 0) > 0, edited: Boolean(b) && list !== b.list };
+  return { list, adopt, pack, change, undo, reset, canUndo: (depth[lang] ?? 0) > 0, edited: Boolean(b) && list !== b.list };
 }
 
 /* ——— Список субтитров (вкладка «Текст») ——— */

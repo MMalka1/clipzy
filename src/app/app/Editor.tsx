@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
   Download,
   Lock,
   Clock,
+  CloudOff,
   Film,
   Image as ImageIcon,
   Info,
@@ -32,7 +33,18 @@ import LangSwitch from "@/components/LangSwitch";
 import { Wordmark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import Waveform, { fakePeaks } from "@/components/Waveform";
-import { captionVars, formatTime, segmentText } from "@/lib/captions";
+import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
+import {
+  cleanProject,
+  dropProject,
+  markLocalSaved,
+  RestoreError,
+  restoreProject,
+  type SavedProject,
+  type SubsEntry,
+  writeLocal,
+  writeServer,
+} from "@/lib/project-save";
 import {
   type Highlight,
   type EngineUser,
@@ -99,7 +111,7 @@ import MontagePanel, {
 import Preview, { Outro, previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import OverlayLayer from "./OverlayLayer";
-import OverlayPanel, { OverlayTabLabel, useOverlays } from "./OverlayPanel";
+import OverlayPanel, { OverlayTabLabel, primeOverlays, useOverlays } from "./OverlayPanel";
 import BuyPro from "@/components/BuyPro";
 import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
@@ -225,6 +237,24 @@ function clipIntervals(phrases: Phrase[], whole: Range, removePauses: boolean, r
 
 /** Сколько секунд вырезано (cuts — из normCuts) */
 const cutLength = (cuts: Range[]) => cuts.reduce((acc, c) => acc + c.end - c.start, 0);
+
+/** Настройки из сохранённого проекта: только понятные значения (старая версия сайта могла сохранить лишнее) */
+function restoreSettings(raw: Record<string, unknown>): Settings {
+  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
+    const v = raw[k];
+    if (v === undefined) continue;
+    const ok =
+      def === null ? v === null || typeof v === "string" : typeof v === typeof def && (typeof v !== "number" || Number.isFinite(v));
+    if (ok) out[k] = v;
+  }
+  const s = out as Settings;
+  if (!CAPTION_STYLES.some((x) => x.id === s.style)) s.style = DEFAULT_SETTINGS.style;
+  if (!(s.aspect in CANVAS)) s.aspect = DEFAULT_SETTINGS.aspect;
+  if (s.layout !== "single" && s.layout !== "split") s.layout = DEFAULT_SETTINGS.layout;
+  if (!["off", "clean", "punchy"].includes(s.sfx)) s.sfx = DEFAULT_SETTINGS.sfx;
+  return s;
+}
 
 /** Ближайшее к t значение отсортированного списка (или null): к нему липнет край клипа */
 function nearest(sorted: number[], t: number): number | null {
@@ -355,6 +385,26 @@ export default function Editor() {
   }, [error, stage]);
   // Выбранная надпись — общая для кадра и вкладки «Надписи»; сами надписи хранятся в браузере по проекту
   const ov = useOverlays(job?.id ?? null, overlays, setOverlays);
+
+  // Проект сохраняется (src/lib/project-save.ts): правки — в браузер сразу и на сервер с задержкой
+  const savedFor = useRef<string | null>(null); // правки какого проекта в редакторе — до открытия не сохраняем
+  const baseline = useRef(false); // следующий снимок — «как открыли» (точка отсчёта): его не пишем
+  const lastSaved = useRef(""); // последний снимок (JSON): без изменений не пишем
+  const hasSaved = useRef(false); // у проекта есть сохранение: правки субтитров — только из него
+  const savedSubs = useRef<Record<string, SubsEntry>>({}); // правки субтитров языков, которые ещё не открывали
+  const engineHooks = useRef(new Set<string>()); // заголовки движка («ключ\nтекст») — это не свои хуки
+  const pendingLang = useRef<string | null>(null); // язык из сохранения: откроем, когда редактор встанет
+  const serverRev = useRef<Record<string, number>>({}); // версия сервера, поверх которой сохраняем, — по проекту
+  const pending = useRef<Record<string, string>>({}); // ещё не дошло до сервера: проект → снимок
+  const inflight = useRef(new Set<string>()); // запрос на сервер уже идёт — второй с той же версией дал бы конфликт
+  const blocked = useRef(new Set<string>()); // конфликт: не пишем, пока человек не решит
+  const openSeq = useRef(0); // открытие проекта: применяется только последнее (двойной щелчок, медленная сеть)
+  const localTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const serverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Проект изменили в другой вкладке или на другом устройстве: версия сервера — показываем выбор
+  const [conflict, setConflict] = useState<{ id: string; rev: number; state: unknown } | null>(null);
+  const [opening, setOpening] = useState(false); // открываем проект (с движка и правки) — экран ждёт
 
   const set = useCallback((patch: Partial<Settings>) => setS((prev) => ({ ...prev, ...patch })), []);
   const vars = useMemo(() => captionVars(s.accent, s.textColor), [s.accent, s.textColor]);
@@ -617,28 +667,53 @@ export default function Editor() {
     }
   }
 
-  function openReady(j: Job) {
+  /** saved — правки из сохранённого проекта (null — новый проект или правок нет), base — их версия на сервере */
+  function openReady(j: Job, saved: SavedProject | null = null, base = 0) {
     const hl = j.highlights ?? [];
+    savedFor.current = j.id;
+    baseline.current = true;
+    lastSaved.current = "";
+    hasSaved.current = Boolean(saved);
+    savedSubs.current = saved?.subs ?? {};
+    serverRev.current[j.id] = base;
+    engineHooks.current = new Set(hl.map((h) => `orig:${h.id}\n${h.title}`));
+    pendingLang.current = saved && saved.lang !== "orig" ? saved.lang : null;
+    setSaveStatus("idle");
+    setConflict(null);
+    // Надписи useOverlays берёт из браузера сам, как только сменится проект, — кладём туда сохранённые
+    // (тот же проект заново — хук браузер не перечитает: тогда ставим их сами ниже)
+    const savedOverlays = saved ? primeOverlays(j.id, saved.overlays) : null;
+    // Ссылка на проект: обновили страницу, открыли с закладки или с другого устройства — снова он.
+    // Открыли из списка — новая запись истории: «Назад» вернёт к списку
+    const target = `/app?job=${j.id}`;
+    if (window.location.pathname + window.location.search !== target) {
+      if (new URLSearchParams(window.location.search).has("job")) window.history.replaceState(null, "", target);
+      else window.history.pushState(null, "", target);
+    }
     setJob(j);
     setOutro(false); // концовка прошлого проекта не доигрывает поверх нового
     setNoteHidden(false);
-    setPhrases(subs.adopt(j.id, "orig", j.phrases ?? [])); // с правками, сохранёнными в браузере
+    // С сохранёнными правками; проект сохранён без правок субтитров — старая запись браузера их не вернёт
+    setPhrases(subs.adopt(j.id, "orig", j.phrases ?? [], saved ? (saved.subs.orig ?? null) : undefined));
     setHighlights(hl);
-    setHooks(Object.fromEntries(hl.map((h) => [`orig:${h.id}`, h.title])));
+    setHooks({ ...Object.fromEntries(hl.map((h) => [`orig:${h.id}`, h.title])), ...saved?.hooks });
     setLang("orig");
     setTranslated({});
-    setTrims({});
-    setCuts({});
-    setSplits({});
+    setTrims(saved ? Object.fromEntries(Object.entries(saved.trims).map(([k, r]) => [Number(k), r])) : {});
+    setCuts(saved?.cuts ?? {});
+    setSplits(saved?.splits ?? {});
     setCutUndo([]);
-    setColds({});
+    setColds(saved?.colds ?? {});
     setColdPick(false);
-    setOverlays([]); // надписи — свои у каждого проекта
-    setSelected(hl.length ? hl[0].id : "all");
+    setOverlays(savedOverlays ?? (job?.id === j.id ? overlays : [])); // надписи — свои у каждого проекта
+    const sel = saved?.selected;
+    setSelected(sel != null && (sel === "all" || hl.some((h) => h.id === sel)) ? sel : hl.length ? hl[0].id : "all");
     if (j.peaks?.length) setPeaks(j.peaks);
     // В кадре двое — сразу «экран пополам» (субтитры на стыке); один — обычный кадр. Переключается в «Кадре»
     const pair = (j.speakers?.length ?? 0) >= 2;
-    setS((prev) =>
+    if (saved) setS(restoreSettings(saved.settings));
+    else
+      setS((prev) =>
       pair
         ? { ...prev, layout: "split", captionY: prev.aspect === "16:9" ? 84 : 50 }
         : prev.layout === "split"
@@ -648,15 +723,31 @@ export default function Editor() {
     setStage("editor");
   }
 
-  async function openRecent(r: RecentJob) {
+  async function openRecent(r: { id: string }) {
+    const seq = ++openSeq.current;
+    flushSave();
     setError("");
+    setOpening(true);
     try {
-      const j = await getJob(r.id);
+      // Проект — с движка, правки — с сервера сайта или из браузера (что новее). Правки не узнали — не открываем:
+      // пустой проект затёр бы их первой же правкой
+      const [j, saved] = await Promise.all([getJob(r.id), restoreProject(r.id)]);
+      if (seq !== openSeq.current) return; // пока грузили, открыли другой проект или ушли
       setVideoUrl(sourceUrl(r.id));
       setFileName(j.name);
-      openReady(j);
+      openReady(j, saved?.state ?? null, saved?.base ?? 0);
+      // В браузере правки, которые не успели дойти до сервера, — досылаем
+      if (saved?.push) {
+        pending.current[r.id] = JSON.stringify(saved.state);
+        void pushSave(r.id);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t.errOpen);
+      if (seq !== openSeq.current) return;
+      // Проекта больше нет — и ссылка на него не нужна; сбой сети — ссылку оставляем: обновят страницу — откроется
+      if (e instanceof EngineError && e.status === 404) window.history.replaceState(null, "", "/app");
+      setError(e instanceof RestoreError ? t.errRestore : e instanceof Error ? e.message : t.errOpen);
+    } finally {
+      if (seq === openSeq.current) setOpening(false);
     }
   }
 
@@ -664,6 +755,7 @@ export default function Editor() {
     if (!window.confirm(t.deleteConfirm(r.name))) return;
     try {
       await deleteJob(r.id);
+      dropProject(r.id); // и сохранённые правки
       setRecent((list) => list.filter((x) => x.id !== r.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : t.errDelete);
@@ -1553,11 +1645,15 @@ export default function Editor() {
       return;
     }
     if (!job) return;
+    const jid = job.id;
     setTranslating(true);
     setLangError("");
     try {
-      const res = await translateJob(job.id, id);
-      const list = subs.adopt(job.id, id, res.phrases); // правки перевода — поверх того же перевода
+      const res = await translateJob(jid, id);
+      if (savedFor.current !== jid) return; // пока переводили, открыли другой проект — перевод не его
+      // Правки перевода — поверх того же перевода (из сохранённого проекта, а если его нет — из браузера)
+      const list = subs.adopt(jid, id, res.phrases, hasSaved.current ? (savedSubs.current[id] ?? null) : undefined);
+      for (const [k, v] of Object.entries(res.titles)) engineHooks.current.add(`${id}:${k}\n${v}`);
       setTranslated((t) => ({ ...t, [id]: list }));
       setHooks((h) => ({
         ...Object.fromEntries(Object.entries(res.titles).map(([k, v]) => [`${id}:${k}`, v])),
@@ -1887,6 +1983,13 @@ export default function Editor() {
   }
 
   function reset() {
+    flushSave();
+    savedFor.current = null;
+    openSeq.current++; // проект, который ещё открывался, уже не откроется поверх
+    setOpening(false);
+    setConflict(null);
+    setSaveStatus("idle");
+    if (window.location.search) window.history.replaceState(null, "", "/app");
     videoRef.current?.pause();
     setOutro(false);
     setStage("upload");
@@ -1906,6 +2009,185 @@ export default function Editor() {
     checkEngine();
   }
 
+  /* ——— Проект сохраняется: снимок правок → браузер (сразу) → сервер (через пару секунд тишины) ——— */
+
+  /** Всё, что человек поправил в проекте. Хуки — только свои: заголовки движка он может пересчитать */
+  function buildSnapshot(): SavedProject {
+    return {
+      v: 1,
+      settings: s,
+      trims,
+      cuts,
+      splits,
+      colds,
+      hooks: Object.fromEntries(Object.entries(hooks).filter(([k, v]) => !engineHooks.current.has(`${k}\n${v}`))),
+      overlays,
+      lang,
+      selected,
+      subs: subs.pack(savedSubs.current),
+    };
+  }
+
+  /** Отправить всё, что ещё не дошло до сервера (по всем проектам: ушли из проекта — его правки тоже дошлём) */
+  function pushAll(keepalive = false) {
+    for (const id of Object.keys(pending.current)) void pushSave(id, keepalive);
+  }
+
+  /**
+   * Отправить правки проекта поверх известной версии сервера. Один запрос на проект за раз: второй с той же версией
+   * получил бы ложный конфликт. Статус в шапке — только про открытый сейчас проект
+   */
+  async function pushSave(id: string, keepalive = false) {
+    const state = pending.current[id];
+    if (state == null || inflight.current.has(id) || blocked.current.has(id)) return;
+    inflight.current.add(id);
+    const base = serverRev.current[id] ?? 0;
+    let r;
+    try {
+      r = await writeServer(id, base, state, keepalive);
+    } finally {
+      inflight.current.delete(id);
+    }
+    const current = savedFor.current === id;
+    if (r.kind === "ok") {
+      serverRev.current[id] = r.rev;
+      if (pending.current[id] === state) {
+        delete pending.current[id];
+        markLocalSaved(id, r.rev, state);
+        if (current) setSaveStatus("saved");
+      } else {
+        // Пока шёл запрос, появились новые правки — отправим их поверх только что записанной версии
+        writeLocal(id, r.rev, true, pending.current[id]);
+        void pushSave(id);
+      }
+      return;
+    }
+    if (r.kind === "conflict") {
+      if (r.state == null && base !== 0) {
+        // Правки на сервере удалили (уборка, другое устройство) — записываем заново
+        serverRev.current[id] = 0;
+        void pushSave(id);
+        return;
+      }
+      // На сервере другая версия — не перетираем молча: спросим человека (а пока не пишем)
+      blocked.current.add(id);
+      if (current) setConflict({ id, rev: r.rev, state: r.state });
+      return;
+    }
+    if (current) setSaveStatus("error");
+    // Сеть вернётся — дошлём; «слишком большой проект» или вышли из аккаунта — повтор не поможет, правки — в браузере
+    if (!r.fatal) {
+      clearTimeout(serverTimer.current);
+      serverTimer.current = setTimeout(() => pushAll(), 8000);
+    }
+  }
+
+  /** Снимок изменился — в браузер сейчас, на сервер через 1,5 с. Снимок сразу после открытия — точка отсчёта */
+  function storeSnapshot(id: string) {
+    const state = JSON.stringify(buildSnapshot());
+    if (baseline.current) {
+      baseline.current = false;
+      lastSaved.current = state;
+      return;
+    }
+    if (state === lastSaved.current) return;
+    lastSaved.current = state;
+    pending.current[id] = state;
+    writeLocal(id, serverRev.current[id] ?? 0, true, state);
+    if (blocked.current.has(id)) return; // конфликт: правки копятся в браузере, пока человек не решит
+    setSaveStatus("saving");
+    clearTimeout(serverTimer.current);
+    serverTimer.current = setTimeout(() => pushAll(), 1500);
+  }
+
+  /** Уходим из проекта (другой проект, «Новое видео», закрыли вкладку) — дописываем правки сразу */
+  function flushSave(keepalive = false) {
+    clearTimeout(localTimer.current);
+    if (job && savedFor.current === job.id) storeSnapshot(job.id);
+    pushAll(keepalive);
+  }
+
+  /** Конфликт: открыть версию с сервера — свои недошедшие правки отбрасываем */
+  function takeTheirs() {
+    const c = conflict;
+    if (!c || !job || job.id !== c.id) return;
+    delete pending.current[c.id];
+    blocked.current.delete(c.id);
+    const theirs = cleanProject(c.state);
+    if (theirs) markLocalSaved(c.id, c.rev, JSON.stringify(c.state));
+    openReady(job, theirs, c.rev);
+  }
+
+  /** Конфликт: оставить свои правки — записываем их поверх версии с сервера */
+  function keepMine() {
+    const c = conflict;
+    if (!c) return;
+    serverRev.current[c.id] = c.rev;
+    blocked.current.delete(c.id);
+    setConflict(null);
+    setSaveStatus("saving");
+    void pushSave(c.id);
+  }
+
+  // Правка — снимок через 0,3 с тишины (тянут край или тизер — не на каждый кадр)
+  const commitSave = useEffectEvent((id: string) => {
+    if (savedFor.current === id && job?.id === id) storeSnapshot(id);
+  });
+  useEffect(() => {
+    const id = job?.id;
+    if (stage !== "editor" || !id || savedFor.current !== id) return;
+    clearTimeout(localTimer.current);
+    localTimer.current = setTimeout(() => commitSave(id), 300);
+  }, [stage, job?.id, s, trims, cuts, splits, colds, hooks, overlays, lang, selected, phrases, translated]);
+
+  // Закрыли вкладку или ушли с неё — правки сразу в браузер и на сервер
+  const flushOnHide = useEffectEvent(() => flushSave(true));
+  useEffect(() => {
+    const onHide = () => flushOnHide();
+    const onVisibility = () => document.visibilityState === "hidden" && flushOnHide();
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  // Язык субтитров из сохранения — когда редактор встал (переводу нужен открытый проект). Подставили —
+  // это всё ещё «как открыли», а не правка: следующий снимок — снова точка отсчёта
+  const restoreLang = useEffectEvent(async (l: string) => {
+    await chooseLang(l);
+    baseline.current = true;
+  });
+  useEffect(() => {
+    const l = pendingLang.current;
+    if (stage !== "editor" || !job || !l) return;
+    pendingLang.current = null;
+    void restoreLang(l);
+  }, [stage, job]);
+
+  // Ссылка на проект (/app?job=…): обновили страницу, открыли с закладки или с другого устройства — сразу в него
+  const openFromUrl = useEffectEvent((id: string) => void openRecent({ id }));
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("job");
+    if (!id || !/^[0-9a-f]{12}$/.test(id)) return;
+    const timer = setTimeout(() => openFromUrl(id)); // отменится, если React перезапустит эффект (строгий режим)
+    return () => clearTimeout(timer);
+  }, []);
+
+  // «Назад» и «Вперёд» браузера: к списку проектов или в проект из истории
+  const onHistory = useEffectEvent(() => {
+    const id = new URLSearchParams(window.location.search).get("job");
+    if (id && /^[0-9a-f]{12}$/.test(id)) {
+      if (id !== job?.id) void openRecent({ id });
+    } else if (stage === "editor") reset();
+  });
+  useEffect(() => {
+    const h = () => onHistory();
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
+  }, []);
+
   /* ——— Экран загрузки ——— */
   if (stage === "upload") {
     // Длина видео по тарифу. Пока движок спит, его не спросить — те же лимиты, что в движке: Free 20 минут, платные 30
@@ -1923,6 +2205,13 @@ export default function Editor() {
     return (
       <div className="flex min-h-dvh flex-col">
         <TopBar user={user} />
+        {/* Открываем проект по ссылке или из списка: проект с движка и правки — экран загрузки не мелькает пустым */}
+        {opening && (
+          <div role="status" className="fixed inset-0 z-40 flex items-center justify-center gap-2.5 bg-ink/90 text-dim">
+            <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
+            {t.openingProject}
+          </div>
+        )}
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
         {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
         <div className="flex flex-1 items-center justify-center px-5 py-16 [@media(max-height:760px)]:py-8">
@@ -2205,6 +2494,29 @@ export default function Editor() {
         <span className="hidden h-4 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
         <Film className="hidden h-4 w-4 shrink-0 text-faint sm:block" aria-hidden="true" />
         <span className="hidden min-w-0 truncate text-sm sm:inline">{fileName}</span>
+        {/* Проект сохраняется сам — показываем, что правки на месте (или что ждут связи) */}
+        {saveStatus !== "idle" && (
+          <span
+            title={saveStatus === "error" ? t.saveErrorHint : user?.anon ? t.savedHintGuest : t.savedHint}
+            className={`flex shrink-0 items-center gap-1 font-mono text-[11px] ${saveStatus === "error" ? "text-rec" : "text-faint"}`}
+          >
+            {saveStatus === "saving" ? (
+              <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
+            ) : saveStatus === "error" ? (
+              <CloudOff className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Check className="h-3 w-3" aria-hidden="true" />
+            )}
+            {/* Подпись — где в шапке есть место; на узком экране — значок с подсказкой */}
+            <span className="hidden xl:inline">
+              {saveStatus === "saving" ? t.saving : saveStatus === "error" ? t.saveError : t.saved}
+            </span>
+          </span>
+        )}
+        {/* Диктору — только когда что-то не так (каждое «Сохранено» вслух мешало бы) */}
+        <span aria-live="polite" className="sr-only">
+          {saveStatus === "error" ? t.saveErrorHint : ""}
+        </span>
         <span className="hidden shrink-0 font-mono text-xs text-faint lg:inline">
           {formatTime(duration)} · {job?.language?.toUpperCase()} · {job?.device === "cuda" ? "GPU" : job?.device === "groq" ? "Cloud" : "CPU"}
         </span>
@@ -2248,6 +2560,19 @@ export default function Editor() {
           <UserMenu compact />
         </div>
       </header>
+      {/* Проект изменили в другой вкладке или на другом устройстве: не перетираем молча — выбирает человек */}
+      {conflict && conflict.id === job?.id && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-signal/40 bg-signal/10 px-3 py-2 text-[13px] sm:px-4">
+          <TriangleAlert className="h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{t.conflict}</span>
+          <button onClick={takeTheirs} className="h-7 cursor-pointer rounded-md border border-line-strong px-2.5 transition-colors hover:bg-raised">
+            {t.conflictTheirs}
+          </button>
+          <button onClick={keepMine} className="h-7 cursor-pointer rounded-md bg-signal px-2.5 font-medium text-on-signal transition-opacity hover:opacity-90">
+            {t.conflictMine}
+          </button>
+        </div>
+      )}
 
       {job?.speech && t.speechNotes[job.speech] && !noteHidden && (
         <div
