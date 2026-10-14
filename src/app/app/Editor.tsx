@@ -164,30 +164,46 @@ const STAGES = ["upload", "download", "audio", "transcribe", "highlights", "face
 /** Слово, которое человек вписал сам (manual): это речь — паузой не вырезается и паразитом не бывает */
 const typedWord = (w: Phrase["words"][number]) => "manual" in w && Boolean(w.manual);
 
-/** Какие куски исходника останутся в рилсе — та же логика, что keep_intervals в движке. */
-function keepIntervals(phrases: Phrase[], range: Range, removePauses: boolean, removeFillers: boolean): Range[] {
+/**
+ * Какие куски исходника останутся в рилсе — та же логика, что keep_intervals в движке. sound — где между словами
+ * звучит не тишина (job.sound, audio_fx.sound_gaps: музыка, шум зала): такую «паузу» не режем, иначе музыка рвётся
+ */
+function keepIntervals(
+  phrases: Phrase[],
+  range: Range,
+  removePauses: boolean,
+  removeFillers: boolean,
+  sound?: [number, number][] | null,
+): Range[] {
   const ws = phrases.flatMap((p) => p.words).filter((w) => w.end > range.start && w.start < range.end);
   const flags = ws.map((w) => removeFillers && Boolean(w.filler) && !typedWord(w));
   const keep = ws.filter((_, i) => !flags[i]);
   if (!keep.length || (!removePauses && !flags.some(Boolean))) return [range];
   const fillers = ws.filter((_, i) => flags[i]);
+  /** В «паузе» [x, y] играет музыка или шумит зал (хотя бы 40% времени) — это не тишина, её не режем */
+  const noisy = (x: number, y: number) =>
+    Boolean(sound?.length) && y - x > 0.05 &&
+    (sound ?? []).reduce((acc, [s0, s1]) => acc + Math.max(0, Math.min(y, s1) - Math.max(x, s0)), 0) >= 0.4 * (y - x);
 
-  let a =
-    removePauses || flags[0] ? Math.max(range.start, keep[0].start - (removePauses ? PAUSE_PAD : 0.04)) : range.start;
+  // До первого слова: паразит — режем как раньше, тишину — тоже, а музыку оставляем
+  const lead = flags[0] || (removePauses && !noisy(range.start, keep[0].start - PAUSE_PAD));
+  let a = lead ? Math.max(range.start, keep[0].start - (removePauses ? PAUSE_PAD : 0.04)) : range.start;
   const out: Range[] = [];
   for (let i = 0; i + 1 < keep.length; i++) {
     const cur = keep[i];
     const nxt = keep[i + 1];
     let cut: [number, number] | null = null;
     if (fillers.some((f) => cur.end <= f.start && f.start < nxt.start)) cut = [cur.end + 0.04, nxt.start - 0.04];
-    else if (removePauses && nxt.start - cur.end > PAUSE_MIN) cut = [cur.end + PAUSE_PAD, nxt.start - PAUSE_PAD];
+    else if (removePauses && nxt.start - cur.end > PAUSE_MIN && !noisy(cur.end + PAUSE_PAD, nxt.start - PAUSE_PAD)) {
+      cut = [cur.end + PAUSE_PAD, nxt.start - PAUSE_PAD];
+    }
     if (cut && cut[1] - cut[0] > 0.05) {
       out.push({ start: a, end: cut[0] });
       a = cut[1];
     }
   }
   const last = keep[keep.length - 1];
-  const trail = removePauses || flags[flags.length - 1];
+  const trail = flags[flags.length - 1] || (removePauses && !noisy(last.end + PAUSE_PAD + 0.15, range.end));
   out.push({
     start: a,
     end: trail ? Math.min(range.end, last.end + (removePauses ? PAUSE_PAD + 0.15 : 0.08)) : range.end,
@@ -227,8 +243,15 @@ function subtractCuts(keep: Range[], cuts: Range[]): Range[] {
 }
 
 /** Что останется от клипа whole: без пауз и паразитов (если их убираем) и без вырезок (из normCuts) — как в движке */
-function clipIntervals(phrases: Phrase[], whole: Range, removePauses: boolean, removeFillers: boolean, cuts: Range[]): Range[] {
-  const keep = subtractCuts(keepIntervals(phrases, whole, removePauses, removeFillers), cuts);
+function clipIntervals(
+  phrases: Phrase[],
+  whole: Range,
+  removePauses: boolean,
+  removeFillers: boolean,
+  cuts: Range[],
+  sound?: [number, number][] | null,
+): Range[] {
+  const keep = subtractCuts(keepIntervals(phrases, whole, removePauses, removeFillers, sound), cuts);
   if (keep.length) return keep;
   // Вырезки съели всё, что осталось после пауз, — тогда клип без пауз-вырезок (так же и движок)
   const rest = subtractCuts([whole], cuts);
@@ -811,8 +834,8 @@ export default function Editor() {
     [phrases, range.start, range.end],
   );
   const intervals = useMemo(
-    () => clipIntervals(clipPhrases, { start: range.start, end: range.end }, s.removePauses, s.removeFillers, clipCuts),
-    [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers, clipCuts],
+    () => clipIntervals(clipPhrases, { start: range.start, end: range.end }, s.removePauses, s.removeFillers, clipCuts, job?.sound),
+    [clipPhrases, range.start, range.end, s.removePauses, s.removeFillers, clipCuts, job?.sound],
   );
   const outTotal = mapTime(range.end, intervals);
   // Free: из видео можно скачать exportLimit клипов — как считает движок (clip_key в app.py)
@@ -1774,7 +1797,7 @@ export default function Editor() {
   function coldFor(stored: Range | undefined, r: Range, cutList: Range[]): Range | null {
     if (!stored) return null;
     const ph = phrases.filter((p) => p.end > r.start && p.start < r.end);
-    const iv = clipIntervals(ph, r, s.removePauses, s.removeFillers, cutList);
+    const iv = clipIntervals(ph, r, s.removePauses, s.removeFillers, cutList, job?.sound);
     const fit = fitCold(stored, iv);
     if (fit) return fit;
     const best = coldSuggestions(ph, iv, accents ?? [], s.removeFillers)[0];
@@ -2763,8 +2786,6 @@ export default function Editor() {
               <Preview
                 videoRef={videoRef}
                 videoUrl={videoUrl}
-                // Время готового рилса: знак Clipzy перелетает в нижний угол в тот же момент, что в видео
-                reel={{ now: reelNow, total: reelTotal }}
                 playing={playing}
                 onToggle={togglePlay}
                 onPlaying={(p) => {

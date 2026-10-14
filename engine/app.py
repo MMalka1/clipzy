@@ -307,8 +307,16 @@ def annotate(job: dict) -> bool:
     True — разметку пересчитали (проект стоит сохранить)."""
     if isinstance(job.get("plan"), str):  # проекты до исправления: тариф лежал в поле монтажного плана
         job.setdefault("tier", job.pop("plan"))
+    wav = os.path.join(job["dir"], "audio.wav")
+    # Где между словами музыка или шум зала — «Убирать паузы» их не режет (та же разметка — в редакторе).
+    # Своя версия: у старых проектов досчитываем только это, не трогая заголовков и плана
+    sounded = False
+    if job.get("phrases") and job.get("soundV") != audio_fx.SOUND_VERSION and os.path.exists(wav):
+        job["sound"] = audio_fx.sound_gaps(wav, [w for p in job["phrases"] for w in p["words"]])
+        job["soundV"] = audio_fx.SOUND_VERSION
+        sounded = True
     if (job.get("annotated") == ANNOTATED and (job.get("plan") or {}).get("v") == edit_plan.PLAN_VERSION) or not job.get("phrases"):
-        return False
+        return sounded
     words = [w for p in job["phrases"] for w in p["words"]]
     flags = audio_fx.mark_fillers(words)
     for w, f in zip(words, flags):
@@ -321,7 +329,6 @@ def annotate(job: dict) -> bool:
         clip = split_sentences([w for w in words if h["start"] <= w["start"] < h["end"]])
         if clip:
             h["title"] = topic_title(clip, all_sentences)
-    wav = os.path.join(job["dir"], "audio.wav")
     if not job.get("peaks") and os.path.exists(wav):
         job["peaks"] = audio_fx.compute_peaks(wav)
     if os.path.exists(wav):
@@ -1179,7 +1186,7 @@ def create_job_from_url(req: LinkRequest, request: Request, user: dict = Depends
 
 PUBLIC_JOB = ("id", "name", "status", "stage", "progress", "error", "duration", "width", "height",
               "language", "device", "phrases", "highlights", "faceX", "faceY", "plan", "peaks", "track", "speech", "speakers",
-              "voiceDb")
+              "voiceDb", "sound")
 
 
 @app.get("/jobs")
@@ -1347,7 +1354,7 @@ def cold_open_of(job: dict, req: RenderRequest, asked_end: float) -> tuple[float
         words = []
     manual = [w.model_dump() for ph in req.phrases for w in ph.words if w.manual]
     intervals = render.keep_intervals(words, req.start, req.end, req.removePauses, req.removeFillers,
-                                      manual=manual, cuts=req.cuts)
+                                      manual=manual, cuts=req.cuts, sound=job.get("sound"))
     if not render.cold_open_parts((c0, c1), intervals):
         raise HTTPException(400, "Тизер в начале попал в вырезанный кусок — выберите момент, который остаётся в клипе")
     return round(c0, 3), round(c1, 3)
@@ -1373,7 +1380,7 @@ def run_render(rid: str):
             on_progress=lambda p: update(renders, rid, progress=round(p, 3)),
             plan=job.get("plan"), music_path=music_path(r["request"].get("music")), track=job.get("track"),
             speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None,
-            voice_db=job.get("voiceDb"),
+            voice_db=job.get("voiceDb"), sound=job.get("sound"),
         )
         update(renders, rid, status="done", progress=1.0, duration=result["duration"])
         save_render(rid)

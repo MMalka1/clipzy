@@ -90,7 +90,7 @@ const ru = {
     free: "В углу · Free",
     remove: "Убрать в Pro",
     badge: "Добавить водяной знак",
-    badgeHint: "Анимированный знак Clipzy в углу и короткая концовка-логотип со звуком после ролика, как в TikTok",
+    badgeHint: "Маленький знак Clipzy в углу и короткая концовка-логотип со звуком после ролика, как в TikTok",
   },
   preview: {
     play: "Воспроизвести",
@@ -186,7 +186,7 @@ const en: typeof ru = {
     free: "In the corner · Free",
     remove: "Remove with Pro",
     badge: "Add a watermark",
-    badgeHint: "The animated Clipzy mark in the corner and a short logo outro with sound after the clip, like on TikTok",
+    badgeHint: "A small Clipzy mark in the corner and a short logo outro with sound after the clip, like on TikTok",
   },
   preview: {
     play: "Play",

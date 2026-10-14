@@ -219,6 +219,56 @@ def voice_level(wav_path: str, words: list[dict]) -> float | None:
     return round(20 * np.log10(max(rms, 1e-5)), 1)
 
 
+SOUND_VERSION = 1  # версия разметки «звук между словами»: при изменении логики пересчитываем
+
+
+def sound_gaps(wav_path: str, words: list[dict]) -> list[list[float]] | None:
+    """Где между словами звучит не тишина — музыка, шум зала, смех: такие места «Убирать паузы» не режет
+    (render.keep_intervals и keepIntervals в редакторе), иначе музыка рвётся на куски.
+
+    Кадры по 50 мс, громкость каждого — против уровня речи S и тишины N этого же ролика: громко, если кадр ближе
+    к речи, чем к тишине (порог N + (S − N) / 2, но не ниже S − 30 дБ и не выше S − 10 дБ). Речь (слова ±0,1 с)
+    вычитаем. Отрезки [a, b] не короче 0,3 с; громкое с разрывом до 0,2 с — один отрезок. None — не измерить."""
+    try:
+        with wave.open(wav_path, "rb") as w:
+            sr = w.getframerate()
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32767
+    except (OSError, wave.Error, EOFError):
+        return None
+    hop = max(1, int(sr * 0.05))
+    n = len(data) // hop
+    if n < 20:
+        return None
+    frames = data[: n * hop].reshape(n, hop)
+    db = 20 * np.log10(np.maximum(np.sqrt(np.mean(frames**2, axis=1)), 1e-5))
+    speech = np.zeros(n, dtype=bool)
+    for wd in words:
+        speech[max(0, int(wd["start"] / 0.05)) : max(0, int(wd["end"] / 0.05) + 1)] = True
+    if speech.sum() < 20:  # меньше секунды речи — не с чем сравнивать
+        return None
+    s_db = float(np.median(db[speech]))
+    n_db = float(np.percentile(db, 10))
+    thr = min(s_db - 10, max(n_db + (s_db - n_db) / 2, s_db - 30))
+    near = speech.copy()  # слова ±0,1 с: хвосты слов — это речь, а не звук между словами
+    for k in (1, 2):
+        near[k:] |= speech[:-k]
+        near[:-k] |= speech[k:]
+    loud = (db > thr) & ~near
+    out: list[list[float]] = []
+    i = 0
+    while i < n:
+        if not loud[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and (loud[j] or loud[j : j + 5].any()):  # разрыв до 0,2 с — тот же звук
+            j += 1
+        if j - i >= 6:  # 0,3 с и дольше
+            out.append([round(i * 0.05, 2), round(j * 0.05, 2)])
+        i = j
+    return out
+
+
 def build_music_track(music_path: str, ffmpeg: str, total: float, speech: list[tuple[float, float]],
                       volume: float, out_path: str, duck: float = 0.22):
     """Музыка под рилс: закольцована, тише на речи (по таймкодам слов), с плавными входом и концовкой."""
