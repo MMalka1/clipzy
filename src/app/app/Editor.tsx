@@ -107,6 +107,7 @@ import MontagePanel, {
   type PieceResult,
   type SplitResult,
   TrimHandles,
+  WAVE_H,
 } from "./MontagePanel";
 import Preview, { Outro, previewWidth } from "./Preview";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
@@ -365,7 +366,16 @@ export default function Editor() {
   const [translated, setTranslated] = useState<Record<string, Phrase[]>>({});
   const [translating, setTranslating] = useState(false);
   const [langError, setLangError] = useState("");
-  const [tab, setTab] = useState<"clips" | "text" | "overlays">("clips");
+  // Вкладки слева. «Стиль» — только на телефоне: там настройки из правой колонки тоже прячутся во вкладку,
+  // чтобы под монтажом была одна панель, а не длинная лента
+  const [tab, setTab] = useState<"clips" | "text" | "overlays" | "style">("clips");
+  // Окно стало широким — «Стиля» среди вкладок больше нет (настройки всегда справа): возвращаемся к клипам
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 64rem)");
+    const back = () => wide.matches && setTab((k) => (k === "style" ? "clips" : k));
+    wide.addEventListener("change", back);
+    return () => wide.removeEventListener("change", back);
+  }, []);
   // Правка субтитров: фразы текущего языка, отмена, «Вернуть как было» и сохранение правок в браузере
   const subs = useSubtitleEdits({ jobId: job?.id ?? null, lang, phrases, translated, setPhrases, setTranslated });
   const [s, setS] = useState<Settings>(DEFAULT_SETTINGS);
@@ -2505,6 +2515,8 @@ export default function Editor() {
   const atTop = teaser.length > 0 && !playing && time <= (intervals[0]?.start ?? 0) + 0.25;
   const reelNow = (teaserNow ? mapTime(time, teaser) : atTop ? 0 : teaserLen + outNow) / speed;
   const reelTotal = (teaserLen + outTotal) / speed;
+  // Что в левой панели. На «Стиле» (телефон) она скрыта; на широком экране такой вкладки нет — там клипы
+  const side = tab === "style" ? "clips" : tab;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible">
@@ -2614,7 +2626,9 @@ export default function Editor() {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[320px_1fr_300px]">
+      {/* На телефоне сетки нет (contents): превью, сразу под ним монтаж — резать, глядя на кадр, — потом вкладки.
+          Порядок задают order-* у колонок и у блока монтажа */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 max-lg:contents lg:grid-cols-[320px_1fr_300px]">
         {/* Клипы и текст */}
         <section aria-label={t.clipsAndText} className="order-3 flex min-h-0 flex-col border-line lg:order-1 lg:border-r">
           <div role="tablist" className="flex h-11 shrink-0 border-b border-line max-lg:border-t">
@@ -2623,6 +2637,7 @@ export default function Editor() {
                 ["clips", t.tabClips(highlights.length)],
                 ["text", t.tabText],
                 ["overlays", <OverlayTabLabel key="overlays" count={overlays.length} />],
+                ["style", t.tabStyle],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -2632,7 +2647,7 @@ export default function Editor() {
                 onClick={() => setTab(k)}
                 className={`relative flex-1 cursor-pointer font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   tab === k ? "text-fg" : "text-faint hover:text-dim"
-                }`}
+                } ${k === "style" ? "lg:hidden" : ""}`}
               >
                 {label}
                 {tab === k && <span className="absolute inset-x-4 bottom-0 h-0.5 bg-signal" />}
@@ -2641,8 +2656,8 @@ export default function Editor() {
           </div>
           {/* relative — у прокручиваемых панелей: скрытые для глаз элементы (sr-only, absolute) иначе
               привязываются к странице и растягивают её вниз пустым чёрным полем */}
-          <div className="relative min-h-0 flex-1 overflow-y-auto">
-            {tab === "clips" ? (
+          <div className={`relative min-h-0 flex-1 overflow-y-auto ${tab === "style" ? "max-lg:hidden" : ""}`}>
+            {side === "clips" ? (
               <ul>
                 {(exportLimit != null || job?.trial) && (
                   <li className="border-b border-line px-4 py-2 text-[12px] text-faint">
@@ -2732,7 +2747,7 @@ export default function Editor() {
                   </li>
                 )}
               </ul>
-            ) : tab === "overlays" ? (
+            ) : side === "overlays" ? (
               <OverlayPanel
                 overlays={overlays}
                 selected={ov.selected}
@@ -2770,16 +2785,20 @@ export default function Editor() {
           </div>
         </section>
 
-        {/* Превью */}
-        <section aria-label={t.preview} className="order-1 flex min-h-0 items-center justify-center bg-[#080808] p-6 lg:order-2">
+        {/* Превью. На телефоне — компактное: вместе с кнопками резки и таймлайном влезает в один экран
+            (высота экрана минус шапка и монтаж, но не меньше 280 px — иначе в лежачем телефоне кадр не разглядеть) */}
+        <section
+          aria-label={t.preview}
+          className="order-1 flex min-h-0 items-center justify-center bg-[#080808] p-6 max-lg:px-3 max-lg:py-2 lg:order-2"
+        >
           <div
             ref={previewBox}
             className={
               s.aspect === "16:9"
-                ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-full"
+                ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-[calc(clamp(280px,100dvh_-_360px,440px)*16/9)]"
                 : s.aspect === "1:1"
-                  ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-[440px] max-lg:max-w-full"
-                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[560px] max-lg:max-w-full"
+                  ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-auto max-lg:min-h-0 max-lg:w-[min(100%,clamp(280px,100dvh_-_360px,440px))]"
+                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[clamp(280px,100dvh_-_360px,560px)] max-lg:min-h-0 max-lg:max-w-full"
             }
           >
             {videoUrl && (
@@ -2851,8 +2870,11 @@ export default function Editor() {
           </div>
         </section>
 
-        {/* Настройки */}
-        <aside aria-label={t.settings} className="relative order-2 overflow-y-auto border-line lg:order-3 lg:border-l">
+        {/* Настройки. На телефоне — под вкладками, когда выбран «Стиль» */}
+        <aside
+          aria-label={t.settings}
+          className={`relative order-4 overflow-y-auto border-line lg:order-3 lg:border-l ${tab === "style" ? "" : "max-lg:hidden"}`}
+        >
           <Inspector
             s={s}
             set={set}
@@ -2874,8 +2896,8 @@ export default function Editor() {
         </aside>
       </div>
 
-      {/* Таймлайн всего ролика */}
-      <div className="shrink-0 border-t border-line bg-panel px-3 pb-3 pt-2 sm:px-4">
+      {/* Таймлайн всего ролика. На телефоне — сразу под превью (order-2), над вкладками */}
+      <div className="shrink-0 border-t border-line bg-panel px-3 pb-3 pt-2 max-lg:order-2 sm:px-4">
         <MontagePanel
           clip={Boolean(clip)}
           start={range.start}
@@ -2906,7 +2928,7 @@ export default function Editor() {
           <button
             onClick={togglePlay}
             aria-label={playing || outro ? t.pause : t.play}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-raised"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-raised pointer-coarse:h-10 pointer-coarse:w-10"
           >
             {playing || outro ? (
               <Pause className="h-4 w-4 fill-fg" aria-hidden="true" />
@@ -2968,7 +2990,7 @@ export default function Editor() {
                 ? subtractCuts([range], clipCuts).map((r): [number, number] => [r.start / duration, r.end / duration])
                 : undefined
             }
-            className="h-12 w-full text-line-strong"
+            className={`${WAVE_H} w-full text-line-strong`}
           />
           <SpeechLane duration={duration} spans={speechSpans} />
           <CutOverlay duration={duration} cuts={clipCuts} splits={clipSplits} active={pieces.length > 1 ? curPiece : null} />
@@ -2984,7 +3006,8 @@ export default function Editor() {
               onTap={seekFromPointer}
             />
           )}
-          <div className="relative mt-1 h-5">
+          {/* Клипы на шкале; пальцем по ним попасть легче — на сенсорном экране полоска чуть выше */}
+          <div className="relative mt-1 h-5 pointer-coarse:h-6">
             {highlights.map((h, i) => {
               const r = clipRange(h);
               return (
@@ -2993,7 +3016,7 @@ export default function Editor() {
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => selectClip(h.id)}
                   title={hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
-                  className={`absolute top-0 h-full cursor-pointer overflow-hidden rounded-[3px] border px-1 text-left font-mono text-[10px] leading-[18px] transition-colors ${
+                  className={`absolute top-0 h-full cursor-pointer overflow-hidden rounded-[3px] border px-1 text-left font-mono text-[10px] leading-[18px] transition-colors pointer-coarse:leading-[22px] ${
                     h.id === selected ? "z-[1] border-signal bg-signal/20 text-fg" : "border-line bg-raised text-faint hover:text-dim"
                   }`}
                   style={{
