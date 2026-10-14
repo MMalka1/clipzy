@@ -87,10 +87,10 @@ const ru = {
   watermark: {
     title: "Водяной знак",
     off: "Выключен",
-    free: "Слева и справа · Free",
+    free: "В углу · Free",
     remove: "Убрать в Pro",
     badge: "Добавить водяной знак",
-    badgeHint: "Логотип Clipzy по бокам и концовка-заставка со звуком после ролика, как в TikTok",
+    badgeHint: "Анимированный знак Clipzy в углу и короткая концовка-логотип со звуком после ролика, как в TikTok",
   },
   preview: {
     play: "Воспроизвести",
@@ -183,10 +183,10 @@ const en: typeof ru = {
   watermark: {
     title: "Watermark",
     off: "Off",
-    free: "Left and right · Free",
+    free: "In the corner · Free",
     remove: "Remove with Pro",
     badge: "Add a watermark",
-    badgeHint: "The Clipzy logo on the sides and a logo outro with sound after the clip, like on TikTok",
+    badgeHint: "The animated Clipzy mark in the corner and a short logo outro with sound after the clip, like on TikTok",
   },
   preview: {
     play: "Play",

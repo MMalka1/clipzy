@@ -1760,7 +1760,7 @@ export default function Editor() {
       voiceVolume: s.voiceVolume,
       // Секунды с точностью до миллисекунды — как округляет keep_intervals в движке
       cuts: cutList.map((c): [number, number] => [Math.round(c.start * 1000) / 1000, Math.round(c.end * 1000) / 1000]),
-      badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free и так водяной знак по краям
+      badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free водяной знак и так стоит
       cleanAudio: s.cleanAudio,
       speed: Math.round(speed * 100) / 100,
       // Уже в миллисекундах и внутри оставленного (fitCold): движок проверит то же самое
@@ -2763,6 +2763,8 @@ export default function Editor() {
               <Preview
                 videoRef={videoRef}
                 videoUrl={videoUrl}
+                // Время готового рилса: знак Clipzy перелетает в нижний угол в тот же момент, что в видео
+                reel={{ now: reelNow, total: reelTotal }}
                 playing={playing}
                 onToggle={togglePlay}
                 onPlaying={(p) => {

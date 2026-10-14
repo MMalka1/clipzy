@@ -661,30 +661,3 @@ def render_hook(title: str, face_y: float | None = None, caption_y: float = 0.68
         d.rounded_rectangle((x0, y0, x0 + lw + 2 * pad_x, y0 + lh + pad_y), radius=18, fill=(255, 255, 255, 255))
         d.text((CW / 2, y0 + pad_y / 2 + lh / 2), line, font=fnt, fill=(12, 12, 12, 255), anchor="mm")
     return img
-
-
-WATERMARK_LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand", "logo_sticker.png")
-
-
-def render_watermark(canvas: tuple[int, int] = (W, H)) -> Image.Image:
-    """Водяной знак — логотип-наклейка clipzy вертикально у левого и правого края."""
-    CW, CH = canvas
-    img = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
-    logo = Image.open(WATERMARK_LOGO).convert("RGBA")
-    h = 58
-    logo = logo.resize((round(logo.width * h / logo.height), h), Image.LANCZOS)
-    # Полупрозрачная, чтобы не спорить с картинкой, но читалась на любом фоне
-    alpha = logo.getchannel("A").point(lambda a: a * 0.82)
-    logo.putalpha(alpha)
-    pad = 12  # мягкая тень вокруг наклейки
-    label = Image.new("RGBA", (logo.width + pad * 2, logo.height + pad * 2), (0, 0, 0, 0))
-    shadow = Image.new("L", label.size, 0)
-    shadow.paste(alpha.point(lambda a: a * 0.45), (pad, pad + 2))
-    label.alpha_composite(_colored(shadow.filter(ImageFilter.GaussianBlur(5)), "#000000"))
-    label.alpha_composite(logo, (pad, pad))
-
-    left = label.rotate(90, expand=True)  # читается снизу вверх
-    right = label.rotate(-90, expand=True)  # читается сверху вниз
-    img.alpha_composite(left, (18 - pad, int(CH * 0.36 - left.height / 2)))
-    img.alpha_composite(right, (CW - right.width - 18 + pad, int(CH * 0.64 - right.height / 2)))
-    return img

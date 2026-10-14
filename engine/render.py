@@ -18,11 +18,11 @@ import overlays_render
 import sfx_kit
 import sfx_logic
 from emoji_map import phrase_emoji
-from captions_render import H, W, canvas_of, region_h, region_top, render_caption, render_hook, render_watermark
+from captions_render import H, W, canvas_of, region_h, region_top, render_caption, render_hook
 
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
-OUTRO_LEN = 5.0  # концовка-логотип «clip → clipzy» со звуком: brand/outro_9x16.mp4 и outro_16x9.mp4
+OUTRO_LEN = 3.0  # концовка-логотип clipzy (3 с) со звуком: brand/outro_9x16.mp4 и outro_16x9.mp4
 COLD_MIN = 0.5  # от тизера после вырезов должно остаться хотя бы столько — иначе это вспышка, а не тизер
 # Вспышка на переходе из тизера в клип: 3 кадра разгорается, ярче всего — на первом кадре клипа, гаснет за 0.2 с
 FLASH_IN, FLASH_OUT = 0.1, 0.2
@@ -90,6 +90,13 @@ def has_nvenc() -> bool:
         out = subprocess.run([tool("ffmpeg"), "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
         _nvenc = "h264_nvenc" in out
     return _nvenc
+
+
+@lru_cache(maxsize=1)
+def has_libvpx() -> bool:
+    """Есть ли декодер libvpx-vp9: только он читает альфу спрайтов водяного знака (встроенный VP9 её теряет)."""
+    out = subprocess.run([tool("ffmpeg"), "-hide_banner", "-decoders"], capture_output=True, text=True).stdout
+    return "libvpx-vp9" in out
 
 
 _limiter: str | None = None
@@ -648,6 +655,107 @@ def voice_cleanup(src: str, offset: float, dur: float, local, speech) -> tuple[s
     return chain, gain
 
 
+# ——— водяной знак ———
+# Наклейка clipzy, как в TikTok: в покое — в левом верхнем углу (A), в середине ролика перепрыгивает в правый нижний (B).
+# Спрайты — VP9 с альфой: wm_idle.webm — бесшовная петля покоя 3 с, wm_hop.webm — прыжок 0.7 с на месте (отрыв,
+# полёт, шлепок); по кадру знак двигает overlay. wm_cover.png — первый кадр петли (обложка и запасной статичный знак).
+# Холст спрайта 500×280 — при ширине кадра 1080 (вертикаль) / 1920 (горизонталь); сам знак в нём — (84, 90), 360×96
+WM_IDLE, WM_HOP_CLIP, WM_COVER = (os.path.join(BRAND, n) for n in ("wm_idle.webm", "wm_hop.webm", "wm_cover.png"))
+WM_SPRITE, WM_MARK = (500, 280), (84, 90, 360, 96)
+WM_LOOP, WM_HOP, WM_LIFT, WM_FLY = 3.0, 0.7, 0.15, 0.40  # петля покоя; прыжок: длина, отрыв, полёт (остальное — шлепок)
+# Отступ знака от краёв кадра: A — слева и сверху, B — справа и снизу. В вертикали снизу 420 — выше подписи и кнопок
+# TikTok/Reels. Квадрат — с отступами горизонтали: лента его не перекрывает, а 420 снизу подняли бы знак к середине кадра
+WM_MARGIN = {"v": ((56, 150), (56, 420)), "h": ((48, 44), (48, 44))}
+
+
+def wm_geometry(ow: int, oh: int) -> dict:
+    """Размер спрайта и его левый верхний угол в углах A и B. Масштаб — от ширины 1080 (вертикаль, квадрат) или 1920."""
+    s = ow / (1920 if ow > oh else 1080)
+    (ax, ay), (bx, by) = WM_MARGIN["v" if oh > ow else "h"]
+    mx, my, mw, mh = WM_MARK
+
+    def r(v: float) -> int:  # как Math.round в превью
+        return math.floor(v + 0.5)
+
+    return {
+        "size": (r(WM_SPRITE[0] * s / 2) * 2, r(WM_SPRITE[1] * s / 2) * 2),
+        "scaled": abs(s - 1) > 1e-6,
+        "a": (r((ax - mx) * s), r((ay - my) * s)),
+        "b": (r(ow - (bx + mw + mx) * s), r(oh - (by + mh + my) * s)),
+    }
+
+
+def wm_hop_at(dur: float) -> float | None:
+    """Когда знак прыгает из A в B (время готового ролика без концовки): в середине и на границе петли покоя —
+    там поза покоя совпадает с первым кадром прыжка. Ролик короче 4 с — без прыжка. Та же формула — в превью."""
+    if dur < 4:
+        return None
+    mid = dur / 2 - WM_HOP / 2
+    t0 = math.floor(mid / WM_LOOP + 0.5) * WM_LOOP  # округляем как Math.round в превью (round в Python — к чётному)
+    if t0 < 1.5 or t0 > dur - 2:
+        t0 = mid
+    return math.floor(t0 * 30 + 0.5) / 30  # на границу кадра
+
+
+def watermark_inputs(hop: float | None, animated: bool) -> list[str]:
+    """Входы FFmpeg водяного знака: петля покоя в A, прыжок, петля покоя в B (без прыжка — только первая)."""
+    if not animated:
+        return ["-i", WM_COVER]
+    vp9 = ["-c:v", "libvpx-vp9"]  # декодер — перед своим -i, иначе FFmpeg возьмёт встроенный и альфа пропадёт
+    out = ["-stream_loop", "-1", *vp9, "-i", WM_IDLE]
+    if hop is not None:
+        out += [*vp9, "-i", WM_HOP_CLIP, "-stream_loop", "-1", *vp9, "-i", WM_IDLE]
+    return out
+
+
+def watermark_filters(first: int, base: str, out: str, ow: int, oh: int, hop: float | None, animated: bool) -> list[str]:
+    """Водяной знак поверх [base] → [out]. t — время готового ролика (после ускорения), кадры — 30 в секунду.
+    Петли покоя бесконечны (-stream_loop), поэтому их overlay — с shortest=1: ролик кончается вместе с основным видео.
+    Покадровые выражения (eval=frame) — только у прыжка, и он включён лишь в своё окно"""
+    g = wm_geometry(ow, oh)
+    (ax, ay), (bx, by) = g["a"], g["b"]
+    scale = f"scale={g['size'][0]}:{g['size'][1]}," if g["scaled"] else ""
+    if not animated:  # FFmpeg без libvpx: статичный знак в углу A
+        return [f"[{first}:v]{scale}format=rgba[wm0]", f"[{base}][wm0]overlay={ax}:{ay}:eval=init[{out}]"]
+
+    def sprite(k: int, at: float) -> str:  # спрайт 60 → 30 кадров/с и с момента at
+        # После fps=30 шкала спрайта — ровно 1/30 с: сдвиг целым числом кадров. Дробь секунд (at/TB) setpts
+        # округляет вниз, и на клипах 4–5 с знак пропадал на кадр при приземлении
+        return f"[{k}:v]fps=30,{scale}setpts=PTS+{round(at * 30)}"
+
+    f = [sprite(first, 0) + "[wma]"]
+    if hop is None:
+        return f + [f"[{base}][wma]overlay={ax}:{ay}:eval=init:shortest=1[{out}]"]
+    # Границы окон — за полкадра до нужного кадра: сравнение t с границей не зависит от округления
+    t0, t1 = hop - 1 / 60, hop + WM_HOP - 1 / 60
+    p = f"clip((t-{hop:.4f}-{WM_LIFT})/{WM_FLY},0,1)"
+    e = f"({p})*({p})*(3-2*({p}))"  # плавный старт и посадка
+    arc = round(oh * 0.05)  # полёт — дугой вверх
+    return f + [
+        f"[{base}][wma]overlay={ax}:{ay}:eval=init:enable='lt(t,{t0:.4f})':shortest=1[wm0]",
+        sprite(first + 1, hop) + "[wmh]",
+        f"[wm0][wmh]overlay=x='{ax}+({bx - ax})*{e}':y='{ay}+({by - ay})*{e}-{arc}*sin(PI*{e})':eval=frame"
+        f":enable='between(t,{t0:.4f},{t1:.4f})':eof_action=pass[wm1]",
+        # Покой в B — та же петля с фазы 0 от приземления
+        sprite(first + 2, hop + WM_HOP) + "[wmb]",
+        f"[wm1][wmb]overlay={bx}:{by}:eval=init:enable='gte(t,{t1:.4f})':shortest=1[{out}]",
+    ]
+
+
+def watermark_still(canvas: tuple[int, int]):
+    """Водяной знак на обложке — первый кадр петли покоя в углу A, как в начале ролика (слой во весь кадр)."""
+    from PIL import Image
+
+    ow, oh = canvas
+    g = wm_geometry(ow, oh)
+    sprite = Image.open(WM_COVER).convert("RGBA")
+    if g["scaled"]:
+        sprite = sprite.resize(g["size"], Image.LANCZOS)
+    layer = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
+    layer.paste(sprite, g["a"])  # холст спрайта может выходить за кадр — paste это умеет, alpha_composite нет
+    return layer
+
+
 def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str, out_path: str, on_progress,
                 plan: dict | None = None, music_path: str | None = None, track: dict | None = None,
                 speakers: list[dict] | None = None, voice_db: float | None = None):
@@ -759,12 +867,16 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         # Хук на экране первые HOOK_END секунд и уходит плавно (на уход — «вжух»)
         inputs += ["-loop", "1", "-framerate", "30", "-t", f"{edit_plan.HOOK_END:.2f}", "-i", hook_png]
         hook_idx, idx = idx, idx + 1
-    # Водяной знак: во Free всегда, на платных — если сами добавили (кнопка в редакторе)
+    # Водяной знак: во Free всегда, на платных — если сами добавили (кнопка в редакторе). Прыжок из угла в угол —
+    # в середине готового ролика (без концовки)
+    wm_hop, wm_animated = None, False
     if req.get("watermark", True) or req.get("badge"):
-        wm_png = os.path.join(workdir, "watermark.png")
-        render_watermark((OW, OH)).save(wm_png)
-        inputs += ["-i", wm_png]
-        wm_idx, idx = idx, idx + 1
+        wm_hop, wm_animated = wm_hop_at(main_out), has_libvpx()
+        if not wm_animated:
+            print("[render] в FFmpeg нет libvpx-vp9 — водяной знак статичный", flush=True)
+        wm_in = watermark_inputs(wm_hop, wm_animated)
+        inputs += wm_in
+        wm_idx, idx = idx, idx + wm_in.count("-i")
 
     audio = meta.get("has_audio", True)
     # Громкость звука исходника (голоса): 1 — как есть; множитель амплитуды, как volume у <video> в превью.
@@ -920,9 +1032,6 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                  f"setpts=PTS+{flash_at - FLASH_IN:.4f}/TB[flash]")
         f.append(f"[{last}][flash]overlay=0:0:eof_action=pass[vfl]")
         last = "vfl"
-    if wm_idx is not None:
-        f.append(f"[{last}][{wm_idx}:v]overlay=0:0[vw]")
-        last = "vw"
     if req.get("progressBar"):
         # Полоса прогресса — жёлтая лента во всю ширину, которая выезжает слева: x = −W, пока клип не начался,
         # и 0 к его концу (как progress в превью). Не drawbox: у него t в выражениях — толщина рамки, а времени нет,
@@ -932,8 +1041,16 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         last = "vp"
     # Ускорение — уже собранному ролику: кадры с метками PTS/speed (в мелкой шкале времени, чтобы метки
     # не слиплись при округлении) и снова 30 кадров в секунду
-    fast = f",settb=AVTB,setpts=PTS/{speed:g}" + (",fps=30" if outro_idx is None else "") if speed != 1 else ""
-    f.append(f"[{last}]format=yuv420p{fast}[{'vmain' if outro_idx is not None else 'vout'}]")
+    vmain = "vmain" if outro_idx is not None else "vout"
+    if wm_idx is None:
+        fast = f",settb=AVTB,setpts=PTS/{speed:g}" + (",fps=30" if outro_idx is None else "") if speed != 1 else ""
+        f.append(f"[{last}]format=yuv420p{fast}[{vmain}]")
+    else:
+        # Водяной знак — поверх всего (и вспышки, и полосы) и уже во времени готового ролика: после ускорения
+        # он живёт в своём темпе и прыгает ровно в середине ролика
+        fast = f",settb=AVTB,setpts=PTS/{speed:g},fps=30" if speed != 1 else ""
+        f.append(f"[{last}]format=yuv420p{fast}[vfast]")
+        f += watermark_filters(wm_idx, "vfast", vmain, OW, OH, wm_hop, wm_animated)
 
     # Звук: голос + музыка (приглушается, когда говорят) + эффекты
     fmt = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo"
@@ -1100,6 +1217,6 @@ def render_cover(src: str, meta: dict, req: dict, out_path: str, track: dict | N
             d.text((OW / 2 + 6, y + 8), line, font=fnt, fill=(0, 0, 0, 170), anchor="ma")
             d.text((OW / 2, y), line, font=fnt, fill=color, anchor="ma", stroke_width=stroke, stroke_fill=(0, 0, 0))
     if req.get("watermark", True) or req.get("badge"):
-        img.alpha_composite(render_watermark((OW, OH)))
+        img.alpha_composite(watermark_still((OW, OH)))
     img.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path

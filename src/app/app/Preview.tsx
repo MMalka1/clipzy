@@ -1,8 +1,7 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Play } from "lucide-react";
-import { Sticker } from "@/components/Logo";
 import type { Panel, Phrase } from "@/lib/engine";
 import { wordState } from "@/lib/captions";
 import { useLocale } from "@/i18n/client";
@@ -72,6 +71,7 @@ export default function Preview({
   split = null,
   canvas = { w: 1080, h: 1920 },
   watermark = true,
+  reel,
   children,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -106,6 +106,9 @@ export default function Preview({
   canvas?: { w: number; h: number };
   /** Во Free водяной знак есть в итоговом видео — показываем и в превью */
   watermark?: boolean;
+  /** Время готового ролика и его длина без концовки, с (с тизером и ускорением): в середине ролика знак перепрыгивает
+   *  в правый нижний угол, как в движке. Без него знак стоит в левом верхнем углу */
+  reel?: { now: number; total: number };
   /** Поверх всего кадра — концовка-логотип */
   children?: ReactNode;
 }) {
@@ -241,16 +244,15 @@ export default function Preview({
           </div>
         )}
 
-        {/* Водяной знак у обоих краёв — как в итоговом видео */}
-        {watermark && <Watermark side="left" />}
-        {watermark && <Watermark side="right" />}
-
         {progress !== null && (
           <div className="absolute inset-x-0 bottom-0 bg-transparent" style={{ height: 14 * K }}>
             <div className="h-full bg-[#ffd60a]/95" style={{ width: `${Math.min(progress, 1) * 100}%` }} />
           </div>
         )}
       </div>
+
+      {/* Водяной знак — поверх всего, и вспышки тизера тоже (как в итоговом видео); под концовкой */}
+      {watermark && <Watermark canvas={canvas} reel={reel} playing={playing} />}
 
       {!playing && (
         <button
@@ -316,24 +318,135 @@ export function Outro({ src, onEnd, onStop }: { src: string; onEnd: () => void; 
       playsInline
       preload="auto"
       onClick={onStop}
-      className="absolute inset-0 z-10 h-full w-full cursor-pointer bg-[#e7dfd3] object-cover"
+      className="absolute inset-0 z-10 h-full w-full cursor-pointer bg-[#25262b] object-cover"
     />
   );
 }
 
-function Watermark({ side }: { side: "left" | "right" }) {
-  const left = side === "left";
-  // Как в движке: наклейка высотой 58px, центр в 47px от края, на 36% / 64% высоты
+/*
+ * Водяной знак — как в движке (wm_geometry и wm_hop_at в render.py). Спрайт 500×280 при ширине кадра 1080 (вертикаль,
+ * квадрат) или 1920 (горизонталь), сам знак в нём — (84, 90), 360×96. Покой — бесшовная петля 3 с в левом верхнем
+ * углу (A); в середине ролика от 4 с — прыжок 0.7 с (отрыв 0.15, полёт 0.4 дугой) в правый нижний угол (B), дальше покой там.
+ */
+const WM = { w: 500, h: 280, mx: 84, my: 90, mw: 360, mh: 96, loop: 3, hop: 0.7, lift: 0.15, fly: 0.4 };
+// Отступ знака от краёв: A — слева и сверху, B — справа и снизу. В вертикали снизу 420 — выше интерфейса TikTok/Reels;
+// квадрат — с отступами горизонтали
+const WM_MARGIN = { v: [[56, 150], [56, 420]], h: [[48, 44], [48, 44]] } as const;
+const WM_IDLE = "/brand/wm_idle.webm";
+const WM_HOP = "/brand/wm_hop.webm";
+const WM_STILL = "/brand/wm_cover.png"; // первый кадр петли покоя — тот же, что на обложке
+
+function wmGeometry(cw: number, ch: number) {
+  const s = cw / (cw > ch ? 1920 : 1080);
+  const [[ax, ay], [bx, by]] = WM_MARGIN[ch > cw ? "v" : "h"];
+  return {
+    w: Math.round((WM.w * s) / 2) * 2,
+    h: Math.round((WM.h * s) / 2) * 2,
+    a: { x: Math.round((ax - WM.mx) * s), y: Math.round((ay - WM.my) * s) },
+    b: { x: Math.round(cw - (bx + WM.mw + WM.mx) * s), y: Math.round(ch - (by + WM.mh + WM.my) * s) },
+  };
+}
+
+/** Секунда готового ролика (без концовки), когда знак прыгает: середина на границе петли покоя; null — короче 4 с */
+function wmHopAt(total: number): number | null {
+  if (total < 4) return null;
+  const mid = total / 2 - WM.hop / 2;
+  let t0 = Math.round(mid / WM.loop) * WM.loop;
+  if (t0 < 1.5 || t0 > total - 2) t0 = mid;
+  return Math.round(t0 * 30) / 30;
+}
+
+/**
+ * VP9 с альфой играют Chrome, Edge и Firefox. Safari — нет (и любой браузер на iPhone/iPad: это тот же WebKit), там
+ * вместо прозрачности был бы чёрный прямоугольник — показываем статичный кадр. Его же — если просили меньше движения.
+ */
+function alphaVideoOk() {
+  const ua = navigator.userAgent;
+  const webkitOnly = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+  return !webkitOnly && !/iPhone|iPad|iPod/.test(ua) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+const noSubscribe = () => () => {};
+
+function Watermark({
+  canvas,
+  reel,
+  playing,
+}: {
+  canvas: { w: number; h: number };
+  reel?: { now: number; total: number };
+  playing: boolean;
+}) {
+  // На сервере и до гидратации — статичный кадр, потом (где можно) — видео
+  const animated = useSyncExternalStore(noSubscribe, alphaVideoOk, () => false);
+  const idleRef = useRef<HTMLVideoElement>(null);
+  const hopRef = useRef<HTMLVideoElement>(null);
+  const g = wmGeometry(canvas.w, canvas.h);
+  const hop = reel ? wmHopAt(reel.total) : null;
+  const t = reel?.now ?? 0;
+  const into = hop === null ? -1 : t - hop; // секунда внутри прыжка
+  const phase = into < 0 ? "a" : into < WM.hop ? "hop" : "b";
+  let { x, y } = phase === "b" ? g.b : g.a;
+  if (phase === "hop") {
+    const p = Math.min(Math.max((into - WM.lift) / WM.fly, 0), 1);
+    const e = p * p * (3 - 2 * p);
+    x = g.a.x + (g.b.x - g.a.x) * e;
+    y = g.a.y + (g.b.y - g.a.y) * e - 0.05 * canvas.h * Math.sin(Math.PI * e);
+  }
+
+  // Прыжок идёт по времени ролика: на паузе — кадр этого момента, при воспроизведении — играет сам
+  useEffect(() => {
+    const v = hopRef.current;
+    if (!v) return;
+    if (phase !== "hop") {
+      v.pause();
+      return;
+    }
+    if (Math.abs(v.currentTime - into) > 0.12) v.currentTime = into;
+    if (playing) v.play().catch(() => {});
+    else v.pause();
+  }, [phase, into, playing]);
+  // Приземлился — петля покоя с начала: её первый кадр — последняя поза прыжка
+  useEffect(() => {
+    if (phase === "b" && idleRef.current) idleRef.current.currentTime = 0;
+  }, [phase]);
+
+  const cls = "pointer-events-none absolute z-[6] max-w-none select-none";
+  const box: CSSProperties = {
+    left: `${(x / canvas.w) * 100}%`,
+    top: `${(y / canvas.h) * 100}%`,
+    width: `${(g.w / canvas.w) * 100}%`,
+    height: `${(g.h / canvas.h) * 100}%`,
+  };
+  if (!animated) {
+    // eslint-disable-next-line @next/next/no-img-element -- крошечный статичный кадр поверх видео, оптимизировать нечего
+    return <img src={WM_STILL} alt="" aria-hidden="true" draggable={false} className={cls} style={box} />;
+  }
   return (
-    <span
-      className="absolute opacity-[0.82] drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]"
-      style={{
-        top: `${left ? 36 : 64}%`,
-        [left ? "left" : "right"]: 47 * K,
-        transform: `translate(${left ? "-50%" : "50%"}, -50%) rotate(${left ? -90 : 90}deg)`,
-      }}
-    >
-      <Sticker className="block" style={{ height: 58 * K }} />
-    </span>
+    <>
+      <video
+        ref={idleRef}
+        src={WM_IDLE}
+        poster={WM_STILL}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className={`${cls} ${phase === "hop" ? "invisible" : ""}`}
+        style={box}
+      />
+      <video
+        ref={hopRef}
+        src={WM_HOP}
+        poster={WM_STILL}
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className={`${cls} ${phase === "hop" ? "" : "invisible"}`}
+        style={box}
+      />
+    </>
   );
 }
