@@ -128,6 +128,8 @@ const ru = {
   settings: "Настройки",
   tabClips: (n: number) => `Клипы · ${n}`,
   tabText: "Текст",
+  // Вкладка с настройками стиля — есть только на телефоне (на широком экране они справа)
+  tabStyle: "Стиль",
   sec: "с",
   hookScore: "Сила хука",
   wholeVideo: "Весь ролик целиком",
@@ -327,6 +329,7 @@ const en: typeof ru = {
   settings: "Settings",
   tabClips: (n: number) => `Clips · ${n}`,
   tabText: "Text",
+  tabStyle: "Style",
   sec: "s",
   hookScore: "Hook strength",
   wholeVideo: "Whole video",

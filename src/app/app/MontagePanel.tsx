@@ -146,7 +146,7 @@ function EdgeControl({
         // С клавиатуры (Enter, пробел) — один шаг; мышь и палец шагают в onPointerDown
         onClick={(e) => e.detail === 0 && onNudge(edge, dir * (e.shiftKey ? 1 : 0.1))}
         onContextMenu={(e) => e.preventDefault()} // долгое нажатие на телефоне — не меню
-        className="flex h-full w-7 cursor-pointer touch-none select-none items-center justify-center text-dim transition-colors hover:bg-raised hover:text-fg active:bg-raised"
+        className="flex h-full w-7 cursor-pointer touch-none select-none items-center justify-center text-dim transition-colors hover:bg-raised hover:text-fg active:bg-raised pointer-coarse:w-10"
       >
         {dir < 0 ? (
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -167,7 +167,7 @@ function EdgeControl({
           {t.step(rate.toLocaleString(locale === "ru" ? "ru-RU" : "en-US"))}
         </span>
       )}
-      <span className="edge-step flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong">
+      <span className="edge-step flex h-7 items-stretch overflow-hidden rounded-md border border-line-strong pointer-coarse:h-10">
         {arrow(-1)}
         {typing == null ? (
           <button
@@ -217,6 +217,13 @@ function EdgeControl({
 }
 
 /**
+ * Высота волны на таймлайне. По ней же всё, что лежит поверх волны (вырезки, тизер и его ручки), — иначе разъедутся.
+ * На сенсорном экране волна выше: пальцем попасть легче. Полоска речи (SpeechLane) лежит в нижних 3 px волны —
+ * её top меняется вместе с этой высотой
+ */
+export const WAVE_H = "h-12 pointer-coarse:h-16";
+
+/**
  * Где в видео говорят — тонкая полоска внизу волны: из речи делаются субтитры. Видно сразу, что клип продлили
  * туда, где никто не говорит (заставка, музыка), — субтитров там не будет
  */
@@ -225,7 +232,7 @@ export function SpeechLane({ duration, spans }: { duration: number; spans: { sta
   return (
     <svg
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-[45px] h-[3px] w-full text-dim"
+      className="pointer-events-none absolute inset-x-0 top-[45px] h-[3px] w-full text-dim pointer-coarse:top-[61px]"
       viewBox={`0 0 ${duration} 1`}
       preserveAspectRatio="none"
     >
@@ -380,12 +387,13 @@ export default function MontagePanel({
     return () => window.removeEventListener("keydown", h, true);
   }, []);
 
+  // На сенсорном экране все кнопки — 40 px: под палец. Главные (резка) — 40 px и в узком окне
   const btn =
-    "flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+    "flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-10";
   const icon =
-    "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong text-dim transition-colors hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+    "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-strong text-dim transition-colors hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:w-10";
   const big =
-    "flex h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+    "flex h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 max-lg:h-10 pointer-coarse:h-10";
   const kbd = "hidden rounded-[3px] border border-line-strong px-1 font-mono text-[10px] leading-4 text-dim pointer-fine:block";
   const removed = seg?.removed ?? false;
 
@@ -428,14 +436,15 @@ export default function MontagePanel({
             {removed ? t.restorePiece : t.deletePiece}
             <kbd className={kbd}>X</kbd>
           </button>
-          <button type="button" onClick={undo} disabled={!canUndo} aria-label={t.undo} title={t.undoHint} className={`${icon} h-8 w-8`}>
+          <button type="button" onClick={undo} disabled={!canUndo} aria-label={t.undo} title={t.undoHint} className={`${icon} h-8 w-8 max-lg:h-10 max-lg:w-10`}>
             <Undo2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
 
-        {/* «Холодное начало»: включить; включено — момент (щелчок — к нему), «другой» и «выбрать фразу» значками */}
-        <div role="group" aria-label={c.title} className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {/* «Холодное начало»: включить; включено — момент (щелчок — к нему), «другой» и «выбрать фразу» значками.
+            На телефоне — в одну строку: момент сжимается (цитата обрезается), и таймлайн не уезжает вниз */}
+        <div role="group" aria-label={c.title} className="flex min-w-0 flex-wrap items-center gap-1.5 max-lg:flex-nowrap">
           <button
             type="button"
             aria-pressed={Boolean(cold)}
@@ -457,7 +466,7 @@ export default function MontagePanel({
               onClick={() => onSeek(cold.range!.start)}
               aria-label={c.jump(ft(cold.range.start), ft(cold.range.end), cold.range.text)}
               title={cold.range.text}
-              className="flex h-7 min-w-0 max-w-[220px] cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/[0.08] px-2 text-dim transition-colors hover:text-fg"
+              className="flex h-7 min-w-0 max-w-[220px] cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/[0.08] px-2 text-dim transition-colors hover:text-fg pointer-coarse:h-10"
             >
               <span className="shrink-0 font-mono tabular-nums text-fg">
                 {ft(cold.range.start)}–{ft(cold.range.end)}
@@ -508,7 +517,7 @@ export default function MontagePanel({
               type="button"
               onClick={() => onSeek(r.start)}
               title={t.silentHint}
-              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-raised px-2 text-dim transition-colors hover:text-fg"
+              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-raised px-2 text-dim transition-colors hover:text-fg pointer-coarse:h-10"
             >
               <MicOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {t.silent(ft(r.start), ft(r.end))}
@@ -570,7 +579,7 @@ export default function MontagePanel({
                     }}
                     aria-label={`${c.usePhrase(ft(p.start), p.text)}${p.strong ? ` — ${c.strong}` : ""}`}
                     aria-current={on || undefined}
-                    className={`flex h-7 max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 transition-colors hover:text-fg ${
+                    className={`flex h-7 max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 transition-colors hover:text-fg pointer-coarse:h-10 ${
                       on ? "border-electric/80 bg-electric/10 text-fg" : "border-line-strong text-dim hover:bg-raised"
                     }`}
                   >
@@ -587,7 +596,7 @@ export default function MontagePanel({
             onClick={() => onColdPick(false)}
             aria-label={c.cancel}
             title={c.cancel}
-            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg"
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg pointer-coarse:h-10 pointer-coarse:w-10"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -682,7 +691,8 @@ export function TrimHandles({
           e.stopPropagation(); // иначе стрелки ещё и перемотали бы таймлайн
           onTrim(edge, v + d, 0);
         }}
-        className={`group absolute -top-1 bottom-0 z-[2] w-3 cursor-ew-resize touch-none outline-none ${
+        // Зона захвата — снаружи клипа (внутри щелчок перематывает); под палец она шире
+        className={`group absolute -top-1 bottom-0 z-[2] w-3 cursor-ew-resize touch-none outline-none pointer-coarse:w-7 ${
           edge === "in" ? "-translate-x-full" : ""
         }`}
         style={{ left: `${(v / duration) * 100}%` }}
@@ -693,7 +703,7 @@ export function TrimHandles({
         />
         <span
           aria-hidden="true"
-          className={`absolute bottom-0 flex h-5 w-2.5 items-center justify-center bg-signal group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-electric ${
+          className={`absolute bottom-0 flex h-5 w-2.5 items-center justify-center bg-signal group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-electric pointer-coarse:h-6 pointer-coarse:w-3.5 ${
             edge === "in" ? "right-0 rounded-l-[3px]" : "left-0 rounded-r-[3px]"
           }`}
         >
@@ -733,7 +743,7 @@ export function CutOverlay({
   if (!duration) return null;
   const pct = (x: number) => `${(x / duration) * 100}%`;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-12">
+    <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 ${WAVE_H}`}>
       {cuts.map((c) => (
         <div
           key={`${c.start}-${c.end}`}
@@ -795,7 +805,7 @@ export function ColdOverlay({
   if (!duration || (!range && !phrases.length)) return null;
   const pct = (x: number) => `${(x / duration) * 100}%`;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-12">
+    <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 ${WAVE_H}`}>
       {phrases.map((p) => (
         <div
           key={`${p.start}-${p.end}`}
@@ -910,7 +920,7 @@ export function ColdHandles({
       {/* Тело тизера: тянуть целиком */}
       <div
         {...slider("move", start, c.moveLabel)}
-        className={`group absolute top-0 z-[3] h-12 touch-none outline-none ${drag?.kind === "move" ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`group absolute top-0 z-[3] ${WAVE_H} touch-none outline-none ${drag?.kind === "move" ? "cursor-grabbing" : "cursor-grab"}`}
         style={{ left: pct(start), width: `max(6px, ${pct(end - start)})` }}
       >
         <span
@@ -933,12 +943,18 @@ export function ColdHandles({
           <div
             key={edge}
             {...slider(edge, v, edge === "in" ? c.inLabel : c.outLabel)}
-            className="group absolute top-0 z-[4] h-12 w-3 -translate-x-1/2 cursor-ew-resize touch-none outline-none"
+            // Под палец зона шире и уходит наружу от тизера (заходит внутрь на 4 px): короткий тизер на длинном
+            // видео — пара пикселей, и края иначе легли бы друг на друга. Ручка — ровно на краю
+            className={`group absolute top-0 z-[4] ${WAVE_H} w-3 -translate-x-1/2 cursor-ew-resize touch-none outline-none pointer-coarse:w-7 ${
+              edge === "in" ? "pointer-coarse:-translate-x-[calc(100%_-_4px)]" : "pointer-coarse:-translate-x-1"
+            }`}
             style={{ left: pct(v) }}
           >
             <span
               aria-hidden="true"
-              className="absolute left-1/2 top-1/2 flex h-6 w-2.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[3px] bg-electric shadow group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-white"
+              className={`absolute left-1/2 top-1/2 flex h-6 w-2.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[3px] bg-electric shadow group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-white pointer-coarse:h-8 pointer-coarse:w-3 ${
+                edge === "in" ? "pointer-coarse:left-[calc(100%_-_4px)]" : "pointer-coarse:left-1"
+              }`}
             >
               <span className="h-3 w-px bg-white/70" />
             </span>
