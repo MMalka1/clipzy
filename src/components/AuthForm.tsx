@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Eye, EyeOff, KeyRound, LoaderCircle, MailCheck } from "lucide-react";
 import { authClient, authErrorText } from "@/lib/auth-client";
 import { useLocale } from "@/i18n/client";
 import auth from "@/i18n/dict/auth";
+import CodeInput from "./CodeInput";
 
 /** mail — письма уходят (настроен SMTP): без них код не придёт, и «Забыли пароль?» ведёт в поддержку */
 export type Providers = { google: boolean; telegram: boolean; telegramBot: string | null; mail: boolean };
@@ -83,6 +84,11 @@ export default function AuthForm({
   const [notice, setNotice] = useState("");
   // Секунд до «Отправить код ещё раз»: сразу после письма не даём слать новое
   const [wait, setWait] = useState(0);
+  // Неверный код ещё секунду трясётся красным в клетках (поле уже пустое); ok — код подошёл, на клетках штамп
+  const [wrong, setWrong] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const tried = useRef("");
+  const wrongTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nameInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
@@ -90,6 +96,8 @@ export default function AuthForm({
   // Имя занято — пишем под полем имени, а не общей ошибкой; почта и пароль остаются в полях
   const nameTaken = mode === "signup" && takenName !== null && takenName === name;
   const codeStep = mode === "verify" || mode === "reset";
+
+  useEffect(() => () => clearTimeout(wrongTimer.current), []);
 
   useEffect(() => {
     if (!wait) return;
@@ -130,8 +138,11 @@ export default function AuthForm({
       } else {
         // Неверный или устаревший код — поле пустое и в фокусе: сразу вводить заново, без стирания
         if (codeStep && failure.code?.includes("OTP")) {
+          setWrong(tried.current);
           setCode("");
           codeInput.current?.focus();
+          clearTimeout(wrongTimer.current);
+          wrongTimer.current = setTimeout(() => setWrong(null), 700);
         }
         setError(authErrorText(failure, locale));
       }
@@ -140,10 +151,19 @@ export default function AuthForm({
     }
   }
 
+  /** Код подошёл: клетки переворачиваются жёлтым, штамп «Принято» — и только потом уходим со страницы */
+  async function celebrate() {
+    setOk(true);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await new Promise((resolve) => setTimeout(resolve, still ? 400 : 1150));
+    done();
+  }
+
   async function confirm(otp: string) {
+    tried.current = otp;
     const { error } = await authClient.emailOtp.verifyEmail({ email, otp });
     if (error) throw error;
-    done(); // код верный — сервер сразу впускает в аккаунт
+    await celebrate(); // код верный — сервер уже впустил в аккаунт
   }
 
   function submit(e: React.FormEvent) {
@@ -156,12 +176,13 @@ export default function AuthForm({
       } else if (mode === "verify") {
         await confirm(code);
       } else if (mode === "reset") {
+        tried.current = code;
         const { error } = await authClient.emailOtp.resetPassword({ email, otp: code, password });
         if (error) throw error;
         // Пароль сменили — сразу входим с ним, второй раз вводить не нужно
         const { error: signInError } = await authClient.signIn.email({ email, password });
         if (signInError) throw signInError;
-        done();
+        await celebrate();
       } else if (mode === "signup") {
         // Пустое имя сервер заменит началом почты, а если такое занято — свободным вариантом («ivan 2»)
         const { data, error } = await authClient.signUp.email({ name: name.trim(), email, password });
@@ -179,9 +200,9 @@ export default function AuthForm({
     });
   }
 
-  function onCode(value: string) {
-    const digits = value.replace(/\D/g, "").slice(0, 6);
+  function onCode(digits: string) {
     setCode(digits);
+    setWrong(null);
     if (digits.length < 6 || busy) return;
     // Все 6 цифр (или вставили из письма) — подтверждаем сами; для пароля — переходим к новому паролю
     if (mode === "verify") void run(() => confirm(digits));
@@ -253,14 +274,28 @@ export default function AuthForm({
       )}
 
       {codeStep && (
-        <div className="mb-4">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-signal/15">
-            {mode === "verify" ? <MailCheck className="h-5 w-5 text-signal" /> : <KeyRound className="h-5 w-5 text-signal" />}
+        <div className="relative mb-4">
+          <span className={`otp-badge${ok ? " is-ok" : ""}`}>
+            {ok ? (
+              <Check className="h-5 w-5" strokeWidth={2.6} />
+            ) : mode === "verify" ? (
+              <MailCheck className="h-5 w-5" />
+            ) : (
+              <KeyRound className="h-5 w-5" />
+            )}
           </span>
-          <p className="mt-3 font-medium">{mode === "verify" ? t.verifyTitle : t.resetTitle}</p>
-          <p className="mt-1 text-sm leading-relaxed text-dim">
-            {mode === "verify" ? t.verifyText(email) : t.resetText(email)}
+          <p className="mt-3 font-medium" aria-live="polite">
+            {ok ? (mode === "verify" ? t.verifiedTitle : t.passwordSaved) : mode === "verify" ? t.verifyTitle : t.resetTitle}
           </p>
+          <p className="mt-1 text-sm leading-relaxed text-dim">
+            {ok ? t.loggingIn : mode === "verify" ? t.verifyText(email) : t.resetText(email)}
+          </p>
+          {ok && (
+            <span className="otp-stamp" aria-hidden="true">
+              <b>{t.stamp[0]}</b>
+              <small>{t.stamp[1]}</small>
+            </span>
+          )}
         </div>
       )}
 
@@ -318,25 +353,15 @@ export default function AuthForm({
             </div>
           )}
           {codeStep && (
-            <div>
-              <label htmlFor="auth-code" className="sr-only">{t.code}</label>
-              <input
-                id="auth-code"
-                ref={codeInput}
-                key={mode}
-                autoFocus
-                required
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={code}
-                onChange={(e) => onCode(e.target.value)}
-                placeholder="000000"
-                title={t.code}
-                className={`${input} h-14 text-center font-mono text-[26px] tracking-[0.45em] placeholder:tracking-[0.45em]`}
-              />
-            </div>
+            <CodeInput
+              key={mode}
+              value={code}
+              ghost={wrong}
+              ok={ok}
+              label={t.code}
+              inputRef={codeInput}
+              onChange={onCode}
+            />
           )}
           {(mode === "signup" || mode === "signin" || mode === "reset") && (
             <div className="relative">
@@ -375,9 +400,11 @@ export default function AuthForm({
           )}
           <button
             disabled={busy}
-            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:opacity-60"
+            className={`flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 ${ok ? "" : "disabled:opacity-60"}`}
           >
-            {busy ? (
+            {ok ? (
+              <Check className="h-5 w-5" strokeWidth={2.6} />
+            ) : busy ? (
               <LoaderCircle className="h-4 w-4 animate-spin" />
             ) : (
               <>
@@ -408,7 +435,7 @@ export default function AuthForm({
             {t.remembered}
           </button>
         )}
-        {codeStep && (
+        {codeStep && !ok && (
           <>
             <div className="flex items-center justify-center gap-4">
               <button
@@ -416,7 +443,13 @@ export default function AuthForm({
                 disabled={wait > 0 || busy}
                 className="cursor-pointer text-dim hover:text-fg disabled:cursor-default disabled:text-faint disabled:hover:text-faint"
               >
-                {wait > 0 ? t.resendIn(wait) : t.resend}
+                {wait > 0 ? (
+                  <span className="otp-wait" style={{ "--left": wait / 60 } as CSSProperties}>
+                    {t.resendIn(wait)}
+                  </span>
+                ) : (
+                  t.resend
+                )}
               </button>
               <span className="h-3.5 w-px bg-line" aria-hidden="true" />
               <button

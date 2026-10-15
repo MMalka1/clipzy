@@ -92,10 +92,15 @@ const options = {
     // Регистрация на уже занятую почту отвечает так же, как новая (форма просит код) — чужой не узнает, есть ли
     // аккаунт. Владельцу почты пишем, что аккаунт уже есть и как войти
     onExistingUserSignUp: async ({ user }) => {
-      const t = authText[await locale()].mail;
+      const lang = await locale();
+      const t = authText[lang].mail;
       const site = (process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
       await mailLater("письмо «аккаунт уже есть»", () =>
-        sendMail(user.email, t.existsSubject, t.existsText, site ? { link: `${site}/login?mode=signin`, button: t.existsButton } : {}),
+        sendMail(user.email, t.existsSubject, t.existsText, {
+          title: t.existsTitle,
+          locale: lang,
+          ...(site && { link: `${site}/login?mode=signin`, button: t.existsButton }),
+        }),
       );
     },
   },
@@ -246,12 +251,16 @@ const options = {
       disableSignUp: true, // код не создаёт аккаунт — только подтверждает почту или меняет пароль
       sendVerificationOTP: async ({ email, otp, type }) => {
         if (type !== "email-verification" && type !== "forget-password") return; // входа и смены почты по коду нет
-        const t = authText[await locale()].mail;
+        const lang = await locale();
+        const t = authText[lang].mail;
         const reset = type === "forget-password";
         await mailLater(reset ? "код для пароля" : "код подтверждения", () =>
           sendMail(email, reset ? t.resetSubject(otp) : t.verifySubject(otp), reset ? t.resetText : t.verifyText, {
+            title: reset ? t.resetTitle : t.verifyTitle,
             code: otp,
             note: reset ? t.resetNote : t.verifyNote,
+            preheader: t.preheader(otp),
+            locale: lang,
           }),
         );
       },

@@ -1,0 +1,271 @@
+/* Код из письма (AuthForm, шаги «Подтвердите почту» и «Новый пароль»): шесть клеток, как графы на пропуске.
+   Настоящее поле — прозрачное поверх клеток (автозаполнение кода из письма и вставка работают как обычно),
+   клетки только показывают цифры. Движение — только transform и opacity, всё — внутри no-preference:
+   с reduced-motion клетки просто меняют цвет */
+
+.otp {
+  position: relative;
+}
+.otp-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px; /* меньше — iOS приближает страницу при фокусе */
+  cursor: text;
+}
+.otp-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.otp-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-panel);
+  font: 700 26px/1 var(--font-jetbrains), ui-monospace, monospace;
+  color: var(--color-fg);
+  transition:
+    border-color 0.18s ease,
+    background-color 0.25s ease,
+    box-shadow 0.18s ease,
+    color 0.25s ease;
+}
+/* между третьей и четвёртой — чуть шире, код читается двумя тройками */
+.otp-cell:nth-child(4) {
+  margin-left: 6px;
+}
+.otp-cell.is-filled {
+  border-color: var(--color-dim);
+}
+/* клетка, куда встанет следующая цифра: жёлтая рамка и мигающая каретка */
+.otp-cell.is-active {
+  border-color: var(--color-signal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-signal) 28%, transparent);
+}
+.otp-caret {
+  width: 2px;
+  height: 26px;
+  border-radius: 1px;
+  background: var(--color-fg);
+}
+.otp.is-bad .otp-cell {
+  border-color: var(--color-rec);
+  background: color-mix(in srgb, var(--color-rec) 9%, var(--color-panel));
+  color: var(--color-rec);
+}
+.otp.is-ok .otp-cell {
+  border-color: var(--color-signal);
+  background: var(--color-signal);
+  color: var(--color-on-signal);
+}
+
+/* Штамп «ПРИНЯТО» справа от заголовка, когда код подошёл (цифры под ним остаются видны). На бумаге — синие
+   канцелярские чернила, как у штампа «принято» на других страницах; в тёмном окне редактора — молочная краска */
+.otp-stamp {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  display: inline-grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 7px 11px 6px;
+  border: 3px solid currentColor;
+  border-radius: 9px;
+  font-family: var(--font-unbounded), var(--font-onest), sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-milk, #f7f3ea);
+  rotate: -9deg;
+  pointer-events: none;
+}
+.otp-stamp::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+}
+.otp-stamp b {
+  font-size: 17px;
+  letter-spacing: 0.03em;
+}
+.otp-stamp small {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+.paper .otp-stamp {
+  color: var(--color-pen, #2b3576);
+  mix-blend-mode: multiply;
+  opacity: 0.92;
+}
+
+/* значок над заголовком: конверт / ключ, после верного кода — галочка */
+.otp-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-signal) 15%, transparent);
+  color: var(--color-signal);
+  transition: background-color 0.3s ease;
+}
+.paper .otp-badge {
+  color: #8a7400; /* жёлтый на бумаге не читается — темнее, той же семьи */
+}
+.otp-badge.is-ok {
+  background: var(--color-signal);
+  color: var(--color-on-signal);
+}
+
+/* «Новый код — через 42 с»: полоска под ссылкой тает до нуля */
+.otp-wait {
+  position: relative;
+}
+.otp-wait::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--color-signal);
+  transform-origin: left;
+  transform: scaleX(var(--left, 0));
+  transition: transform 1s linear;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* шаг открылся: значок прилетает конвертом, клетки встают по одной */
+  .otp-badge {
+    animation: otp-mail 0.6s var(--ease-spring) backwards;
+  }
+  .otp-cell {
+    animation: otp-in 0.45s var(--ease-spring) calc(0.08s + var(--i) * 0.045s) backwards;
+  }
+  .otp-caret {
+    animation: otp-caret 1.05s steps(1, end) infinite;
+  }
+  /* цифра падает в клетку; вставленный код — волной слева направо */
+  .otp-digit {
+    display: inline-block;
+    animation: otp-pop 0.32s var(--ease-spring) var(--d, 0s) backwards;
+  }
+  /* неверный код: ряд встряхивает головой */
+  .otp.is-bad .otp-row {
+    animation: otp-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  /* верный: клетки по очереди переворачиваются жёлтой стороной, потом сверху прихлопывает штамп */
+  .otp.is-ok .otp-cell {
+    animation: otp-flip 0.5s var(--ease-out) calc(var(--i) * 0.06s) backwards;
+  }
+  .otp-stamp {
+    animation: otp-stamp 0.4s var(--ease-out) 0.42s backwards;
+  }
+  .otp.is-ok .otp-row {
+    animation: otp-thud 0.18s ease-out 0.68s;
+  }
+  .otp-badge.is-ok {
+    animation: otp-badge-ok 0.5s var(--ease-spring);
+  }
+}
+
+@keyframes otp-mail {
+  from {
+    opacity: 0;
+    transform: translate(-14px, 10px) rotate(-18deg) scale(0.6);
+  }
+}
+@keyframes otp-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+}
+@keyframes otp-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes otp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.12);
+  }
+}
+@keyframes otp-shake {
+  15%,
+  85% {
+    transform: translateX(-2px);
+  }
+  30%,
+  70% {
+    transform: translateX(5px);
+  }
+  45%,
+  55% {
+    transform: translateX(-7px);
+  }
+  50% {
+    transform: translateX(7px);
+  }
+}
+/* цвет меняется, когда клетка стоит ребром (45%): до этого — прежняя сторона */
+@keyframes otp-flip {
+  0%,
+  44% {
+    border-color: var(--color-dim);
+    background: var(--color-panel);
+    color: var(--color-fg);
+  }
+  0% {
+    transform: perspective(300px) rotateX(0);
+  }
+  45% {
+    transform: perspective(300px) rotateX(88deg);
+  }
+  100% {
+    transform: perspective(300px) rotateX(0);
+  }
+}
+@keyframes otp-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes otp-thud {
+  40% {
+    transform: translateY(2px);
+  }
+}
+@keyframes otp-badge-ok {
+  from {
+    transform: scale(0.5) rotate(-25deg);
+  }
+}
