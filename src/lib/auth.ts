@@ -4,7 +4,6 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, emailOTP } from "better-auth/plugins";
-import { after } from "next/server";
 import { avatarAllowed, parseUserImage } from "@/components/Avatar";
 import type { Locale } from "@/i18n/config";
 import authText from "@/i18n/dict/auth";
@@ -67,26 +66,38 @@ const codes = mailReady();
 const CODE_MINUTES = 10;
 
 /**
- * Письмо — после ответа (after): форма не ждёт SMTP, и по времени ответа не понять, есть ли аккаунт с такой почтой.
- * Откладываем только отправку: код Better Auth записывает в базу сам и сразу — внутри транзакции регистрации,
- * после неё запись уже не пройдёт. Письмо не ушло (SMTP упал) — пишем в журнал, а не роняем регистрацию:
- * в форме есть «Отправить код ещё раз»
+ * Письмо с кодом отправляем сразу и ждём ответа почты: не ушло (SMTP отказал) — форма так и говорит
+ * («не получилось отправить письмо»), а не ждёт код, который не придёт. При регистрации ошибка откатывает
+ * создание аккаунта — можно просто повторить позже. (Прятать по времени ответа, есть ли почта в базе,
+ * незачем: регистрация на занятую почту и так отвечает «войдите» — так решил владелец.)
+ * Не в фоне (after/backgroundTasks): код Better Auth пишет в базу внутри транзакции регистрации
  */
-async function mailLater(what: string, send: () => Promise<void>) {
-  const safely = () =>
-    send().catch((e) => console.error(`[mail] ${what} не отправлено:`, e instanceof Error ? e.message : e));
+async function mailNow(email: string, what: string, send: () => Promise<void>) {
   try {
-    after(safely);
-  } catch {
-    await safely(); // вне запроса Next (скрипты) after недоступен — отправляем сразу
+    await send();
+  } catch (e) {
+    console.error(`[mail] ${what} не отправлено:`, e instanceof Error ? e.message : e);
+    mailFailed.set(email, Date.now());
+    throw await mailError();
   }
 }
+
+async function mailError() {
+  return new APIError("SERVICE_UNAVAILABLE", { code: "MAIL_FAILED", message: authText[await locale()].errors.MAIL_FAILED });
+}
+
+/**
+ * Почта отказала в этом запросе. Письма регистрации, «Отправить ещё раз» и «Забыли пароль?» шлёт плагин emailOTP
+ * через runInBackgroundOrAwait — тот ошибку только пишет в журнал и отвечает «отправлено». Хук after (ниже)
+ * по этой отметке отвечает форме ошибкой, а недосозданный аккаунт удаляет
+ */
+const mailFailed = new Map<string, number>();
 
 /** Письмо с кодом: подтвердить почту, войти или задать новый пароль */
 async function codeMail(email: string, otp: string, kind: "verify" | "login" | "reset") {
   const lang = await locale();
   const m = authText[lang].mail[kind];
-  await mailLater(`код (${kind})`, () =>
+  await mailNow(email, `код (${kind})`, () =>
     sendMail(email, m.subject(otp), m.text, {
       title: m.title,
       code: otp,
@@ -132,6 +143,20 @@ const options = {
       if (ctx.path === "/email-otp/send-verification-otp" && ctx.body?.type === "sign-in") {
         throw new APIError("BAD_REQUEST", { message: "Use /sign-in/password-code" });
       }
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-up/email" && ctx.path !== "/email-otp/send-verification-otp" && ctx.path !== "/email-otp/request-password-reset") return;
+      const email = typeof ctx.body?.email === "string" ? ctx.body.email.trim().toLowerCase() : "";
+      const at = mailFailed.get(email);
+      if (!at) return;
+      mailFailed.delete(email);
+      if (Date.now() - at > 30_000) return;
+      // Код не ушёл — аккаунт без него не войдёт: удаляем, чтобы через минуту можно было просто зарегистрироваться снова
+      if (ctx.path === "/sign-up/email") {
+        const found = await ctx.context.internalAdapter.findUserByEmail(email);
+        if (found && !found.user.emailVerified) await ctx.context.internalAdapter.deleteUser(found.user.id);
+      }
+      throw await mailError();
     }),
   },
   socialProviders: google ? { google } : {},
