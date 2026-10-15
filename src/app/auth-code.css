@@ -269,3 +269,53 @@
     transform: scale(0.5) rotate(-25deg);
   }
 }
+
+/* «Я не робот» (капча, src/lib/captcha-client.ts): строка-флажок над кнопкой входа. Решается сама в фоне —
+   пока решается, в квадратике крутилка; решилась — жёлтая галочка, строка остаётся так до конца */
+.robot {
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  background: var(--color-panel);
+  font-size: 14px;
+  color: var(--color-fg);
+  cursor: pointer;
+}
+.robot:disabled {
+  cursor: default;
+}
+.robot-box {
+  display: flex;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--color-dim);
+  border-radius: 6px;
+  color: var(--color-dim);
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+}
+.robot.is-ok .robot-box {
+  border-color: var(--color-signal);
+  background: var(--color-signal);
+  color: var(--color-on-signal);
+}
+.robot-tag {
+  font: 600 10px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .robot.is-ok .robot-box svg {
+    animation: otp-badge-ok 0.45s var(--ease-spring);
+  }
+}

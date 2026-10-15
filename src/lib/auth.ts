@@ -1,6 +1,6 @@
 import "server-only";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, emailOTP } from "better-auth/plugins";
@@ -10,9 +10,11 @@ import type { Locale } from "@/i18n/config";
 import authText from "@/i18n/dict/auth";
 import { getLocale } from "@/i18n/server";
 import { promoFromCookie, sourceFromCookie } from "./attribution";
+import { powCaptcha } from "./captcha";
 import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
 import { mailReady, sendMail } from "./mail";
 import { engineInternal } from "./engine-token";
+import { loginCode } from "./login-code";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
 import { moveProjectStates } from "./project-state";
 import { redeemPromo } from "./promo";
@@ -80,6 +82,21 @@ async function mailLater(what: string, send: () => Promise<void>) {
   }
 }
 
+/** Письмо с кодом: подтвердить почту, войти или задать новый пароль */
+async function codeMail(email: string, otp: string, kind: "verify" | "login" | "reset") {
+  const lang = await locale();
+  const m = authText[lang].mail[kind];
+  await mailLater(`код (${kind})`, () =>
+    sendMail(email, m.subject(otp), m.text, {
+      title: m.title,
+      code: otp,
+      note: m.note,
+      preheader: authText[lang].mail.preheader(otp),
+      locale: lang,
+    }),
+  );
+}
+
 const options = {
   appName: "Clipzy",
   // Аккаунты: Postgres на сервере (DATABASE_URL), SQLite-файл локально — см. db.ts
@@ -89,27 +106,33 @@ const options = {
     minPasswordLength: 8,
     autoSignIn: true,
     requireEmailVerification: codes,
-    // Регистрация на уже занятую почту отвечает так же, как новая (форма просит код) — чужой не узнает, есть ли
-    // аккаунт. Владельцу почты пишем, что аккаунт уже есть и как войти
-    onExistingUserSignUp: async ({ user }) => {
-      const lang = await locale();
-      const t = authText[lang].mail;
-      const site = (process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
-      await mailLater("письмо «аккаунт уже есть»", () =>
-        sendMail(user.email, t.existsSubject, t.existsText, {
-          title: t.existsTitle,
-          locale: lang,
-          ...(site && { link: `${site}/login?mode=signin`, button: t.existsButton }),
-        }),
-      );
-    },
+    // Сменили пароль по коду — выкидываем аккаунт со всех устройств: если пароль кто-то узнал, его сессия кончится
+    revokeSessionsOnPasswordReset: true,
   },
   // Письмо с кодом шлёт плагин emailOTP (overrideDefaultEmailVerification): своё sendVerificationEmail здесь
-  // не задаём — оно перекрыло бы код ссылкой. Вход по паролю без подтверждения — новый код на почту
+  // не задаём — оно перекрыло бы код ссылкой
   emailVerification: {
     sendOnSignUp: codes,
-    sendOnSignIn: codes,
     autoSignInAfterVerification: true,
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      // Почта уже есть в базе — второй аккаунт на неё не заводим и не «перепривязываем»: сразу «войдите»
+      // (владелец решил так 2026-10-15, хотя это и показывает, что почта зарегистрирована)
+      if (ctx.path === "/sign-up/email") {
+        const email = typeof ctx.body?.email === "string" ? ctx.body.email.trim().toLowerCase() : "";
+        if (email && (await ctx.context.internalAdapter.findUserByEmail(email))) {
+          throw new APIError("UNPROCESSABLE_ENTITY", {
+            code: "USER_ALREADY_EXISTS",
+            message: authText[await locale()].errors.USER_ALREADY_EXISTS,
+          });
+        }
+      }
+      // Код для входа выдаёт только /sign-in/password-code — после верного пароля (login-code.ts)
+      if (ctx.path === "/email-otp/send-verification-otp" && ctx.body?.type === "sign-in") {
+        throw new APIError("BAD_REQUEST", { message: "Use /sign-in/password-code" });
+      }
+    }),
   },
   socialProviders: google ? { google } : {},
   user: {
@@ -197,6 +220,10 @@ const options = {
       "/sign-in/anonymous": { window: 3600, max: 10 }, // гостей с одного адреса — не больше 10 в час
       "/sign-up/email": { window: 3600, max: 10 },
       "/sign-in/email": { window: 60, max: 10 }, // подбор пароля
+      "/sign-in/password-code": { window: 60, max: 10 }, // то же — вход с кодом, шаг 1
+      "/sign-in/email-otp": { window: 60, max: 10 },
+      "/sign-in/new-password": { window: 60, max: 10 },
+      "/captcha/challenge": { window: 60, max: 30 },
       // Коды: отправить — 10 писем в час с адреса (не завалить чужой ящик), ввести — 10 попыток в минуту
       // (у каждого кода своих попыток 5, потом нужен новый)
       "/email-otp/send-verification-otp": { window: 3600, max: 10 },
@@ -206,9 +233,10 @@ const options = {
       "/name-available": false, // подсказка «имя занято» считает запросы сама (hit() в names.ts)
     },
   },
-  // Пути плагина кодов, которыми сайт не пользуется: вход по коду без пароля, смена почты, старые ссылки
+  // Пути плагина кодов, которыми сайт не пользуется: смена почты, старые ссылки. С кодами вход по одному паролю
+  // (/sign-in/email) и смена пароля без входа выключены — их заменяют шаги из login-code.ts
   disabledPaths: [
-    "/sign-in/email-otp",
+    ...(codes ? ["/sign-in/email", "/email-otp/reset-password"] : ["/sign-in/email-otp"]),
     "/forget-password/email-otp",
     "/email-otp/check-verification-otp",
     "/email-otp/request-email-change",
@@ -249,22 +277,24 @@ const options = {
       resendStrategy: "reuse",
       overrideDefaultEmailVerification: true,
       disableSignUp: true, // код не создаёт аккаунт — только подтверждает почту или меняет пароль
+      // Код для входа шлёт login-code.ts сам (после пароля); смены почты по коду нет
       sendVerificationOTP: async ({ email, otp, type }) => {
-        if (type !== "email-verification" && type !== "forget-password") return; // входа и смены почты по коду нет
-        const lang = await locale();
-        const t = authText[lang].mail;
-        const reset = type === "forget-password";
-        await mailLater(reset ? "код для пароля" : "код подтверждения", () =>
-          sendMail(email, reset ? t.resetSubject(otp) : t.verifySubject(otp), reset ? t.resetText : t.verifyText, {
-            title: reset ? t.resetTitle : t.verifyTitle,
-            code: otp,
-            note: reset ? t.resetNote : t.verifyNote,
-            preheader: t.preheader(otp),
-            locale: lang,
-          }),
-        );
+        if (type === "email-verification") await codeMail(email, otp, "verify");
+        if (type === "forget-password") await codeMail(email, otp, "reset");
       },
     }),
+    loginCode({
+      enabled: codes,
+      // Тот же код, пока прежний жив («Отправить ещё раз» — оба письма подходят); нет — новый
+      issue: async (email): Promise<void> => {
+        const { otp } = await auth.api.getVerificationOTP({ query: { email, type: "sign-in" } });
+        await codeMail(email, otp ?? (await auth.api.createVerificationOTP({ body: { email, type: "sign-in" } })), "login");
+      },
+      resetPassword: async (body): Promise<void> => {
+        await auth.api.resetPasswordEmailOTP({ body });
+      },
+    }),
+    powCaptcha(), // «Я не робот» на регистрации, входе и «Забыли пароль?» (captcha.ts)
     telegramAuth(),
     nameCheck(), // GET /api/auth/name-available — подсказка «имя занято» в формах
     nextCookies(), // должен быть последним

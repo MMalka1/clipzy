@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Eye, EyeOff, KeyRound, LoaderCircle, MailCheck } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, MailCheck } from "lucide-react";
 import { authClient, authErrorText } from "@/lib/auth-client";
+import { useCaptcha } from "@/lib/captcha-client";
 import { useLocale } from "@/i18n/client";
 import auth from "@/i18n/dict/auth";
 import CodeInput from "./CodeInput";
 
 /** mail — письма уходят (настроен SMTP): без них код не придёт, и «Забыли пароль?» ведёт в поддержку */
 export type Providers = { google: boolean; telegram: boolean; telegramBot: string | null; mail: boolean };
-/** verify — код из письма после регистрации; reset — код и новый пароль после «Забыли пароль?» */
-type Mode = "signin" | "signup" | "forgot" | "verify" | "reset";
+/** verify — код из письма после регистрации; login — код после верного пароля при входе;
+ *  reset — код и новый пароль после «Забыли пароль?» */
+type Mode = "signin" | "signup" | "forgot" | "verify" | "login" | "reset";
 
 /** Код ошибки сервера «имя занято» (src/lib/names.ts). */
 export const NAME_TAKEN = "NAME_TAKEN";
@@ -95,7 +97,10 @@ export default function AuthForm({
   const { takenName, check: checkName, markTaken } = useNameCheck();
   // Имя занято — пишем под полем имени, а не общей ошибкой; почта и пароль остаются в полях
   const nameTaken = mode === "signup" && takenName !== null && takenName === name;
-  const codeStep = mode === "verify" || mode === "reset";
+  const codeStep = mode === "verify" || mode === "login" || mode === "reset";
+  // «Я не робот» — на регистрации, входе и «Забыли пароль?»; решается в фоне с первого касания формы
+  const captcha = useCaptcha();
+  const robotStep = mode === "signup" || mode === "signin" || (mode === "forgot" && providers.mail);
 
   useEffect(() => () => clearTimeout(wrongTimer.current), []);
 
@@ -112,7 +117,7 @@ export default function AuthForm({
   }
 
   /** Код ушёл на почту — показываем поле для него */
-  function askCode(next: "verify" | "reset") {
+  function askCode(next: "verify" | "login" | "reset") {
     switchMode(next);
     setCode("");
     if (next === "reset") setPassword("");
@@ -161,41 +166,61 @@ export default function AuthForm({
 
   async function confirm(otp: string) {
     tried.current = otp;
-    const { error } = await authClient.emailOtp.verifyEmail({ email, otp });
+    const { error } =
+      mode === "login"
+        ? await authClient.signIn.emailOtp({ email, otp })
+        : await authClient.emailOtp.verifyEmail({ email, otp });
     if (error) throw error;
     await celebrate(); // код верный — сервер уже впустил в аккаунт
+  }
+
+  /** Вход с кодом, шаг 1: пароль верный — сервер шлёт код на почту (сессии ещё нет) */
+  async function passwordCode() {
+    const { error } = await authClient.$fetch("/sign-in/password-code", {
+      method: "POST",
+      body: { email, password },
+      headers: await captcha.take(),
+    });
+    if (error) throw error;
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     void run(async () => {
       if (mode === "forgot") {
-        const { error } = await authClient.emailOtp.requestPasswordReset({ email });
+        const { error } = await authClient.emailOtp.requestPasswordReset({ email }, { headers: await captcha.take() });
         if (error) throw error;
         askCode("reset");
-      } else if (mode === "verify") {
+      } else if (mode === "verify" || mode === "login") {
         await confirm(code);
       } else if (mode === "reset") {
         tried.current = code;
-        const { error } = await authClient.emailOtp.resetPassword({ email, otp: code, password });
+        // Код верный — пароль сменён и сразу вход: почту человек только что подтвердил, второй код не нужен
+        const { error } = await authClient.$fetch("/sign-in/new-password", {
+          method: "POST",
+          body: { email, otp: code, password },
+        });
         if (error) throw error;
-        // Пароль сменили — сразу входим с ним, второй раз вводить не нужно
-        const { error: signInError } = await authClient.signIn.email({ email, password });
-        if (signInError) throw signInError;
+        authClient.$store.notify("$sessionSignal");
         await celebrate();
       } else if (mode === "signup") {
         // Пустое имя сервер заменит началом почты, а если такое занято — свободным вариантом («ivan 2»)
-        const { data, error } = await authClient.signUp.email({ name: name.trim(), email, password });
+        const { data, error } = await authClient.signUp.email(
+          { name: name.trim(), email, password },
+          { headers: await captcha.take() },
+        );
         if (error) throw error;
         // Без сессии — значит, сервер ждёт код из письма; с сессией — почта не настроена, аккаунт готов сразу
         if (data?.token) done();
         else askCode("verify");
+      } else if (providers.mail) {
+        // Пароль, потом код с почты: без доступа к почте в аккаунт не войти, даже зная пароль
+        await passwordCode();
+        askCode("login");
       } else {
-        const { error } = await authClient.signIn.email({ email, password });
-        // Почта не подтверждена — сервер уже отправил код, вводим его здесь же
-        if (error?.code === "EMAIL_NOT_VERIFIED") askCode("verify");
-        else if (error) throw error;
-        else done();
+        const { error } = await authClient.signIn.email({ email, password }, { headers: await captcha.take() });
+        if (error) throw error;
+        done();
       }
     });
   }
@@ -205,17 +230,20 @@ export default function AuthForm({
     setWrong(null);
     if (digits.length < 6 || busy) return;
     // Все 6 цифр (или вставили из письма) — подтверждаем сами; для пароля — переходим к новому паролю
-    if (mode === "verify") void run(() => confirm(digits));
+    if (mode !== "reset") void run(() => confirm(digits));
     else passwordInput.current?.focus();
   }
 
   function resend() {
     void run(async () => {
-      const { error } =
-        mode === "reset"
-          ? await authClient.emailOtp.requestPasswordReset({ email })
-          : await authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
-      if (error) throw error;
+      if (mode === "login") await passwordCode();
+      else {
+        const { error } =
+          mode === "reset"
+            ? await authClient.emailOtp.requestPasswordReset({ email }, { headers: await captcha.take() })
+            : await authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
+        if (error) throw error;
+      }
       setNotice(t.resent);
       setWait(60);
     });
@@ -228,7 +256,7 @@ export default function AuthForm({
   }
 
   return (
-    <div>
+    <div onFocusCapture={() => robotStep && void captcha.start().catch(() => {})} onPointerDownCapture={() => robotStep && void captcha.start().catch(() => {})}>
       {(mode === "signup" || mode === "signin") && (
         <div role="tablist" className="mb-6 grid grid-cols-2 rounded-lg border border-line-strong p-1">
           {(
@@ -280,15 +308,19 @@ export default function AuthForm({
               <Check className="h-5 w-5" strokeWidth={2.6} />
             ) : mode === "verify" ? (
               <MailCheck className="h-5 w-5" />
+            ) : mode === "login" ? (
+              <LockKeyhole className="h-5 w-5" />
             ) : (
               <KeyRound className="h-5 w-5" />
             )}
           </span>
           <p className="mt-3 font-medium" aria-live="polite">
-            {ok ? (mode === "verify" ? t.verifiedTitle : t.passwordSaved) : mode === "verify" ? t.verifyTitle : t.resetTitle}
+            {ok
+              ? { verify: t.verifiedTitle, login: t.loggedIn, reset: t.passwordSaved }[mode as "verify"]
+              : { verify: t.verifyTitle, login: t.loginTitle, reset: t.resetTitle }[mode as "verify"]}
           </p>
           <p className="mt-1 text-sm leading-relaxed text-dim">
-            {ok ? t.loggingIn : mode === "verify" ? t.verifyText(email) : t.resetText(email)}
+            {ok ? t.loggingIn : { verify: t.verifyText, login: t.loginText, reset: t.resetText }[mode as "verify"](email)}
           </p>
           {ok && (
             <span className="otp-stamp" aria-hidden="true">
@@ -388,6 +420,27 @@ export default function AuthForm({
               </button>
             </div>
           )}
+          {robotStep && (
+            <button
+              type="button"
+              onClick={() => void captcha.start().catch(() => {})}
+              disabled={captcha.solving || captcha.verified}
+              className={`robot${captcha.verified ? " is-ok" : ""}`}
+              aria-live="polite"
+            >
+              <span className="robot-box" aria-hidden="true">
+                {captcha.verified ? (
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                ) : (
+                  captcha.solving && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                )}
+              </span>
+              <span className="flex-1 text-left">
+                {captcha.verified ? t.robotOk : captcha.solving ? t.robotChecking : captcha.failed ? t.robotRetry : t.robot}
+              </span>
+              <span className="robot-tag">{t.robotTag}</span>
+            </button>
+          )}
           {error && (
             <p role="alert" className="text-sm text-rec">
               {error}
@@ -414,6 +467,7 @@ export default function AuthForm({
                     signin: t.logIn,
                     forgot: t.sendCode,
                     verify: t.confirm,
+                    login: t.confirm,
                     reset: t.savePassword,
                   }[mode]
                 }
@@ -453,7 +507,7 @@ export default function AuthForm({
               </button>
               <span className="h-3.5 w-px bg-line" aria-hidden="true" />
               <button
-                onClick={() => switchMode(mode === "verify" ? "signup" : "forgot")}
+                onClick={() => switchMode({ verify: "signup", login: "signin", reset: "forgot" }[mode as "verify"] as Mode)}
                 className="cursor-pointer text-dim hover:text-fg"
               >
                 {t.otherEmail}
