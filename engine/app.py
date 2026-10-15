@@ -42,7 +42,8 @@ import render
 import sfx_kit
 from paths import HOME
 from emoji_map import phrase_emoji
-from highlights import find_highlights, split_sentences, topic_title
+from highlights import split_sentences, topic_title
+from highlights_llm import pick_highlights
 
 def _load_env():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -326,6 +327,8 @@ def annotate(job: dict) -> bool:
     # Заголовки клипов — по главной теме, а не по первым словам
     all_sentences = split_sentences(words)
     for h in job.get("highlights") or []:
+        if h.get("ai"):
+            continue  # заголовок-крючок уже придумала нейросеть, когда выбирала момент
         clip = split_sentences([w for w in words if h["start"] <= w["start"] < h["end"]])
         if clip:
             h["title"] = topic_title(clip, all_sentences)
@@ -877,7 +880,8 @@ def process_job(job_id: str):
         update(jobs, job_id, stage="highlights", progress=0.8, language=language)
         # Studio и создатель — до 24 клипов из видео, остальные — до 8
         limit = 24 if job.get("tier") in ("studio", "creator") else 8
-        hl = find_highlights(words, wav, limit=limit) if words else []
+        # Моменты выбирает нейросеть по смыслу (законченная мысль, крючок в начале); нет ключа или сбой — эвристика
+        hl = pick_highlights(words, wav, limit=limit, log=lambda m: print(m, flush=True)) if words else []
 
         update(jobs, job_id, stage="face", progress=0.82)
         track_for(job, on_progress=lambda p: update(jobs, job_id, progress=0.82 + 0.17 * p), words=words)

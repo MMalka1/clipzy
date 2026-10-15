@@ -1,0 +1,172 @@
+"""Сильные моменты с пониманием смысла: текстовая нейросеть Groq читает расшифровку и выбирает законченные мысли —
+с крючком в начале и выводом в конце, а не куски «по ключевым словам». Нет ключа, лимит, сбой или ответ без
+годных клипов — find_highlights (эвристика), как раньше.
+
+Переменные окружения: GROQ_API_KEY (тот же, что для расшифровки); CLIPZY_HL_MODEL — модели через запятую,
+по порядку (первая не ответила — следующая); CLIPZY_HL_LLM=0 — выключить и всегда считать эвристикой."""
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+
+from asr_groq import GroqUnavailable, _key, _secret
+from highlights import find_highlights, split_sentences
+
+URL = (os.environ.get("CLIPZY_GROQ_URL", "").strip() or "https://api.groq.com/openai/v1").rstrip("/") + "/chat/completions"
+MODELS = [m.strip() for m in (os.environ.get("CLIPZY_HL_MODEL") or "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(",") if m.strip()]
+# Порция расшифровки за один запрос: с запасом под лимиты Groq по токенам в минуту (кириллица — ~3 символа на токен)
+CHUNK_CHARS = 12000
+OVERLAP = 6  # фраз внахлёст между порциями: мысль на стыке не теряется
+BUDGET = 75.0  # секунд на всё: дольше — эвристика (обработка видео не должна заметно растянуться)
+
+PROMPT = """Ты — опытный монтажёр коротких вертикальных роликов (Reels, Shorts, TikTok, VK Клипы).
+Тебе дают кусок расшифровки длинного видео. Каждая строка — фраза: «[номер] мм:сс текст».
+
+Найди самые сильные фрагменты для отдельных роликов. Правила:
+1. Фрагмент — законченная мысль, понятная без остального видео.
+   Начало вводит тему само: не с «и», «а», «но», «поэтому», «так вот», «то есть»; не с ответа на вопрос, которого нет во фрагменте; не с «он», «она», «это», если непонятно, о ком или о чём.
+   Конец — вывод, ответ, развязка или панчлайн. Не обрывай на полуслове и не заканчивай перед ответом на вопрос.
+2. Первые 2–3 секунды цепляют: вопрос, неожиданное утверждение, конкретная цифра, эмоция или конфликт.
+3. Ценность: история, полезный совет, сильное мнение, факт, смешной или трогательный момент.
+   Пропускай приветствия, прощания, рекламу, технические паузы и разговоры о самой записи.
+4. Длина — от {min_len} до {max_len} секунд по времени фраз. Фрагменты не пересекаются.
+5. Лучше меньше, но сильных: до {count} фрагментов, самые сильные первыми.
+
+Ответ — только JSON без пояснений:
+{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "score": сила от 1 до 100}}]}}"""
+
+
+def _ts(t: float) -> str:
+    return f"{int(t // 60):02d}:{int(t % 60):02d}"
+
+
+def _chunks(sentences: list[dict]) -> list[tuple[int, int]]:
+    """Порции [a, b) номеров фраз по CHUNK_CHARS символов, внахлёст на OVERLAP фраз"""
+    out, a = [], 0
+    while a < len(sentences):
+        size, b = 0, a
+        while b < len(sentences) and (size == 0 or size + len(sentences[b]["text"]) + 12 <= CHUNK_CHARS):
+            size += len(sentences[b]["text"]) + 12
+            b += 1
+        out.append((a, b))
+        if b >= len(sentences):
+            break
+        a = max(a + 1, b - OVERLAP)
+    return out
+
+
+def _ask(model: str, prompt: str, transcript: str, deadline: float) -> str:
+    """Один запрос к Groq; 429 — подождать, сколько просят (если успеваем). Ключ в тексте ошибок не появляется"""
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": transcript}],
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+    }).encode()
+    for _ in range(3):
+        req = urllib.request.Request(URL, data=body, headers={
+            "Authorization": f"Bearer {_key()}", "Content-Type": "application/json", "User-Agent": "clipzy-engine",
+        })
+        left = deadline - time.monotonic()
+        if left < 5:
+            raise GroqUnavailable("timeout", "нет времени на запрос")
+        try:
+            with urllib.request.urlopen(req, timeout=min(left, 60)) as res:
+                return json.load(res)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            wait = float(e.headers.get("retry-after") or 0) if e.headers else 0
+            if e.code == 429 and 0 < wait < deadline - time.monotonic() - 10:
+                time.sleep(wait)
+                continue
+            detail = e.read()[:300].decode("utf-8", "replace").replace(_secret() or "\0", "***")
+            raise GroqUnavailable("http", detail, status=e.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise GroqUnavailable("network", str(e).replace(_secret() or "\0", "***")) from None
+    raise GroqUnavailable("rate", "Groq просит подождать слишком долго")
+
+
+def _parse(raw: str, a: int, b: int) -> list[dict]:
+    """Клипы из ответа: номера фраз внутри порции [a, b). Мусор и выдуманные номера — мимо"""
+    m = re.search(r"\{.*\}", raw, re.S)
+    try:
+        data = json.loads(m.group(0) if m else raw)
+    except (ValueError, AttributeError):
+        return []
+    out = []
+    items = data.get("clips") if isinstance(data, dict) else None
+    for c in items if isinstance(items, list) else []:
+        if not isinstance(c, dict):
+            continue
+        try:
+            first, last = int(c["first"]), int(c["last"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if a <= first <= last < b:
+            title = " ".join(re.sub(r"[\"«»“”„]", "", str(c.get("title") or "")).split())[:90].strip(" '.")
+            try:
+                score = float(c.get("score", 50))
+            except (TypeError, ValueError):
+                score = 50.0
+            out.append({"first": first, "last": last, "title": title, "score": max(1.0, min(score, 100.0))})
+    return out
+
+
+def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: float = 15, max_len: float = 60,
+                    log=print) -> list[dict]:
+    """Клипы как find_highlights: [{id, start, end, title, score}] (+ ai: True — выбрала нейросеть).
+    Нейросеть — если есть ключ и не выключено; иначе или при сбое — эвристика"""
+    if not words:
+        return []
+    if os.environ.get("CLIPZY_HL_LLM", "1") == "0" or not _secret():
+        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+    sentences = split_sentences(words)
+    total = sentences[-1]["end"] - sentences[0]["start"]
+    if total < min_len * 1.5:  # короткое видео — один клип, нейросеть тут не нужна
+        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+    t0 = time.monotonic()
+    deadline = t0 + BUDGET
+    chunks = _chunks(sentences)
+    per = max(2, min(limit, -(-limit * 2 // len(chunks))))  # с каждой порции — с запасом, лучшие отберём потом
+    found: list[dict] = []
+    for model in MODELS:
+        try:
+            for a, b in chunks:
+                lines = "\n".join(f"[{i}] {_ts(sentences[i]['start'])} {sentences[i]['text']}" for i in range(a, b))
+                prompt = PROMPT.format(min_len=int(min_len), max_len=int(max_len), count=per)
+                found += _parse(_ask(model, prompt, lines, deadline), a, b)
+            break
+        except GroqUnavailable as e:
+            log(f"[highlights] {model}: {e} — пробую дальше")
+            found = []
+    # Время — по фразам; длина — в допусках (нейросеть иногда промахивается на пару секунд)
+    clips = []
+    for c in found:
+        start, end = sentences[c["first"]]["start"], sentences[c["last"]]["end"]
+        if min_len * 0.75 <= end - start <= max_len * 1.25:
+            clips.append({**c, "start": start, "end": end})
+    clips.sort(key=lambda c: c["score"], reverse=True)
+    picked: list[dict] = []
+    for c in clips:  # внахлёст порций один момент мог прийти дважды — берём сильнейший
+        if all(c["end"] <= p["start"] or c["start"] >= p["end"] for p in picked):
+            picked.append(c)
+        if len(picked) >= limit:
+            break
+    took = time.monotonic() - t0
+    if not picked:
+        log(f"[highlights] нейросеть не дала клипов за {took:.1f} с — эвристика")
+        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+    log(f"[highlights] нейросеть: {len(picked)} клипов за {took:.1f} с, порций {len(chunks)}")
+    return [
+        {
+            "id": k,
+            "start": round(max(0.0, c["start"] - 0.15), 2),
+            "end": round(c["end"] + 0.25, 2),
+            "title": c["title"] or " ".join(sentences[c["first"]]["text"].split()[:8]),
+            "score": int(round(max(60.0, min(c["score"], 99.0)))),
+            "ai": True,
+        }
+        for k, c in enumerate(picked)
+    ]

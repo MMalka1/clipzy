@@ -69,6 +69,15 @@ STOP = set("""
 the a an and or but is are was were be to of in on at for with that this it you i we they he she
 """.split())
 LEADING = ("и ", "а ", "но ", "поэтому ", "так ", "вот ", "то есть ", "значит ", "кстати ", "короче ", "ну ", "и вот ")
+# Слова, с которых начинается продолжение, а не новая мысль: клип с них стартует с середины рассуждения
+MID_START = {"и", "а", "но", "поэтому", "вот", "значит", "кстати", "короче", "ну", "тоже", "также", "зато", "однако",
+             "потому", "причём", "причем", "плюс", "and", "but", "so", "because", "also", "then"}
+
+
+def starts_mid(text: str) -> bool:
+    """Фраза продолжает предыдущую: первое слово (без знаков: «И, и в целом…») — союз или связка"""
+    first = re.sub(r"[^\w-]", " ", text.lower()).split()
+    return bool(first) and first[0] in MID_START
 
 
 def _stems(text: str) -> list[str]:
@@ -154,7 +163,11 @@ def find_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: f
             loud = float(rms[int(start / hop) : int(end / hop) + 1].mean()) / global_loud
             hook = hook_score(chunk[0]["text"]) * 1.6 + sum(hook_score(s["text"]) for s in chunk[1:]) * 0.3
             ideal = 1 - abs(dur - 35) / 45  # клипы около 35 секунд смотрятся лучше
-            score = hook + pace * 0.8 + loud * 1.2 + ideal
+            # Законченная мысль: начало без «и / а / но / поэтому…» (иначе клип стартует с середины рассуждения)
+            # и конец на точке, вопросе или восклицании, а не на полуслове
+            lead = starts_mid(chunk[0]["text"])
+            whole = bool(SENTENCE_END.search(chunk[-1]["text"]))
+            score = hook + pace * 0.8 + loud * 1.2 + ideal - (1.5 if lead else 0) - (0 if whole else 0.8)
             candidates.append((score, start, end, chunk))
 
     if not candidates:  # видео короче минимальной длины — отдаём его целиком
