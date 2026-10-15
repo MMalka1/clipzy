@@ -1,13 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, KeyRound, LoaderCircle, MailCheck } from "lucide-react";
 import { authClient, authErrorText } from "@/lib/auth-client";
 import { useLocale } from "@/i18n/client";
 import auth from "@/i18n/dict/auth";
 
-export type Providers = { google: boolean; telegram: boolean; telegramBot: string | null };
-type Mode = "signin" | "signup" | "forgot";
+/** mail — письма уходят (настроен SMTP): без них код не придёт, и «Забыли пароль?» ведёт в поддержку */
+export type Providers = { google: boolean; telegram: boolean; telegramBot: string | null; mail: boolean };
+/** verify — код из письма после регистрации; reset — код и новый пароль после «Забыли пароль?» */
+type Mode = "signin" | "signup" | "forgot" | "verify" | "reset";
 
 /** Код ошибки сервера «имя занято» (src/lib/names.ts). */
 export const NAME_TAKEN = "NAME_TAKEN";
@@ -62,7 +65,7 @@ export default function AuthForm({
   onSuccess,
 }: {
   providers: Providers;
-  initialMode?: Mode;
+  initialMode?: "signin" | "signup" | "forgot";
   callbackURL?: string;
   /** Для окна в редакторе: не уходить со страницы, а продолжить работу */
   onSuccess?: () => void;
@@ -73,45 +76,128 @@ export default function AuthForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
+  const [notice, setNotice] = useState("");
+  // Секунд до «Отправить код ещё раз»: сразу после письма не даём слать новое
+  const [wait, setWait] = useState(0);
   const nameInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
   const { takenName, check: checkName, markTaken } = useNameCheck();
   // Имя занято — пишем под полем имени, а не общей ошибкой; почта и пароль остаются в полях
   const nameTaken = mode === "signup" && takenName !== null && takenName === name;
+  const codeStep = mode === "verify" || mode === "reset";
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (!wait) return;
+    const id = setTimeout(() => setWait((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  function switchMode(next: Mode) {
+    setMode(next);
     setError("");
+    setNotice("");
+  }
+
+  /** Код ушёл на почту — показываем поле для него */
+  function askCode(next: "verify" | "reset") {
+    switchMode(next);
+    setCode("");
+    if (next === "reset") setPassword("");
+    setWait(60);
+  }
+
+  function done() {
+    if (onSuccess) onSuccess();
+    else window.location.href = callbackURL;
+  }
+
+  async function run(action: () => Promise<void>) {
+    setError("");
+    setNotice("");
     setBusy(true);
     try {
-      if (mode === "forgot") {
-        const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
-        if (error) throw error;
-        setSent(true);
-        return;
-      }
-      // Пустое имя сервер заменит началом почты, а если такое занято — свободным вариантом («ivan 2»)
-      const { error } =
-        mode === "signup"
-          ? await authClient.signUp.email({ name: name.trim(), email, password, callbackURL: "/login?verified=1" })
-          : await authClient.signIn.email({ email, password });
-      if (error) throw error;
-      if (onSuccess) onSuccess();
-      else window.location.href = callbackURL;
+      await action();
     } catch (err) {
       const failure = err as { code?: string; message?: string; status?: number };
       if (mode === "signup" && failure.code === NAME_TAKEN) {
         markTaken(name);
         nameInput.current?.focus();
       } else {
+        // Неверный или устаревший код — поле пустое и в фокусе: сразу вводить заново, без стирания
+        if (codeStep && failure.code?.includes("OTP")) {
+          setCode("");
+          codeInput.current?.focus();
+        }
         setError(authErrorText(failure, locale));
       }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function confirm(otp: string) {
+    const { error } = await authClient.emailOtp.verifyEmail({ email, otp });
+    if (error) throw error;
+    done(); // код верный — сервер сразу впускает в аккаунт
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    void run(async () => {
+      if (mode === "forgot") {
+        const { error } = await authClient.emailOtp.requestPasswordReset({ email });
+        if (error) throw error;
+        askCode("reset");
+      } else if (mode === "verify") {
+        await confirm(code);
+      } else if (mode === "reset") {
+        const { error } = await authClient.emailOtp.resetPassword({ email, otp: code, password });
+        if (error) throw error;
+        // Пароль сменили — сразу входим с ним, второй раз вводить не нужно
+        const { error: signInError } = await authClient.signIn.email({ email, password });
+        if (signInError) throw signInError;
+        done();
+      } else if (mode === "signup") {
+        // Пустое имя сервер заменит началом почты, а если такое занято — свободным вариантом («ivan 2»)
+        const { data, error } = await authClient.signUp.email({ name: name.trim(), email, password });
+        if (error) throw error;
+        // Без сессии — значит, сервер ждёт код из письма; с сессией — почта не настроена, аккаунт готов сразу
+        if (data?.token) done();
+        else askCode("verify");
+      } else {
+        const { error } = await authClient.signIn.email({ email, password });
+        // Почта не подтверждена — сервер уже отправил код, вводим его здесь же
+        if (error?.code === "EMAIL_NOT_VERIFIED") askCode("verify");
+        else if (error) throw error;
+        else done();
+      }
+    });
+  }
+
+  function onCode(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    if (digits.length < 6 || busy) return;
+    // Все 6 цифр (или вставили из письма) — подтверждаем сами; для пароля — переходим к новому паролю
+    if (mode === "verify") void run(() => confirm(digits));
+    else passwordInput.current?.focus();
+  }
+
+  function resend() {
+    void run(async () => {
+      const { error } =
+        mode === "reset"
+          ? await authClient.emailOtp.requestPasswordReset({ email })
+          : await authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
+      if (error) throw error;
+      setNotice(t.resent);
+      setWait(60);
+    });
   }
 
   async function google() {
@@ -120,24 +206,9 @@ export default function AuthForm({
     if (error) setError(authErrorText(error, locale));
   }
 
-  if (mode === "forgot" && sent) {
-    return (
-      <div className="text-center">
-        <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-signal/15">
-          <Check className="h-5 w-5 text-signal" />
-        </span>
-        <p className="mt-4 font-medium">{t.sentTitle}</p>
-        <p className="mt-1 text-sm text-dim">{t.sentText(email)}</p>
-        <button onClick={() => { setMode("signin"); setSent(false); }} className="mt-5 cursor-pointer text-sm text-fg underline underline-offset-4">
-          {t.backToSignin}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div>
-      {mode !== "forgot" && (
+      {(mode === "signup" || mode === "signin") && (
         <div role="tablist" className="mb-6 grid grid-cols-2 rounded-lg border border-line-strong p-1">
           {(
             [
@@ -149,7 +220,7 @@ export default function AuthForm({
               key={m}
               role="tab"
               aria-selected={mode === m}
-              onClick={() => { setMode(m); setError(""); }}
+              onClick={() => switchMode(m)}
               className={`h-9 cursor-pointer rounded-md text-sm font-medium transition-colors ${
                 mode === m ? "bg-fg text-ink" : "text-dim hover:text-fg"
               }`}
@@ -160,7 +231,7 @@ export default function AuthForm({
         </div>
       )}
 
-      {mode !== "forgot" && (providers.google || providers.telegram) && (
+      {(mode === "signup" || mode === "signin") && (providers.google || providers.telegram) && (
         <>
           <div className="space-y-2.5">
             {providers.telegram && providers.telegramBot && (
@@ -181,102 +252,182 @@ export default function AuthForm({
         </>
       )}
 
-      <form onSubmit={submit} className="space-y-3">
-        {mode === "forgot" && (
-          <p className="text-sm text-dim">{t.forgotHint}</p>
-        )}
-        {mode === "signup" && (
-          <div>
-            <label htmlFor="auth-name" className="sr-only">{t.name}</label>
-            <input
-              id="auth-name"
-              ref={nameInput}
-              value={name}
-              maxLength={60}
-              onChange={(e) => {
-                setName(e.target.value);
-                checkName(e.target.value);
-              }}
-              placeholder={t.name}
-              autoComplete="name"
-              aria-invalid={nameTaken || undefined}
-              aria-describedby={nameTaken ? "auth-name-error" : undefined}
-              className={nameTaken ? input.replace("border-line-strong", "border-rec").replace("focus:border-dim", "focus:border-rec") : input}
-            />
-            {nameTaken && (
-              <p id="auth-name-error" role="alert" className="mt-1.5 text-sm text-rec">
-                {auth[locale].errors[NAME_TAKEN]}
-              </p>
-            )}
-          </div>
-        )}
-        <div>
-          <label htmlFor="auth-email" className="sr-only">{t.email}</label>
-          <input
-            id="auth-email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={t.email}
-            autoComplete="email"
-            className={input}
-          />
-        </div>
-        {mode !== "forgot" && (
-          <div className="relative">
-            <label htmlFor="auth-password" className="sr-only">{t.password}</label>
-            <input
-              id="auth-password"
-              type={show ? "text" : "password"}
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === "signup" ? t.passwordNew : t.password}
-              autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              className={`${input} pr-11`}
-            />
-            <button
-              type="button"
-              onClick={() => setShow((v) => !v)}
-              aria-label={show ? t.hidePassword : t.showPassword}
-              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center text-faint hover:text-fg"
-            >
-              {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-rec">
-            {error}
+      {codeStep && (
+        <div className="mb-4">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-signal/15">
+            {mode === "verify" ? <MailCheck className="h-5 w-5 text-signal" /> : <KeyRound className="h-5 w-5 text-signal" />}
+          </span>
+          <p className="mt-3 font-medium">{mode === "verify" ? t.verifyTitle : t.resetTitle}</p>
+          <p className="mt-1 text-sm leading-relaxed text-dim">
+            {mode === "verify" ? t.verifyText(email) : t.resetText(email)}
           </p>
-        )}
-        <button
-          disabled={busy}
-          className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:opacity-60"
-        >
-          {busy ? (
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-          ) : (
-            <>
-              {mode === "signup" ? t.createAccount : mode === "signin" ? t.logIn : t.sendLink}
-              <ArrowRight className="h-4 w-4" />
-            </>
+        </div>
+      )}
+
+      {mode === "forgot" && !providers.mail ? (
+        <p className="text-sm leading-relaxed text-dim">
+          {t.noMailReset[0]}
+          <Link href="/support" className="text-fg underline underline-offset-4">
+            {t.noMailReset[1]}
+          </Link>
+          {t.noMailReset[2]}
+        </p>
+      ) : (
+        <form onSubmit={submit} className="space-y-3">
+          {mode === "forgot" && (
+            <p className="text-sm text-dim">{t.forgotHint}</p>
           )}
-        </button>
-      </form>
+          {mode === "signup" && (
+            <div>
+              <label htmlFor="auth-name" className="sr-only">{t.name}</label>
+              <input
+                id="auth-name"
+                ref={nameInput}
+                value={name}
+                maxLength={60}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  checkName(e.target.value);
+                }}
+                placeholder={t.name}
+                autoComplete="name"
+                aria-invalid={nameTaken || undefined}
+                aria-describedby={nameTaken ? "auth-name-error" : undefined}
+                className={nameTaken ? input.replace("border-line-strong", "border-rec").replace("focus:border-dim", "focus:border-rec") : input}
+              />
+              {nameTaken && (
+                <p id="auth-name-error" role="alert" className="mt-1.5 text-sm text-rec">
+                  {auth[locale].errors[NAME_TAKEN]}
+                </p>
+              )}
+            </div>
+          )}
+          {!codeStep && (
+            <div>
+              <label htmlFor="auth-email" className="sr-only">{t.email}</label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={t.email}
+                autoComplete="email"
+                className={input}
+              />
+            </div>
+          )}
+          {codeStep && (
+            <div>
+              <label htmlFor="auth-code" className="sr-only">{t.code}</label>
+              <input
+                id="auth-code"
+                ref={codeInput}
+                key={mode}
+                autoFocus
+                required
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={code}
+                onChange={(e) => onCode(e.target.value)}
+                placeholder="000000"
+                title={t.code}
+                className={`${input} h-14 text-center font-mono text-[26px] tracking-[0.45em] placeholder:tracking-[0.45em]`}
+              />
+            </div>
+          )}
+          {(mode === "signup" || mode === "signin" || mode === "reset") && (
+            <div className="relative">
+              <label htmlFor="auth-password" className="sr-only">{t.password}</label>
+              <input
+                id="auth-password"
+                ref={passwordInput}
+                type={show ? "text" : "password"}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === "signup" ? t.passwordNew : mode === "reset" ? t.newPassword : t.password}
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                className={`${input} pr-11`}
+              />
+              <button
+                type="button"
+                onClick={() => setShow((v) => !v)}
+                aria-label={show ? t.hidePassword : t.showPassword}
+                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center text-faint hover:text-fg"
+              >
+                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-rec">
+              {error}
+            </p>
+          )}
+          {notice && !error && (
+            <p role="status" className="flex items-center gap-1.5 text-sm text-dim">
+              <Check className="h-4 w-4 text-signal" /> {notice}
+            </p>
+          )}
+          <button
+            disabled={busy}
+            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            {busy ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                {
+                  {
+                    signup: t.createAccount,
+                    signin: t.logIn,
+                    forgot: t.sendCode,
+                    verify: t.confirm,
+                    reset: t.savePassword,
+                  }[mode]
+                }
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      )}
 
       <div className="mt-4 text-center text-sm">
         {mode === "signin" && (
-          <button onClick={() => { setMode("forgot"); setError(""); }} className="cursor-pointer text-dim hover:text-fg">
+          <button onClick={() => switchMode("forgot")} className="cursor-pointer text-dim hover:text-fg">
             {t.forgot}
           </button>
         )}
         {mode === "forgot" && (
-          <button onClick={() => { setMode("signin"); setError(""); }} className="cursor-pointer text-dim hover:text-fg">
+          <button onClick={() => switchMode("signin")} className="cursor-pointer text-dim hover:text-fg">
             {t.remembered}
           </button>
+        )}
+        {codeStep && (
+          <>
+            <div className="flex items-center justify-center gap-4">
+              <button
+                onClick={resend}
+                disabled={wait > 0 || busy}
+                className="cursor-pointer text-dim hover:text-fg disabled:cursor-default disabled:text-faint disabled:hover:text-faint"
+              >
+                {wait > 0 ? t.resendIn(wait) : t.resend}
+              </button>
+              <span className="h-3.5 w-px bg-line" aria-hidden="true" />
+              <button
+                onClick={() => switchMode(mode === "verify" ? "signup" : "forgot")}
+                className="cursor-pointer text-dim hover:text-fg"
+              >
+                {t.otherEmail}
+              </button>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-faint">{t.noMail}</p>
+          </>
         )}
         {/* Вход через Google или Telegram тоже создаёт аккаунт — согласие показываем и там */}
         {(mode === "signup" || (mode === "signin" && (providers.google || providers.telegram))) && (

@@ -23,7 +23,7 @@ export default function AuthModal({
     fetch("/api/auth-providers")
       .then((r) => r.json())
       .then(setProviders)
-      .catch(() => setProviders({ google: false, telegram: false, telegramBot: null }));
+      .catch(() => setProviders({ google: false, telegram: false, telegramBot: null, mail: true }));
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

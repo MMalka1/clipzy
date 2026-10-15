@@ -3,14 +3,15 @@ import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
-import { anonymous } from "better-auth/plugins";
+import { anonymous, emailOTP } from "better-auth/plugins";
+import { after } from "next/server";
 import { avatarAllowed, parseUserImage } from "@/components/Avatar";
 import type { Locale } from "@/i18n/config";
 import authText from "@/i18n/dict/auth";
 import { getLocale } from "@/i18n/server";
 import { promoFromCookie, sourceFromCookie } from "./attribution";
 import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
-import { sendMail } from "./mail";
+import { mailReady, sendMail } from "./mail";
 import { engineInternal } from "./engine-token";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
 import { moveProjectStates } from "./project-state";
@@ -55,6 +56,30 @@ async function newUserName(raw: unknown, email: unknown, fromSignUpForm: boolean
   return freeName(nameKey(name) ? name : cleanName(String(email ?? "").split("@")[0]) || "Clipzy");
 }
 
+/**
+ * Коды на почту: при регистрации (без кода аккаунт не войдёт по паролю) и для нового пароля.
+ * Требуем код, только когда письма правда уходят (на Vercel — с SMTP_HOST, локально код печатается в консоль):
+ * без почты никто не смог бы ни зарегистрироваться, ни войти — тогда регистрация сразу пускает, как раньше
+ */
+const codes = mailReady();
+const CODE_MINUTES = 10;
+
+/**
+ * Письмо — после ответа (after): форма не ждёт SMTP, и по времени ответа не понять, есть ли аккаунт с такой почтой.
+ * Откладываем только отправку: код Better Auth записывает в базу сам и сразу — внутри транзакции регистрации,
+ * после неё запись уже не пройдёт. Письмо не ушло (SMTP упал) — пишем в журнал, а не роняем регистрацию:
+ * в форме есть «Отправить код ещё раз»
+ */
+async function mailLater(what: string, send: () => Promise<void>) {
+  const safely = () =>
+    send().catch((e) => console.error(`[mail] ${what} не отправлено:`, e instanceof Error ? e.message : e));
+  try {
+    after(safely);
+  } catch {
+    await safely(); // вне запроса Next (скрипты) after недоступен — отправляем сразу
+  }
+}
+
 const options = {
   appName: "Clipzy",
   // Аккаунты: Postgres на сервере (DATABASE_URL), SQLite-файл локально — см. db.ts
@@ -63,16 +88,23 @@ const options = {
     enabled: true,
     minPasswordLength: 8,
     autoSignIn: true,
-    sendResetPassword: async ({ user, url }) => {
-      await sendMail(user.email, "Сброс пароля", "Чтобы задать новый пароль для Clipzy, откройте ссылку:", url);
+    requireEmailVerification: codes,
+    // Регистрация на уже занятую почту отвечает так же, как новая (форма просит код) — чужой не узнает, есть ли
+    // аккаунт. Владельцу почты пишем, что аккаунт уже есть и как войти
+    onExistingUserSignUp: async ({ user }) => {
+      const t = authText[await locale()].mail;
+      const site = (process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+      await mailLater("письмо «аккаунт уже есть»", () =>
+        sendMail(user.email, t.existsSubject, t.existsText, site ? { link: `${site}/login?mode=signin`, button: t.existsButton } : {}),
+      );
     },
   },
+  // Письмо с кодом шлёт плагин emailOTP (overrideDefaultEmailVerification): своё sendVerificationEmail здесь
+  // не задаём — оно перекрыло бы код ссылкой. Вход по паролю без подтверждения — новый код на почту
   emailVerification: {
-    sendOnSignUp: true,
+    sendOnSignUp: codes,
+    sendOnSignIn: codes,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      await sendMail(user.email, "Подтвердите почту", "Подтвердите почту, чтобы не потерять доступ к Clipzy:", url);
-    },
   },
   socialProviders: google ? { google } : {},
   user: {
@@ -160,11 +192,25 @@ const options = {
       "/sign-in/anonymous": { window: 3600, max: 10 }, // гостей с одного адреса — не больше 10 в час
       "/sign-up/email": { window: 3600, max: 10 },
       "/sign-in/email": { window: 60, max: 10 }, // подбор пароля
-      "/request-password-reset": { window: 3600, max: 5 },
-      "/send-verification-email": { window: 3600, max: 5 },
+      // Коды: отправить — 10 писем в час с адреса (не завалить чужой ящик), ввести — 10 попыток в минуту
+      // (у каждого кода своих попыток 5, потом нужен новый)
+      "/email-otp/send-verification-otp": { window: 3600, max: 10 },
+      "/email-otp/request-password-reset": { window: 3600, max: 10 },
+      "/email-otp/verify-email": { window: 60, max: 10 },
+      "/email-otp/reset-password": { window: 60, max: 10 },
       "/name-available": false, // подсказка «имя занято» считает запросы сама (hit() в names.ts)
     },
   },
+  // Пути плагина кодов, которыми сайт не пользуется: вход по коду без пароля, смена почты, старые ссылки
+  disabledPaths: [
+    "/sign-in/email-otp",
+    "/forget-password/email-otp",
+    "/email-otp/check-verification-otp",
+    "/email-otp/request-email-change",
+    "/email-otp/change-email",
+    "/request-password-reset",
+    "/send-verification-email",
+  ],
   advanced: {
     // Vercel кладёт настоящий адрес посетителя в x-forwarded-for (подменить его снаружи нельзя)
     ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
@@ -187,6 +233,27 @@ const options = {
           console.error("[auth] проекты гостя перенесём позже:", e instanceof Error ? e.message : e);
           await queueGuestMove(move.from, move.to).catch((err) => console.error("[auth] не удалось запомнить перенос:", err));
         });
+      },
+    }),
+    emailOTP({
+      otpLength: 6,
+      expiresIn: CODE_MINUTES * 60,
+      allowedAttempts: 5,
+      // В базе — зашифрованным; «Отправить ещё раз» шлёт тот же код, пока он жив: оба письма подходят
+      storeOTP: "encrypted",
+      resendStrategy: "reuse",
+      overrideDefaultEmailVerification: true,
+      disableSignUp: true, // код не создаёт аккаунт — только подтверждает почту или меняет пароль
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        if (type !== "email-verification" && type !== "forget-password") return; // входа и смены почты по коду нет
+        const t = authText[await locale()].mail;
+        const reset = type === "forget-password";
+        await mailLater(reset ? "код для пароля" : "код подтверждения", () =>
+          sendMail(email, reset ? t.resetSubject(otp) : t.verifySubject(otp), reset ? t.resetText : t.verifyText, {
+            code: otp,
+            note: reset ? t.resetNote : t.verifyNote,
+          }),
+        );
       },
     }),
     telegramAuth(),

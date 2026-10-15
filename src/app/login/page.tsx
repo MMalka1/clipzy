@@ -55,7 +55,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // Только свои пути: «//evil.com» тоже начинается с «/», но уводит на чужой сайт
   const next = typeof params.next === "string" && isLocalPath(params.next) ? params.next : "/app";
   const mode = params.mode === "signin" ? "signin" : "signup";
-  const verified = params.verified === "1";
   const locale = await getLocale();
   const t = auth[locale].login;
   const p = PASS[locale];
@@ -72,11 +71,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             {mode === "signin" ? t.welcomeBack : t.signupTitle}
           </h1>
           <p className="mt-2 text-center text-dim">{t.sub}</p>
-          {verified && (
-            <p className="mt-4 rounded-lg border border-signal/30 bg-signal/10 px-3 py-2 text-center text-sm">
-              {t.verified}
-            </p>
-          )}
           {/* Форма входа — на пропуске: щель под шнурок, красная линия учётной карточки, корешок, пробитый
               компостером. Сама форма (AuthForm) не меняется — бумага только вокруг неё */}
           <div className="pg-pass mt-8 lg:mt-12">

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import CookieNotice from "./CookieNotice";
 
 // Страницы с секретами в адресе (токен сброса пароля) и служебные — Метрике не показываем вовсе
-const PRIVATE = ["/reset-password", "/admin"];
+const PRIVATE = ["/admin"];
 
 /** Адрес для Метрики: путь и только рекламные метки — без токенов и прочих параметров. */
 function cleanUrl() {

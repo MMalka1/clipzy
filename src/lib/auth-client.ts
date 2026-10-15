@@ -1,11 +1,11 @@
 "use client";
 
-import { anonymousClient } from "better-auth/client/plugins";
+import { anonymousClient, emailOTPClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { type Locale, isLocale, DEFAULT_LOCALE } from "@/i18n/config";
 import auth from "@/i18n/dict/auth";
 
-export const authClient = createAuthClient({ plugins: [anonymousClient()] });
+export const authClient = createAuthClient({ plugins: [anonymousClient(), emailOTPClient()] });
 
 /** Язык страницы (layout и LangSwitch выставляют <html lang>). */
 function pageLocale(): Locale {
