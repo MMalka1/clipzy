@@ -123,17 +123,20 @@ export default function CinemaShowcase() {
 
   return (
     <div className="cin-show">
+      {/* карточку держит мятный скотч */}
+      <span className="tape cin-tape" style={{ left: 30, top: -13, rotate: "-4deg" }} aria-hidden="true" />
+      <span className="tape cin-tape" style={{ right: 40, bottom: -13, rotate: "3deg" }} aria-hidden="true" />
       <div className="relative grid gap-y-8 px-5 py-9 sm:px-9 sm:py-11 md:grid-cols-[minmax(0,1fr)_300px] md:gap-x-14 md:gap-y-0 md:px-12 md:py-14">
-        <div className="min-w-0 text-white md:col-start-1 md:row-start-1">
-          <span className="inline-flex items-center gap-2 rounded-full bg-[#ffb800] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-black">
+        <div className="min-w-0 md:col-start-1 md:row-start-1">
+          <span className="cin-badge">
             <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
             {t.badge}
           </span>
           <h2 className="mt-4 font-[family-name:var(--font-oswald)] text-[46px] font-bold uppercase leading-[0.95] tracking-tight [text-wrap:balance] sm:text-[58px] lg:text-[68px]">
             {t.title[0]}
-            <span className="cin-gold">{t.title[1]}</span>
+            <span className="cin-mint">{t.title[1]}</span>
           </h2>
-          <p className="mt-4 max-w-[44ch] text-[16px] leading-relaxed text-white/70 sm:text-[17px]">{t.lead}</p>
+          <p className="mt-4 max-w-[44ch] text-[16px] leading-relaxed text-[#f3e7d3]/80 sm:text-[17px]">{t.lead}</p>
         </div>
 
         {/* Приёмы в такт ролику */}
@@ -168,20 +171,16 @@ export default function CinemaShowcase() {
 
         <div className="min-w-0 md:col-start-1 md:row-start-3 md:mt-8">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Link
-              href="/app"
-              className="inline-flex h-12 items-center gap-2 rounded-full bg-[#ffb800] px-6 text-[15px] font-semibold text-black transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_10px_30px_-10px_rgba(255,184,0,0.8)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ffb800]"
-            >
+            <Link href="/app" className="cin-cta">
               {t.cta}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-            <span className="text-[13px] text-white/45">{t.note}</span>
+            <span className="text-[13px] text-[#f3e7d3]/55">{t.note}</span>
           </div>
         </div>
 
         {/* Экран: переключатель вида и телефон с роликом. На телефоне — сразу под заголовком, на компьютере — справа */}
         <div ref={box} className="relative row-start-2 mx-auto w-full max-w-[300px] self-center md:col-start-2 md:row-span-3 md:row-start-1">
-          <span className="cin-glow" aria-hidden="true" />
           <div role="radiogroup" aria-label={t.modeLabel} className="cin-toggle">
             <span className="cin-toggle-thumb" style={{ transform: mode === "film" ? "translateX(100%)" : "none" }} aria-hidden="true" />
             {(["raw", "film"] as const).map((m) => (
@@ -197,23 +196,27 @@ export default function CinemaShowcase() {
               </button>
             ))}
           </div>
-          <div className="cin-phone relative mt-4 aspect-[9/16] w-full overflow-hidden bg-black">
-            {/* Сам ролик «рядом» не показываем — его кадры рисует холст */}
-            <video
-              ref={video}
-              src={t.video}
-              muted
-              loop
-              playsInline
-              preload="none"
-              aria-hidden="true"
-              tabIndex={-1}
-              className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
-            />
-            <canvas ref={canvas} width={HALF_W} height={HALF_H} aria-hidden="true" className="absolute inset-0 h-full w-full" />
-            <span className={`cin-mode-tag ${mode === "film" ? "is-film" : ""}`} aria-hidden="true">
-              {mode === "film" ? t.film : t.raw}
-            </span>
+          <div className="relative mt-5">
+            {/* телефон прилеплен к картону уголком скотча */}
+            <span className="tape cin-tape" style={{ right: -26, top: 14, rotate: "38deg", width: 82 }} aria-hidden="true" />
+            <div className="cin-phone relative aspect-[9/16] w-full overflow-hidden bg-black">
+              {/* Сам ролик «рядом» не показываем — его кадры рисует холст */}
+              <video
+                ref={video}
+                src={t.video}
+                muted
+                loop
+                playsInline
+                preload="none"
+                aria-hidden="true"
+                tabIndex={-1}
+                className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
+              />
+              <canvas ref={canvas} width={HALF_W} height={HALF_H} aria-hidden="true" className="absolute inset-0 h-full w-full" />
+              <span className={`cin-mode-tag ${mode === "film" ? "is-film" : ""}`} aria-hidden="true">
+                {mode === "film" ? t.film : t.raw}
+              </span>
+            </div>
           </div>
         </div>
       </div>

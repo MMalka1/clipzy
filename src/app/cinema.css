@@ -102,57 +102,80 @@
 }
 
 
-/* ——— Витрина «Кино» на главной (CinemaShowcase): показ в кинозале на бумажном столе ——— */
+
+/* ——— Витрина «Кино» на главной (CinemaShowcase): карточка из шоколадного картона на столе ———
+   Плотный тёмно-шоколадный картон с волокнами и зерном (как крафт на странице, только темнее), мятный скотч держит
+   карточку и телефон. Цвета: шоколад, крем для текста, мята для акцентов */
 .cin-show {
+  --choc: #4a2e21;
+  --cream: #f3e7d3;
+  --mint: #8fe3c1;
+  --mint-deep: #5fc79f;
   position: relative;
-  overflow: hidden;
-  border-radius: 28px;
   isolation: isolate;
+  border-radius: 14px;
+  color: var(--cream);
   background:
-    radial-gradient(70% 60% at 100% 0%, rgba(255, 184, 0, 0.14), transparent 60%),
-    radial-gradient(60% 60% at 0% 100%, rgba(255, 120, 0, 0.07), transparent 70%),
-    linear-gradient(160deg, #17130f 0%, #0a0908 60%, #070606 100%);
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='k'><feTurbulence type='fractalNoise' baseFrequency='0.035 0.22' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .95  0 0 0 0 .8  0 0 0 0 .62  0 0 0 .14 -.04'/></filter><rect width='100%' height='100%' filter='url(%23k)'/></svg>") 0 0 / 420px 420px,
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .2  0 0 0 0 .1  0 0 0 0 .05  0 0 0 .5 -.12'/></filter><rect width='100%' height='100%' filter='url(%23m)'/></svg>") 0 0 / 600px 600px,
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>") 0 0 / 160px 160px,
+    radial-gradient(110% 80% at 12% 0%, rgba(255, 228, 190, 0.1), transparent 60%),
+    linear-gradient(168deg, #5a3828 0%, var(--choc) 50%, #3e251a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 30px 60px -30px rgba(40, 25, 5, 0.65),
-    0 12px 24px -12px rgba(0, 0, 0, 0.5);
+    inset 0 1px 0 rgba(255, 236, 210, 0.12),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    0 2px 2px rgba(60, 35, 15, 0.22),
+    0 22px 40px -22px rgba(60, 35, 15, 0.55);
 }
-.cin-show::after {
-  /* плёночное зерно */
+/* перфорация по краю — как у билета, тонкой пунктирной линией */
+.cin-show::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 12px;
   z-index: -1;
+  border: 1.5px dashed rgba(243, 231, 211, 0.16);
+  border-radius: 8px;
   pointer-events: none;
-  opacity: 0.18;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
-  mix-blend-mode: overlay;
 }
 
-/* мягкий золотой свет за телефоном — как от экрана в тёмном зале */
-.cin-glow {
-  position: absolute;
-  left: 50%;
-  top: 55%;
-  width: 150%;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(closest-side, rgba(255, 184, 0, 0.28), rgba(255, 140, 0, 0.08) 55%, transparent 75%);
-  filter: blur(8px);
+/* Мятный скотч (вариант .tape со страницы): полупрозрачный, с тканевой полоской */
+.cin-tape::before {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.12) 62%, rgba(20, 70, 50, 0.1)),
+    repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.12) 0 3px, rgba(20, 70, 50, 0.05) 3px 7px),
+    rgba(150, 228, 196, 0.8);
 }
 
-/* Переключатель «Как снято / Кино»: золотой бегунок едет под выбранным */
+/* Метка «Новое» — мятная бумажная наклейка */
+.cin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 4px;
+  border-radius: 4px;
+  background: var(--mint);
+  color: var(--choc);
+  font: 700 11px/1.2 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  rotate: -2deg;
+  box-shadow: 0 1px 1px rgba(30, 15, 5, 0.35), 0 4px 8px -4px rgba(30, 15, 5, 0.5);
+}
+.cin-mint {
+  color: var(--mint);
+}
+
+/* Переключатель «Как снято / Кино»: кремовая полоска картона, мятный бегунок */
 .cin-toggle {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: var(--cream);
+  box-shadow:
+    inset 0 1px 2px rgba(60, 35, 15, 0.25),
+    0 1px 0 rgba(255, 236, 210, 0.15);
 }
 .cin-toggle-thumb {
   position: absolute;
@@ -161,8 +184,10 @@
   left: 4px;
   width: calc(50% - 4px);
   border-radius: 999px;
-  background: #ffb800;
-  box-shadow: 0 6px 18px -6px rgba(255, 184, 0, 0.7);
+  background: var(--mint);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 2px 4px rgba(30, 60, 45, 0.3);
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cin-toggle button {
@@ -170,30 +195,27 @@
   height: 40px;
   border-radius: 999px;
   font: 600 14px/1 var(--font-onest), sans-serif;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(74, 46, 33, 0.65);
   cursor: pointer;
   transition: color 0.2s;
 }
-.cin-toggle button:hover {
-  color: #fff;
-}
+.cin-toggle button:hover,
 .cin-toggle button.is-on {
-  color: #0b0b0b;
+  color: var(--choc);
 }
 .cin-toggle button:focus-visible {
-  outline: 2px solid #ffb800;
+  outline: 2px solid var(--mint);
   outline-offset: 3px;
 }
 
-/* Телефон: тонкая рамка, «стекло» и свет экрана */
+/* Телефон: шоколадно-чёрная рамка и тень от него на картоне */
 .cin-phone {
-  border-radius: 30px;
+  border-radius: 28px;
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 0 0 7px #050505,
-    0 0 0 8px rgba(255, 255, 255, 0.08),
-    0 34px 70px -24px rgba(0, 0, 0, 0.9),
-    0 0 90px -30px rgba(255, 184, 0, 0.45);
+    0 0 0 1px rgba(255, 236, 210, 0.12),
+    0 0 0 7px #1d120c,
+    0 0 0 8px rgba(255, 236, 210, 0.1),
+    0 26px 40px -18px rgba(25, 12, 5, 0.75);
 }
 .cin-phone::after {
   /* блик стекла */
@@ -211,41 +233,41 @@
   translate: -50% 0;
   padding: 6px 11px 5px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(29, 18, 12, 0.6);
   backdrop-filter: blur(8px);
   font: 700 10.5px/1 var(--font-jetbrains), ui-monospace, monospace;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--cream);
   pointer-events: none;
 }
 .cin-mode-tag.is-film {
-  color: #ffcf4d;
+  color: var(--mint);
 }
 
-/* Приёмы в такт ролику: горит тот, что сейчас на экране; полоска — сколько он уже идёт */
+/* Приёмы в такт ролику: горит тот, что сейчас на экране (мятная закладка), полоска — сколько он уже идёт */
 .cin-step {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   gap: 4px;
   width: 100%;
   padding: 11px 14px 12px 12px;
-  border-radius: 14px;
+  border-radius: 10px;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.25s;
 }
 .cin-step:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(243, 231, 211, 0.05);
 }
 .cin-step:focus-visible {
-  outline: 2px solid #ffb800;
+  outline: 2px solid var(--mint);
   outline-offset: 2px;
 }
 .cin-step-time {
   padding-top: 3px;
   font: 600 12px/1.2 var(--font-jetbrains), ui-monospace, monospace;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(243, 231, 211, 0.4);
   transition: color 0.25s;
 }
 .cin-step-title {
@@ -253,7 +275,7 @@
   font: 700 18px/1.15 var(--font-oswald), sans-serif;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(243, 231, 211, 0.6);
   transition: color 0.25s;
 }
 .cin-step-text {
@@ -261,7 +283,7 @@
   margin-top: 3px;
   font-size: 14.5px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(243, 231, 211, 0.55);
   transition: color 0.25s;
 }
 .cin-step-bar {
@@ -269,32 +291,63 @@
   height: 2px;
   margin-top: 9px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(243, 231, 211, 0.1);
   overflow: hidden;
 }
 .cin-step-bar > span {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #ffb800, #ffd76a);
+  background: var(--mint);
   transform-origin: left;
   transition: transform 0.1s linear;
 }
 .cin-step.is-on {
-  background: rgba(255, 184, 0, 0.07);
-  box-shadow: inset 2px 0 0 #ffb800;
+  background: rgba(143, 227, 193, 0.1);
+  box-shadow: inset 3px 0 0 var(--mint);
 }
-.cin-step.is-on .cin-step-time {
-  color: #ffb800;
-}
+.cin-step.is-on .cin-step-time,
 .cin-step.is-on .cin-step-title {
-  color: #ffcf4d;
+  color: var(--mint);
 }
 .cin-step.is-on .cin-step-text {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--cream);
+}
+
+/* Кнопка — мятная, текст шоколадный */
+.cin-cta {
+  display: inline-flex;
+  height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--choc);
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 0 var(--mint-deep),
+    0 10px 20px -10px rgba(20, 60, 45, 0.6);
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.cin-cta:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 3px 0 var(--mint-deep),
+    0 14px 24px -10px rgba(20, 60, 45, 0.65);
+}
+.cin-cta:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 4px;
 }
 @media (prefers-reduced-motion: reduce) {
   .cin-toggle-thumb,
-  .cin-step-bar > span {
+  .cin-step-bar > span,
+  .cin-cta {
     transition: none;
   }
 }
