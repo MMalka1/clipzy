@@ -34,9 +34,11 @@ export default function AuthModal({
       role="dialog"
       aria-modal="true"
       aria-label={t.label}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-5 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-center overflow-y-auto overscroll-contain bg-black/70 p-4 backdrop-blur-sm min-[380px]:p-5"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-line-strong bg-ink p-6">
+      {/* my-auto, а не items-center: форма выше экрана телефона — тогда она начинается сверху и прокручивается,
+          а не обрезается сверху вместе с заголовком и крестиком */}
+      <div className="my-auto w-full max-w-sm rounded-2xl border border-line-strong bg-ink p-5 min-[380px]:p-6">
         <div className="mb-5 flex items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15">
             <Sparkles className="h-4 w-4 text-signal" aria-hidden="true" />
@@ -45,7 +47,7 @@ export default function AuthModal({
             <p className="font-medium">{t.title}</p>
             <p className="mt-0.5 text-sm leading-relaxed text-dim">{reason}</p>
           </div>
-          <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-faint hover:text-fg">
+          <button onClick={onClose} aria-label={t.close} className="-m-3 cursor-pointer p-3 text-faint hover:text-fg">
             <X className="h-5 w-5" />
           </button>
         </div>

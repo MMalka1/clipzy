@@ -21,6 +21,7 @@ import PriceReceipt from "@/components/PriceReceipt";
 import PromoBanner from "@/components/PromoBanner";
 import RevealObserver from "@/components/RevealObserver";
 import SiteFooter from "@/components/SiteFooter";
+import SiteMenu from "@/components/SiteMenu";
 import StylePlayground from "@/components/StylePlayground";
 import TapeMarquee from "@/components/TapeMarquee";
 import UserMenu from "@/components/UserMenu";
@@ -29,8 +30,12 @@ import { getLocale } from "@/i18n/server";
 import { cssVars } from "@/lib/cssVars";
 import { appLd, faqLd } from "@/lib/structured-data";
 import { SUPPORT } from "@/lib/support";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 
-const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] sm:text-[44px]";
+export const viewport = PAPER_VIEWPORT;
+
+// max-sm:text-balance — на телефоне заголовок в две строки делится поровну, без «висящего» слова
+const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] max-sm:text-balance sm:text-[44px]";
 const CTA = "cta relative inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1";
 
 /**
@@ -66,9 +71,10 @@ export default async function Home() {
       <PromoBanner />
 
       <header className="site-head sticky top-0 z-40">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
+        <div className="site-head-bar mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
           <Logo label={t.logoHome} />
-          <nav aria-label={t.navMain} className="hidden items-center gap-7 text-[15px] text-dim md:flex">
+          {/* Разделы строкой — с lg: на планшете и телефоне они в меню (SiteMenu), иначе слова переносятся */}
+          <nav aria-label={t.navMain} className="hidden items-center gap-7 whitespace-nowrap text-[15px] text-dim lg:flex">
             {nav.map((n) => (
               <a key={n.href} href={n.href} className="transition-colors hover:text-fg">
                 {n.label}
@@ -76,22 +82,22 @@ export default async function Home() {
             ))}
           </nav>
           <div className="flex items-center gap-1.5 min-[380px]:gap-2">
-            {/* На узком экране — компактная кнопка с текущим языком */}
-            <LangSwitch compact className="sm:hidden" />
+            {/* На телефоне язык — в меню */}
             <div className="hidden sm:flex">
               <LangSwitch />
             </div>
-            {/* Совсем узкий телефон: «Войти» прячем — вход есть в редакторе, куда ведёт кнопка */}
+            {/* Совсем узкий телефон: «Войти» и аватарка — тоже в меню */}
             <div className="max-[379px]:hidden">
               <UserMenu compact />
             </div>
             <Link
               href="/app"
-              className="inline-flex h-11 items-center rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
+              className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
             >
               <span className="sm:hidden">{t.tryIt}</span>
               <span className="hidden sm:inline">{t.tryItLong}</span>
             </Link>
+            <SiteMenu items={nav} labels={t.menu} navLabel={t.navMain} />
           </div>
         </div>
         <div className="scrub" aria-hidden="true">
@@ -126,7 +132,7 @@ export default async function Home() {
                 {t.hero.aside}
               </Note>
             </div>
-            <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-dim sm:text-[18px]">{t.hero.lead}</p>
+            <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.hero.lead}</p>
             <div className="mt-6 flex sm:mt-8 flex-wrap items-center gap-x-6 gap-y-3">
               <Link href="/app" className={CTA}>
                 {t.hero.cta}
@@ -140,7 +146,7 @@ export default async function Home() {
                 <ArrowDown className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
-            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim sm:mt-5 sm:gap-y-2 sm:text-[14px]">
+            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[14px] text-dim sm:mt-5 sm:gap-y-2">
               {t.hero.trust.map((x) => (
                 <li key={x} className="inline-flex items-center gap-1.5">
                   <HandCheck className="h-4 w-4 shrink-0 text-rec" />
@@ -175,7 +181,7 @@ export default async function Home() {
           <h2 data-reveal="up" className={H2}>
             <Marked text={t.beforeAfter.title} mark={t.beforeAfter.mark} />
           </h2>
-          <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim sm:text-[18px]">{t.beforeAfter.lead}</p>
+          <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.beforeAfter.lead}</p>
           <div className="mt-8">
             <BeforeAfter t={t.beforeAfter} />
           </div>
@@ -247,9 +253,9 @@ export default async function Home() {
             <h2 data-reveal="up" className={H2}>
               <Marked text={t.example.title} mark={t.example.mark} />
             </h2>
-            <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{t.example.lead}</p>
+            <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.example.lead}</p>
             <ExampleCut reel={reel(2)} t={t.example} />
-            <p className="mx-auto mt-6 max-w-3xl text-xs text-faint sm:mt-8 sm:text-sm">{t.example.footnote}</p>
+            <p className="mx-auto mt-6 max-w-3xl text-[13px] text-faint sm:mt-8 sm:text-sm">{t.example.footnote}</p>
           </div>
         </section>
 
@@ -288,11 +294,14 @@ export default async function Home() {
           <h2 data-reveal="up" className={H2}>
             <Marked text={t.pricing.title} mark={t.pricing.mark} />
           </h2>
-          <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{t.pricing.lead}</p>
+          <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.pricing.lead}</p>
           <PriceReceipt t={t.pricing} />
           <BuyPro className="mt-10 md:mt-14" />
           <div className="mt-6 text-center">
-            <Link href="/app" className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg">
+            <Link
+              href="/app"
+              className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+            >
               {t.pricing.cta}
             </Link>
           </div>

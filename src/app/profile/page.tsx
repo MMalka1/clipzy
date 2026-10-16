@@ -8,6 +8,9 @@ import { getLocale } from "@/i18n/server";
 import { auth, authReady } from "@/lib/auth";
 import { type UsageSummary, usageFor } from "@/lib/usage";
 import ProfileView from "./ProfileView";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
+
+export const viewport = PAPER_VIEWPORT;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: profile[await getLocale()].metaTitle };

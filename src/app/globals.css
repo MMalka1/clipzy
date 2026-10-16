@@ -822,6 +822,144 @@ body {
     transform: translateX(calc(100cqw - 2px));
   }
 }
+/* Телефон, повёрнутый боком: высоты мало — шапка ниже, чтобы не съедать пятую часть экрана */
+@media (orientation: landscape) and (max-height: 500px) {
+  .site-head-bar {
+    padding-block: 6px;
+  }
+}
+
+/* ——— Меню на телефоне и планшете (SiteMenu): лист из тетради свисает из-под шапки на скотче ———
+   Затемнение и панель лежат внутри шапки: у неё backdrop-filter, и fixed отсчитывался бы от неё самой,
+   поэтому — absolute от нижнего края шапки. display у классов меню не задаём: этот файл вне слоёв Tailwind
+   и перебил бы lg:hidden в разметке */
+.mnav-scrim {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 100dvh;
+  background: rgb(23 20 15 / 0.4);
+}
+.mnav {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  max-height: calc(100dvh - 100%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px max(12px, env(safe-area-inset-right)) 32px max(12px, env(safe-area-inset-left));
+}
+.mnav-sheet {
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: 20px 0 18px 20px;
+  border-radius: 3px;
+  rotate: -0.5deg;
+  box-shadow:
+    0 1px 1.5px rgb(60 40 10 / 0.16),
+    0 28px 50px -24px rgb(30 20 5 / 0.7);
+}
+.mnav-toc {
+  display: block;
+  margin-left: 30px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--color-rec);
+  rotate: -2deg;
+}
+/* Пункт: номер как в монтажном листе, название крупно, стрелка — на поле за красной линией */
+.mnav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding-right: 52px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  -webkit-tap-highlight-color: transparent;
+}
+li:last-child > .mnav-link {
+  border-bottom: 0;
+}
+/* нажали — строку будто провели маркером */
+.mnav-link:is(:hover, :active) {
+  background: linear-gradient(transparent 22%, rgb(249 220 12 / 0.38) 22% 82%, transparent 82%);
+}
+.mnav-no {
+  flex: none;
+  width: 22px;
+  font: 500 11px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  color: var(--color-faint);
+}
+.mnav-arrow {
+  position: absolute;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--color-rec);
+}
+.mnav-foot {
+  margin-top: 10px;
+  padding: 16px 52px 2px 0;
+  border-top: 2px dashed var(--color-line-strong);
+}
+.mnav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding-inline: 18px;
+  border: 2px solid var(--color-fg);
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mnav-pill:has(img, svg) {
+  padding-left: 6px;
+}
+/* «Три штриха» сходятся в крест вокруг своей середины */
+.mnav-btn path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mnav-btn[aria-expanded="true"] .mnav-l1 {
+  transform: translateY(4.9px) rotate(42deg);
+}
+.mnav-btn[aria-expanded="true"] .mnav-l2 {
+  opacity: 0;
+  transform: scaleX(0.2);
+}
+.mnav-btn[aria-expanded="true"] .mnav-l3 {
+  transform: translateY(-5.1px) rotate(-42deg);
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .mnav-btn path {
+    transition:
+      transform 0.32s var(--ease-spring),
+      opacity 0.15s linear;
+  }
+  .mnav-scrim {
+    transition: opacity 0.2s linear;
+  }
+  .mnav-sheet {
+    transition:
+      translate 0.36s var(--ease-spring),
+      opacity 0.16s linear;
+  }
+  @starting-style {
+    .mnav-scrim {
+      opacity: 0;
+    }
+    .mnav-sheet {
+      translate: 0 -16px;
+      opacity: 0;
+    }
+  }
+}
 
 /* ——— Первый экран: заголовок играет как субтитр ——— */
 .hw {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { saveData } from "./saveData";
 
 /**
  * Вертикальный ролик в белой «фото»-рамке. Играет без звука, только пока виден на экране.
@@ -29,7 +30,8 @@ export default function DemoReel({
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // меньше движения или экономия трафика — остаётся обложка
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches || saveData();
     const io = new IntersectionObserver(
       ([e]) => {
         if (e.isIntersecting && !calm) v.play().catch(() => {});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { saveData } from "./saveData";
 
 /**
  * Фон карточки-демо: живой ролик без звука, играет только на экране. Стоп-кадр говорящего человека
@@ -13,7 +14,7 @@ export default function LoopClip({ className = "" }: { className?: string }) {
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || saveData()) return;
     const io = new IntersectionObserver(
       ([e]) => {
         if (e.isIntersecting) v.play().catch(() => {});

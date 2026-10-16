@@ -73,7 +73,8 @@ export default function Logo({ size = "md", label = "Clipzy" }: { size?: "sm" | 
     <Link
       href="/"
       aria-label={label}
-      className="logo-hover inline-flex shrink-0 transition-transform hover:-rotate-2"
+      // на сенсорном экране зона нажатия выше самой наклейки (до 44px), а место в строке то же
+      className="logo-hover inline-flex shrink-0 transition-transform hover:-rotate-2 pointer-coarse:-my-1.5 pointer-coarse:py-1.5"
     >
       <Sticker className={size === "sm" ? "h-7" : "h-8 sm:h-10"} />
     </Link>

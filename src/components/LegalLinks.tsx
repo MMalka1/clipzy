@@ -10,15 +10,17 @@ import supportDict from "@/i18n/dict/support";
  */
 export default function LegalLinks({ className = "" }: { className?: string }) {
   const t = supportDict[useLocale()].footer;
+  // На сенсорном экране у ссылки — полоса нажатия в 44px по высоте (сам текст тот же)
+  const link = "hover:text-fg hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
   return (
-    <nav aria-label={t.docs} className={`flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-dim ${className}`}>
-      <Link href="/terms" className="hover:text-fg hover:underline">
+    <nav aria-label={t.docs} className={`flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-dim pointer-coarse:gap-y-0 ${className}`}>
+      <Link href="/terms" className={link}>
         {t.terms}
       </Link>
-      <Link href="/privacy" className="hover:text-fg hover:underline">
+      <Link href="/privacy" className={link}>
         {t.privacy}
       </Link>
-      <Link href="/support" className="hover:text-fg hover:underline">
+      <Link href="/support" className={link}>
         {t.support}
       </Link>
     </nav>

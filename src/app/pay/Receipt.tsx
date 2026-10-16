@@ -40,7 +40,7 @@ const NOTES: Record<Locale, { paid: string; failed: string }> = {
 export function PenNote({ locale, kind }: { locale: Locale; kind: "paid" | "failed" }) {
   return (
     <span className="flex max-w-[10.5rem] flex-col items-start sm:max-w-[13rem]" aria-hidden="true">
-      <Note write style={cssVars({ "--write-delay": "1.45s" })} className="-rotate-3 text-[23px] leading-[1.05] sm:text-[25px]">
+      <Note write style={cssVars({ "--write-delay": "1.45s" })} className="-rotate-3 text-[21px] leading-[1.05] min-[380px]:text-[23px] sm:text-[25px]">
         {NOTES[locale][kind]}
       </Note>
       <HandArrow kind="down" draw style={cssVars({ "--draw-delay": "2.1s" })} className="ml-5 mt-1 h-9 w-5 rotate-[12deg]" />

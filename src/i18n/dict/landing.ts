@@ -14,6 +14,13 @@ const ru = {
     pricing: "Цены",
     faq: "Вопросы",
   },
+  // меню на телефоне и планшете: разделы страницы, язык и вход
+  menu: {
+    open: "Открыть меню",
+    close: "Закрыть меню",
+    toc: "оглавление",
+    lang: "Язык",
+  },
   skip: "К содержимому",
   tryIt: "Попробовать",
   tryItLong: "Попробовать бесплатно",
@@ -307,6 +314,12 @@ const en: typeof ru = {
     features: "Features",
     pricing: "Pricing",
     faq: "FAQ",
+  },
+  menu: {
+    open: "Open menu",
+    close: "Close menu",
+    toc: "contents",
+    lang: "Language",
   },
   skip: "Skip to content",
   tryIt: "Try it",

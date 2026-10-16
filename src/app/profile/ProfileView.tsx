@@ -28,6 +28,13 @@ type SessionUser = {
 
 const planTitle = (plan: string) => plan[0].toUpperCase() + plan.slice(1);
 
+// Поле с кнопкой: в строку, а когда вместе не помещаются (телефон) — кнопка уходит под поле во всю ширину.
+// 16px в поле на телефоне — иначе iOS увеличивает страницу при фокусе
+const FIELD_ROW = "mt-1.5 flex flex-wrap gap-2";
+const FIELD = "h-11 min-w-0 grow-[999] basis-44 rounded-lg border bg-ink px-3.5 text-base outline-none sm:text-[15px]";
+const FIELD_BUTTON =
+  "h-11 shrink-0 grow cursor-pointer rounded-lg bg-fg px-4 text-sm font-semibold text-ink disabled:cursor-default disabled:opacity-40";
+
 /** Профиль: аватарка-наклейка (сохраняется сразу), тариф и лимиты, имя, почта, язык, выход.
  *  usage — сводка тарифа и расхода, посчитанная на сервере (page.tsx); null — гость или не загрузилась. */
 export default function ProfileView({ usage }: { usage: UsageSummary | null }) {
@@ -54,11 +61,11 @@ export default function ProfileView({ usage }: { usage: UsageSummary | null }) {
         </div>
         <h1 className="mt-6 text-xl font-bold">{t.guestTitle}</h1>
         <p className="mt-2 text-dim">{t.guestText}</p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link href="/login?mode=signup" className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-ink">
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link href="/login?mode=signup" className="inline-flex h-11 items-center rounded-full bg-fg px-5 text-sm font-semibold text-ink">
             {t.signUp}
           </Link>
-          <Link href="/login?mode=signin" className="rounded-full border border-line-strong px-5 py-2.5 text-sm">
+          <Link href="/login?mode=signin" className="inline-flex h-11 items-center rounded-full border border-line-strong px-5 text-sm">
             {t.logIn}
           </Link>
         </div>
@@ -200,7 +207,7 @@ function SignedIn({
               <label htmlFor="profile-promo" className="text-sm text-dim">
                 {t.promo}
               </label>
-              <div className="mt-1.5 flex gap-2">
+              <div className={FIELD_ROW}>
                 <input
                   id="profile-promo"
                   value={promo}
@@ -213,11 +220,11 @@ function SignedIn({
                     setPromoStatus("");
                   }}
                   placeholder={t.promoPlaceholder}
-                  className="h-11 min-w-0 flex-1 rounded-lg border border-line-strong bg-ink px-3.5 font-mono text-[15px] uppercase outline-none placeholder:normal-case focus:border-dim"
+                  className={`${FIELD} border-line-strong font-mono uppercase placeholder:normal-case focus:border-dim`}
                 />
                 <button
                   disabled={!promo.trim() || promoStatus === "saving"}
-                  className="h-11 shrink-0 cursor-pointer rounded-lg bg-fg px-4 text-sm font-semibold text-ink disabled:cursor-default disabled:opacity-40"
+                  className={FIELD_BUTTON}
                 >
                   {promoStatus === "saving" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : t.promoApply}
                 </button>
@@ -303,7 +310,7 @@ function SignedIn({
             <label htmlFor="profile-name" className="text-sm text-dim">
               {t.name}
             </label>
-            <div className="mt-1.5 flex gap-2">
+            <div className={FIELD_ROW}>
               <input
                 id="profile-name"
                 value={name}
@@ -316,13 +323,11 @@ function SignedIn({
                 placeholder={t.namePlaceholder}
                 aria-invalid={nameTaken || undefined}
                 aria-describedby="profile-name-status"
-                className={`h-11 min-w-0 flex-1 rounded-lg border bg-ink px-3.5 text-[15px] outline-none ${
-                  nameTaken ? "border-rec focus:border-rec" : "border-line-strong focus:border-dim"
-                }`}
+                className={`${FIELD} ${nameTaken ? "border-rec focus:border-rec" : "border-line-strong focus:border-dim"}`}
               />
               <button
                 disabled={!name.trim() || name.trim() === user.name || nameStatus === "saving"}
-                className="h-11 shrink-0 cursor-pointer rounded-lg bg-fg px-4 text-sm font-semibold text-ink disabled:cursor-default disabled:opacity-40"
+                className={FIELD_BUTTON}
               >
                 {nameStatus === "saving" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : t.save}
               </button>
@@ -338,8 +343,9 @@ function SignedIn({
             {showEmail && (
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <dt className="text-dim">{t.email}</dt>
-                <dd className="flex items-center gap-2">
-                  <span className="truncate">{user.email}</span>
+                {/* длинный адрес на узком экране переносится, пометка «подтверждена» уходит под него */}
+                <dd className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{user.email}</span>
                   <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${user.emailVerified ? "bg-raised text-dim" : "bg-rec/10 text-rec"}`}>
                     {user.emailVerified ? t.verified : t.notVerified}
                   </span>

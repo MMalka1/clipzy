@@ -43,7 +43,8 @@ export default function CookieNotice() {
     <div
       role="region"
       aria-label={t.label}
-      className="fixed inset-x-3 bottom-3 z-[60] flex items-center gap-3 rounded-xl border border-line-strong bg-panel px-4 py-3 text-[13px] leading-snug text-dim shadow-2xl lg:right-auto lg:max-w-sm"
+      // отступы — не меньше «чёлки» и полоски «домой» на iPhone; на телефоне текст и кнопка крупнее
+      className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-[60] flex items-center gap-3 rounded-xl border border-line-strong bg-panel px-4 py-3 text-[14px] leading-snug text-dim shadow-2xl sm:text-[13px] lg:right-auto lg:max-w-sm"
     >
       <p className="min-w-0 flex-1">
         {t.text}{" "}
@@ -54,7 +55,7 @@ export default function CookieNotice() {
       <button
         type="button"
         onClick={dismiss}
-        className="h-9 shrink-0 cursor-pointer rounded-lg bg-fg px-3 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90"
+        className="h-11 shrink-0 cursor-pointer rounded-lg bg-fg px-4 text-[14px] font-semibold text-ink transition-opacity hover:opacity-90 sm:h-9 sm:px-3 sm:text-[13px]"
       >
         {t.ok}
       </button>

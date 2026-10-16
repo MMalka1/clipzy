@@ -56,7 +56,7 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
   }, []);
 
   const seg = (on: boolean) =>
-    `h-10 flex-1 cursor-pointer rounded-lg text-[15px] font-semibold transition-colors ${on ? "bg-fg text-ink" : "text-dim hover:text-fg"}`;
+    `h-11 flex-1 cursor-pointer rounded-lg text-[15px] font-semibold transition-colors sm:h-10 ${on ? "bg-fg text-ink" : "text-dim hover:text-fg"}`;
 
   return (
     <div className={`mx-auto flex w-full max-w-sm flex-col items-stretch gap-3 ${className}`}>
@@ -94,15 +94,17 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
         onClick={() => buy(plan)}
         disabled={busy}
         // Studio — шартрез, как его маркер в чеке; Pro — фирменный жёлтый
-        className={`flex h-14 cursor-pointer flex-col items-center justify-center rounded-xl ${plan === "studio" ? "bg-lime" : "bg-signal"} px-6 text-[#17140f] shadow-[0_3px_0_#17140f] transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-70`}
+        // min-h, а не h: в узкой карточке (профиль на телефоне) цена может уйти на вторую строку
+        className={`flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-xl ${plan === "studio" ? "bg-lime" : "bg-signal"} px-5 py-2 text-[#17140f] shadow-[0_3px_0_#17140f] transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-70 sm:px-6`}
       >
         {busy ? (
           <span className="text-[17px] font-bold">{t.going}</span>
         ) : (
           <>
             <span className="text-[17px] font-bold leading-tight">{t.buy(t.plans[plan])}</span>
-            <span className="text-[13px] font-semibold leading-tight">
-              {t.price[plan]} · {t.perDay[plan]}
+            <span className="text-balance text-[13px] font-semibold leading-tight">
+              {/* неразрывный пробел перед точкой: если цена не влезет в строку, «·» останется в конце первой */}
+              {t.price[plan]}{"\u00a0"}· {t.perDay[plan]}
             </span>
           </>
         )}

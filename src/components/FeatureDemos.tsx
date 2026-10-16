@@ -150,7 +150,7 @@ export default function FeatureDemos({ t, phrase }: { t: T; phrase: string[] }) 
               {c.demo}
             </div>
             <h3 className="mt-4 text-[17px] font-bold sm:text-[19px]">{c.title}</h3>
-            <p className="mt-1 text-[14px] leading-relaxed text-dim sm:text-base">{c.text}</p>
+            <p className="mt-1 text-[15px] leading-relaxed text-dim sm:text-base">{c.text}</p>
           </article>
         ))}
       </div>
@@ -167,7 +167,8 @@ export default function FeatureDemos({ t, phrase }: { t: T; phrase: string[] }) 
               {evt(1)}—{evt(t.items.length)}
             </span>
           </p>
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-x-10 sm:gap-y-7 lg:grid-cols-3">
+          {/* совсем узкий телефон — в одну колонку: в две название рвалось бы на четыре строки */}
+          <ul className="grid grid-cols-1 gap-x-4 gap-y-4 min-[360px]:grid-cols-2 sm:gap-x-10 sm:gap-y-7 lg:grid-cols-3">
             {t.items.map(([title, text], i) => {
               const Icon = ICONS[i % ICONS.length];
               return (

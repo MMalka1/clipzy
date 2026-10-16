@@ -56,7 +56,8 @@ export default function LangSwitch({ className = "", compact = false }: { classN
           aria-checked={l === locale}
           lang={l}
           onClick={() => choose(l)}
-          className={`h-6 cursor-pointer rounded-full px-2 uppercase transition-colors ${
+          // На сенсорном экране кнопки чуть крупнее, а невидимая зона нажатия добирает до 44px по высоте
+          className={`h-6 cursor-pointer rounded-full px-2 uppercase transition-colors pointer-coarse:relative pointer-coarse:h-8 pointer-coarse:px-2.5 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:content-[''] ${
             l === locale ? "bg-fg text-ink" : "text-dim hover:text-fg"
           }`}
         >

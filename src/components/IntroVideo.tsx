@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { saveData } from "./saveData";
 
 // Фотоуголки из крафта — по одному на каждый угол снимка (paper-example.css)
 const CORNERS = ["tl", "tr", "br", "bl"] as const;
@@ -17,6 +18,7 @@ export default function IntroVideo({ label }: { label: string }) {
     const v = ref.current;
     if (!v) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (saveData()) return; // экономия трафика — только обложка
     // Крутим, только пока ролик на экране: не тратим батарею и трафик
     const io = new IntersectionObserver(
       ([e]) => {

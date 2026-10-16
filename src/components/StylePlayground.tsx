@@ -83,8 +83,9 @@ export default function StylePlayground() {
       onFocusCapture={stopTour}
       className="grid grid-cols-1 items-start gap-8 md:grid-cols-[280px_1fr] md:gap-12 lg:grid-cols-[300px_1fr] lg:gap-20"
     >
-      {/* Живое видео, субтитры поверх — меняются сразу */}
-      <div className="relative mx-auto w-[190px] -rotate-[1.5deg] sm:w-[230px] md:sticky md:top-24 md:w-full">
+      {/* Живое видео, субтитры поверх — меняются сразу. Прилипает к верху, пока листают наклейки; на низком
+          экране (телефон боком) ролик уже, чтобы целиком помещался под шапкой */}
+      <div className="relative mx-auto w-[190px] -rotate-[1.5deg] sm:w-[230px] md:sticky md:top-24 md:w-[min(100%,calc((100dvh_-_8rem)*9/16_+_1rem))]">
         <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
         <DemoReel src="/demo/loop.mp4" poster="/demo/loop.jpg" label={t.videoLabel}>
           <div
@@ -177,7 +178,7 @@ export default function StylePlayground() {
         </div>
         <Link
           href="/app"
-          className="cta relative mt-6 inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1 md:mt-8"
+          className="cta relative mt-6 inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-fg px-5 text-[15px] font-semibold text-ink transition-transform hover:-rotate-1 min-[380px]:px-6 min-[380px]:text-base md:mt-8"
         >
           {t.cta}
           <CtaIcon />
