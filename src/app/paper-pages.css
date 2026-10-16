@@ -801,3 +801,218 @@ li:nth-child(3) > .pg-ticket {
     transform: none;
   }
 }
+
+/* ═══════════ Профиль: пропуск монтажёра и лист наклеек ═══════════
+   Шапка профиля — та же карточка, что на входе (.pg-pass): прорезь под шнурок, красная линия, корешок с пробитым
+   треугольником. Внутри — как удостоверение: фото-наклейка в кармашках (.pcorner), поля с линейкой, тариф —
+   резиновой печатью (.pg-stamp), на корешке штрихкод. Наклейки для фото — на отдельном листе: выбранная отклеена */
+.pf-pass-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 40px 34px;
+  padding: 28px 28px 44px; /* снизу — место под пометку «это вы» */
+}
+.pf-photo {
+  position: relative;
+  display: flex;
+  width: 172px;
+  height: 172px;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #f7f2e7 0%, #ece4d3 100%);
+  border: 1px solid #e2dacb;
+  rotate: -2deg;
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.12),
+    0 12px 20px -14px rgba(60, 40, 10, 0.45);
+}
+.pf-note {
+  position: absolute;
+  left: 50%;
+  bottom: -36px;
+  translate: -50% 0;
+  rotate: -5deg;
+  color: var(--color-rec);
+  font-size: 22px;
+  white-space: nowrap;
+}
+/* поля и печать в строку; длинная печать («Создатель») не помещается рядом — уходит под поля, к правому краю */
+.pf-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 22px 28px;
+  min-width: 0;
+}
+.pf-fields {
+  display: grid;
+  flex: 1 1 280px;
+  gap: 14px;
+  min-width: 0;
+}
+.pf-fields > div:not(.sr-only) {
+  padding-bottom: 9px;
+  border-bottom: 1.5px dashed rgba(23, 20, 15, 0.16);
+}
+.pf-fields dt {
+  font: 700 10px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.pf-fields dd {
+  margin-top: 5px;
+  color: #17140f;
+}
+.pf-name {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.pf-mono {
+  font: 500 14px/1.45 var(--font-jetbrains), ui-monospace, monospace;
+}
+.pf-chip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(23, 20, 15, 0.07);
+  font: 600 10px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  color: #5c5549;
+}
+.pf-chip.is-warn {
+  background: rgba(184, 54, 26, 0.1);
+  color: #b8361a;
+}
+.pf-stamp {
+  --stamp-d: 0.35s;
+  flex: none;
+  margin: 6px 6px 0 auto;
+}
+.pf-stamp b {
+  font-size: 26px;
+}
+/* краска печати — по тарифу */
+.pf-stamp-free {
+  color: var(--color-pen, #2b3576);
+}
+.pf-stamp-pro {
+  color: #4a7413;
+}
+.pf-stamp-studio {
+  color: #6a2c91;
+}
+.pf-stamp-creator {
+  color: #b8361a;
+}
+.pf-barcode {
+  position: absolute;
+  top: 50%;
+  right: 64px;
+  width: 128px;
+  height: 24px;
+  translate: 0 -50%;
+}
+/* Телефон: фото по центру, поля под ним, печать — после полей; штрихкод уступает место тексту корешка */
+@media (max-width: 639px) {
+  .pf-pass-body {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    padding: 26px 20px 28px;
+    text-align: center;
+  }
+  .pf-info {
+    width: 100%;
+    justify-content: center;
+  }
+  .pf-fields {
+    flex-basis: 100%;
+  }
+  .pf-fields dd.pf-mono {
+    justify-content: center;
+  }
+  .pf-stamp {
+    margin: 2px auto 0;
+  }
+}
+@media (max-width: 479px) {
+  .pf-barcode {
+    display: none;
+  }
+}
+
+/* Лист наклеек: светлая подложка с пунктиром вырубки по краю, наклейки с белой каймой */
+.pf-sheet {
+  position: relative;
+  padding: 24px 22px 26px;
+  border-radius: 6px;
+  background:
+    var(--board-grain) 0 0 / 180px 180px,
+    linear-gradient(165deg, #fdfbf6 0%, #f6f1e6 100%);
+  rotate: 0.4deg;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 22px 40px -28px rgba(60, 40, 10, 0.55);
+}
+.pf-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 1px dashed rgba(23, 20, 15, 0.13);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.pf-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 12px;
+  margin-top: 18px;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .pf-sheet-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.pf-sticker {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  cursor: pointer;
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.18),
+    0 3px 6px -3px rgba(60, 40, 10, 0.3);
+  transition:
+    transform 0.28s var(--ease-spring),
+    box-shadow 0.28s;
+}
+.pf-sticker:hover {
+  transform: translateY(-2px) rotate(4deg);
+}
+/* выбранная — отклеена: приподнята, повёрнута, тень глубже, красный кружок маркером */
+.pf-sticker.is-on {
+  transform: translateY(-6px) rotate(-9deg) scale(1.06);
+  box-shadow:
+    0 0 0 2.5px var(--color-rec),
+    0 14px 18px -8px rgba(60, 40, 10, 0.55);
+}
+.pf-sticker:focus-visible {
+  outline: 2px solid var(--color-electric);
+  outline-offset: 4px;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* новая наклейка ложится на фото пропуска — прихлопывается */
+  .pf-photo-pic {
+    animation: pf-slap 0.45s var(--ease-spring) backwards;
+  }
+}
+@keyframes pf-slap {
+  from {
+    opacity: 0;
+    transform: scale(1.35) rotate(-12deg);
+  }
+}
