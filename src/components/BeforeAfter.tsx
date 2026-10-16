@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { HandLine } from "./Hand";
+import { saveData } from "./saveData";
 
 export type BeforeAfterText = { before: string; after: string; hint: string; aria: string };
 
@@ -56,7 +57,7 @@ export default function BeforeAfter({ t }: { t: BeforeAfterText }) {
   useEffect(() => {
     const el = box.current;
     const v = video.current;
-    if (!el || !v || !motionOk) return;
+    if (!el || !v || !motionOk || saveData()) return; // экономия трафика — в окне 9:16 остаётся обложка
     const io = new IntersectionObserver(([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()));
     io.observe(el);
     return () => io.disconnect();
