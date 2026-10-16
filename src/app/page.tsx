@@ -5,6 +5,7 @@ import ContactSheet, { CuttingMat } from "@/components/ContactSheet";
 import CtaIcon from "@/components/CtaIcon";
 import DemoReel from "@/components/DemoReel";
 import BeforeAfter from "@/components/BeforeAfter";
+import CinemaShowcase from "@/components/CinemaShowcase";
 import BuyPro from "@/components/BuyPro";
 import ExampleCut from "@/components/ExampleCut";
 import FeatureDemos from "@/components/FeatureDemos";
@@ -178,6 +179,11 @@ export default async function Home() {
           <div className="mt-8">
             <BeforeAfter t={t.beforeAfter} />
           </div>
+        </section>
+
+        {/* Новое: стиль монтажа «Кино» — тёмный экран на столе, шторка «как снято ↔ Кино» */}
+        <section data-reveal="up" className="mx-auto max-w-5xl px-5 pb-14 md:pb-24">
+          <CinemaShowcase />
         </section>
 
         {/* Две ленты-скотча с фактами */}

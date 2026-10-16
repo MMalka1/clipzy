@@ -134,7 +134,7 @@ STYLES: dict[str, dict] = {
                    on="A", on_scale=1.04, shadows=[(0, 0.04, 0.12, "#000000D9"), (0, 0, 0.5, "#00000080")],
                    on_shadows=[(0, 0.04, 0.12, "#000000D9"), (0, 0, 0.45, "#FFB80080")], accent="#FFB800"),
     # Цитата: курсив с засечками, без капса — в «Кино» на чёрно-белом моменте (выбирает сам рендер)
-    "quote": dict(font="playfair", weight=500, size=0.95, gap=0.14, line=1.2, line_exact=True, text="#FFFFFFD9",
+    "quote": dict(font="playfair", weight=500, size=1.25, gap=0.14, line=1.2, line_exact=True, text="#FFFFFFD9",
                   on="#FFFFFF", shadows=[(0, 0.04, 0.3, "#000000CC")], accent="#FFB800"),
     # Терминал: моноширинный текст в тёмном окне, впереди — «призрачный» текст, за активным словом — курсор
     "terminal": dict(font="mono", weight=500, lower=True, gap=0.14, box_line=1.25, line=1.25, line_exact=True,

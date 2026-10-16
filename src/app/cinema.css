@@ -125,3 +125,93 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
   mix-blend-mode: overlay;
 }
+
+/* ——— Витрина «Кино» на главной (CinemaShowcase): тёмный экран на бумажном столе ——— */
+.cin-show {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  background:
+    radial-gradient(90% 70% at 85% 0%, rgba(255, 184, 0, 0.22), transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgba(255, 120, 0, 0.1), transparent 70%),
+    linear-gradient(165deg, #1a1612 0%, #0b0a09 65%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 30px 60px -30px rgba(40, 25, 5, 0.65),
+    0 12px 24px -12px rgba(0, 0, 0, 0.5);
+}
+.cin-show::after {
+  /* плёночное зерно поверх фона */
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.22;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+.cin-show-light {
+  /* луч проектора сверху справа */
+  position: absolute;
+  top: -30%;
+  right: 8%;
+  width: 46%;
+  height: 120%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 210, 120, 0.16), transparent 70%);
+  clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%);
+  filter: blur(18px);
+}
+.cin-screen {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 0 6px #050505,
+    0 0 0 7px rgba(255, 255, 255, 0.07),
+    0 30px 60px -20px rgba(0, 0, 0, 0.8),
+    0 0 80px -20px rgba(255, 184, 0, 0.35);
+}
+.cin-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  translate: -50% 0;
+  background: #ffb800;
+  box-shadow: 0 0 12px rgba(255, 184, 0, 0.7);
+  pointer-events: none;
+}
+.cin-tag {
+  position: absolute;
+  top: 12px;
+  padding: 5px 9px 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  font: 700 11px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fff;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.cin-tag-gold {
+  background: #ffb800;
+  color: #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cin-show-light {
+    animation: cin-flicker 6s ease-in-out infinite;
+  }
+}
+@keyframes cin-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  48% {
+    opacity: 0.75;
+  }
+  52% {
+    opacity: 0.95;
+  }
+}
