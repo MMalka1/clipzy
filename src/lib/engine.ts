@@ -25,8 +25,11 @@ export type Phrase = Segment & { emoji?: string | null };
 export type EditPlan = {
   v?: number;
   shots: { start: number; end: number; zoom: number }[];
-  /** score/tag — сила и тип ключевого слова (num, money…): по ним выбирается звук наезда */
-  accents: { start: number; end: number; score?: number; tag?: string | null }[];
+  /** score/tag — сила и тип ключевого слова (num, money…): по ним выбирается звук наезда.
+   *  label/at — «Кино»: крупная сумма («$30 000») и начало её слова */
+  accents: { start: number; end: number; score?: number; tag?: string | null; label?: string; at?: number }[];
+  /** «Кино»: кандидаты в чёрно-белую цитату (предложения; выбранные нейросетью — со score 3) */
+  quotes?: { start: number; end: number; score: number }[];
   /** Слова для мемных звуков и «тиков» пунктов списка: kind — cash | fail | sparkle | scratch | bell | list */
   cues?: { t: number; end: number; kind: string; first: boolean }[];
   /** Сколько секунд хук на экране */
@@ -62,6 +65,7 @@ export const MUSIC_TRACKS = [
   { id: "lofi", name: "Лоуфай" },
   { id: "ambient", name: "Эмбиент" },
   { id: "drive", name: "Драйв" },
+  { id: "cinema", name: "Кино" },
 ] as const;
 
 export type Job = {
@@ -177,6 +181,8 @@ export type RenderOptions = {
   badge: boolean;
   /** Название клипа, как в списке на сайте, — имя файла в архиве «Скачать все» */
   name?: string | null;
+  /** Стиль монтажа: «Кино» — тёмный цвет, хук въезжает, крупные суммы, чёрно-белая цитата, затемнение (src/lib/cinema.ts) */
+  look?: "cinema" | null;
 };
 
 export type RenderState = {

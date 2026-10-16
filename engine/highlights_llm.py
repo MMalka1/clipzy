@@ -34,9 +34,11 @@ PROMPT = """Ты — опытный монтажёр коротких верти
    Пропускай приветствия, прощания, рекламу, технические паузы и разговоры о самой записи.
 4. Длина — от {min_len} до {max_len} секунд по времени фраз. Фрагменты не пересекаются.
 5. Лучше меньше, но сильных: до {count} фрагментов, самые сильные первыми.
+6. В каждом фрагменте отметь одну самую сильную фразу — ту, что хочется повторить: вывод, мораль, признание
+   (не первую фразу фрагмента). Её покажут крупно, как цитату.
 
 Ответ — только JSON без пояснений:
-{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "score": сила от 1 до 100}}]}}"""
+{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "quote": номер самой сильной фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "score": сила от 1 до 100}}]}}"""
 
 
 def _ts(t: float) -> str:
@@ -110,7 +112,14 @@ def _parse(raw: str, a: int, b: int) -> list[dict]:
                 score = float(c.get("score", 50))
             except (TypeError, ValueError):
                 score = 50.0
-            out.append({"first": first, "last": last, "title": title, "score": max(1.0, min(score, 100.0))})
+            try:
+                quote = int(c.get("quote"))
+            except (TypeError, ValueError):
+                quote = None
+            if quote is not None and not first < quote <= last:  # первая фраза — это хук, а не цитата
+                quote = None
+            out.append({"first": first, "last": last, "title": title, "score": max(1.0, min(score, 100.0)),
+                        "quote": quote})
     return out
 
 
@@ -167,6 +176,10 @@ def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: f
             "title": c["title"] or " ".join(sentences[c["first"]]["text"].split()[:8]),
             "score": int(round(max(60.0, min(c["score"], 99.0)))),
             "ai": True,
+            # «Кино»: самая сильная фраза клипа — чёрно-белая цитата курсивом (app.annotate кладёт её в план)
+            **({"quote": [round(sentences[c["quote"]]["start"], 3), round(sentences[c["quote"]]["end"], 3)]}
+               if c.get("quote") is not None and sentences[c["quote"]]["end"] - sentences[c["quote"]]["start"] <= 7
+               else {}),
         }
         for k, c in enumerate(picked)
     ]

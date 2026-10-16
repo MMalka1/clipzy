@@ -1,0 +1,127 @@
+/* Стиль монтажа «Кино» в превью редактора и на витрине: то же, что делает движок (render.py, captions_render.py).
+   Размеры — в пикселях кадра, умноженных на K (Preview.tsx): fontSize задаёт компонент, остальное — в em */
+
+/* Виньетка — как vignette=angle=0.62 в движке */
+.cin-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 72% 62% at 50% 48%, transparent 45%, rgba(0, 0, 0, 0.32) 78%, rgba(0, 0, 0, 0.62) 100%);
+}
+
+/* Хук: тёмный градиент сверху и крупный узкий капс без плашек; последнее слово — золото */
+.cin-hook-band {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.745), rgba(0, 0, 0, 0.25) 50%, rgba(0, 0, 0, 0));
+}
+.cin-hook {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  font-family: var(--font-oswald), "Oswald", sans-serif;
+  font-weight: 700;
+  line-height: 1.02;
+  text-align: center;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow:
+    0 0.04em 0.09em rgba(0, 0, 0, 0.85),
+    0 0 0.4em rgba(0, 0, 0, 0.45);
+}
+.cin-gold {
+  /* «золото»: светлый верх, тёмный низ — как GOLD_STOPS */
+  background: linear-gradient(180deg, #fff1b8 8%, #ffc21a 50%, #b86e00 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 0.04em 0.06em rgba(0, 0, 0, 0.85));
+}
+
+/* Крупная сумма: объёмное золото, выскакивает с перелётом, «дышит» и гаснет за 1.5 с (CALLOUT в движке) */
+.cin-callout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  translate: 0 -50%;
+  text-align: center;
+  font-family: var(--font-oswald), "Oswald", sans-serif;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cin-callout > span {
+  display: inline-block;
+  background: linear-gradient(180deg, #fff1b8 8%, #ffc21a 48%, #b86e00 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  /* «толщина» букв вниз и мягкая тень — объём */
+  filter: drop-shadow(0 0.012em 0 #6b3f00) drop-shadow(0 0.012em 0 #6b3f00) drop-shadow(0 0.012em 0 #6b3f00)
+    drop-shadow(0 0.06em 0.08em rgba(0, 0, 0, 0.9));
+  animation: cin-callout 1.5s linear both;
+}
+@keyframes cin-callout {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  6.7% {
+    opacity: 1;
+  }
+  11.2% {
+    transform: scale(1.08);
+  }
+  16% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.012);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+
+/* Хук въезжает снизу за полсекунды (кадры hook_%03d.png в движке) */
+.cin-hook-in {
+  animation: cin-hook-in 0.5s cubic-bezier(0.215, 0.61, 0.355, 1) both;
+}
+@keyframes cin-hook-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.3em);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cin-callout > span,
+  .cin-hook-in {
+    animation: none;
+  }
+}
+
+/* Карточка «Кино» в редакторе: тёмная «плёнка» с золотым светом из угла */
+.cin-card-bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 95% at 92% -10%, rgba(255, 184, 0, 0.32), transparent 55%),
+    radial-gradient(80% 60% at 0% 110%, rgba(255, 140, 0, 0.12), transparent 60%),
+    linear-gradient(160deg, #1d1810 0%, #0d0c0a 70%);
+}
+.cin-card-bg::after {
+  /* кинозерно: мелкий шум, почти незаметный */
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.18;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}

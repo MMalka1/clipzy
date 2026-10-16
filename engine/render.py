@@ -18,7 +18,8 @@ import overlays_render
 import sfx_kit
 import sfx_logic
 from emoji_map import phrase_emoji
-from captions_render import H, W, canvas_of, region_h, region_top, render_caption, render_hook
+from captions_render import (H, W, callout_center, canvas_of, region_h, region_top, render_callout_frames,
+                             render_caption, render_hook, render_hook_cinema_frames)
 
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
@@ -364,9 +365,10 @@ def build_caption_track(phrases, intervals, opts, workdir,
         phrase_windows.append((p0, p1))
         texts = [w["text"] for w in words]
         emo = phrase_emoji_of(ph) if opts.get("emoji") else None  # тот же, что показывало превью
+        style = ph.get("style") or opts["style"]  # своя у фразы — цитата «Кино»
         for i, (s, _) in enumerate(mapped):
             nxt = mapped[i + 1][0] if i + 1 < len(mapped) else p1
-            states.append([s, max(nxt, s + 0.04), texts, i, emo])
+            states.append([s, max(nxt, s + 0.04), texts, i, emo, style])
 
     states.sort(key=lambda s: s[0])
     # Короткие дыры между фразами не показываем пустыми — иначе субтитр мигает
@@ -390,8 +392,8 @@ def build_caption_track(phrases, intervals, opts, workdir,
                 cw, ch = opts.get("canvas", (W, H))
                 Image.new("RGBA", (cw, region_h(ch)), (0, 0, 0, 0)).save(path)
             else:
-                words, active, emo = key
-                render_caption(list(words), active, opts["style"], opts["size"], opts["center_y"],
+                words, active, emo, style = key
+                render_caption(list(words), active, style, opts["size"], opts["center_y"],
                                opts.get("accent"), opts.get("text_color"), emo or False,
                                canvas=opts.get("canvas", (W, H))).save(path)
             cache[key] = path
@@ -400,13 +402,13 @@ def build_caption_track(phrases, intervals, opts, workdir,
     lines = ["ffconcat version 1.0"]
     t = 0.0
     last = png_for("blank")
-    for s0, s1, words, active, emo in states:
+    for s0, s1, words, active, emo, style in states:
         s0, s1 = max(s0, t), min(s1, total)
         if s1 <= s0:
             continue
         if s0 - t > 0.001:
             lines += [f"file '{png_for('blank').replace(os.sep, '/')}'", f"duration {s0 - t:.3f}"]
-        last = png_for((tuple(words), active, emo))
+        last = png_for((tuple(words), active, emo, style))
         lines += [f"file '{last.replace(os.sep, '/')}'", f"duration {s1 - s0:.3f}"]
         t = s1
     if total - t > 0.001:
@@ -483,6 +485,46 @@ def zoom_size(z: str, w: int, h: int) -> tuple[str, str]:
 
 
 HOOK_FADE = 0.15  # хук уходит за 0.15 с (как hookOpacity в превью)
+
+# ——— стиль монтажа «Кино» ———
+# Цвет: темнее, контрастнее, приглушённые цвета с тёплыми светами, виньетка и лёгкое зерно. Только на видео —
+# титры поверх остаются чистыми. В превью — CSS-фильтр того же вида (Preview.tsx, CINEMA_FILTER)
+CINEMA_GRADE = ("eq=contrast=1.12:brightness=-0.035:saturation=0.74,"
+                "colorbalance=rs=-0.02:bs=0.03:rh=0.06:gh=0.02:bh=-0.05,vignette=angle=0.62")
+CINEMA_GRAIN = "noise=alls=5:allf=t"
+CINEMA_FADE_IN, CINEMA_FADE_OUT = 0.35, 0.7
+CALLOUT_GAP, CALLOUT_MAX, CALLOUT_LEAD = 3.5, 3, 0.05
+
+
+def cinema_quote(plan: dict | None, start: float, end: float, cuts) -> dict | None:
+    """Чёрно-белая цитата «Кино»: лучшее предложение-кандидат из плана во второй части клипа (не в хуке и не в
+    последнюю секунду), целиком не вырезанное. Слабых кандидатов не берём — тогда клип без цитаты."""
+    best = None
+    lo = start + max(3.5, (end - start) * 0.3)
+    for q in (plan or {}).get("quotes", []):
+        if q["start"] < lo or q["end"] > end - 1.0 or any(a < q["end"] and q["start"] < b for a, b in cuts):
+            continue
+        if best is None or (q["score"], q["start"]) > (best["score"], best["start"]):
+            best = q
+    return best if best and best["score"] >= 1.7 else None
+
+
+def cinema_callouts(plan: dict | None, start: float, end: float, cuts, hook: bool) -> list[dict]:
+    """Крупные суммы «Кино»: акценты с подписью (label) внутри клипа — не в хуке, не чаще раза в 3.5 с, до трёх."""
+    out, last = [], -99.0
+    for a in sorted((plan or {}).get("accents", []), key=lambda a: a.get("at", a["start"])):
+        at = a.get("at")
+        if not a.get("label") or at is None:
+            continue
+        if at < start + (3.2 if hook else 0.8) or at > end - 1.2 or any(c0 <= at <= c1 for c0, c1 in cuts):
+            continue
+        if at - last < CALLOUT_GAP:
+            continue
+        out.append(a)
+        last = at
+        if len(out) == CALLOUT_MAX:
+            break
+    return out
 
 
 def split_panels(speakers: list[dict], sw: int, sh: int, ow: int, oh: int):
@@ -738,6 +780,15 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
               and not any(a <= w["start"] and w["end"] <= b for a, b in cuts)]
         if ws:
             phrases.append({"words": ws, **({"emoji": ph["emoji"]} if "emoji" in ph else {})})
+    # «Кино»: тёмный цвет, анимированный хук, крупные суммы, чёрно-белая цитата, затемнение в начале и конце
+    cinema = req.get("look") == "cinema"
+    quote = cinema_quote(plan, start, end, cuts) if cinema else None
+    if quote:
+        q0, q1 = quote["start"] - 0.1, quote["end"] + 0.35
+        for ph in phrases:  # фраза, которая больше чем наполовину в цитате, — курсивом
+            mid = (ph["words"][0]["start"] + ph["words"][-1]["end"]) / 2
+            if q0 <= mid <= q1:
+                ph["style"] = "quote"
     OW, OH = canvas_of(req.get("aspect"))  # формат готового видео
     opts = {
         "canvas": (OW, OH),
@@ -807,10 +858,29 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
             face_out = 0.52 if side else 0.26
         elif req.get("faceY") is not None:
             face_out = ((OH - fg_h) / 2 + (float(req["faceY"]) * sh - cy) / ch * fg_h) / OH
-        render_hook(req["hook"], face_out, opts["center_y"], canvas=(OW, OH)).save(hook_png)
-        # Хук на экране первые HOOK_END секунд и уходит плавно (на уход — «вжух»)
-        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{edit_plan.HOOK_END:.2f}", "-i", hook_png]
+        if cinema:
+            hook_frames = render_hook_cinema_frames(req["hook"], face_out, opts["center_y"], (OW, OH),
+                                                    os.path.join(workdir, "hook_%03d.png"))
+            inputs += ["-framerate", "30", "-i", os.path.join(workdir, "hook_%03d.png")]
+        else:
+            render_hook(req["hook"], face_out, opts["center_y"], canvas=(OW, OH)).save(hook_png)
+            # Хук на экране первые HOOK_END секунд и уходит плавно (на уход — «вжух»)
+            inputs += ["-loop", "1", "-framerate", "30", "-t", f"{edit_plan.HOOK_END:.2f}", "-i", hook_png]
         hook_idx, idx = idx, idx + 1
+    # «Кино»: крупные суммы — кадры с «выскакиванием» (1.5 с), каждая своим входом со своим временем
+    callouts = []
+    if cinema:
+        face_c = None
+        if req.get("faceY") is not None and not split:
+            face_c = ((OH - fg_h) / 2 + (float(req["faceY"]) * sh - cy) / ch * fg_h) / OH
+        cy_c = callout_center(face_c, opts["center_y"])
+        for k, a in enumerate(cinema_callouts(plan, start, end, cuts, bool(req.get("hook")))):
+            pattern = os.path.join(workdir, f"callout{k}_%03d.png")
+            n_fr, strip_h = render_callout_frames(a["label"], (OW, OH), pattern)
+            inputs += ["-framerate", "30", "-i", pattern]
+            at = map_time(a["at"], intervals) + tc - CALLOUT_LEAD
+            callouts.append((idx, max(at, 0.0), int(cy_c * OH - strip_h / 2)))
+            idx += 1
     # Водяной знак: во Free всегда, на платных — если сами добавили (кнопка в редакторе)
     if req.get("watermark", True) or req.get("badge"):
         inputs += ["-i", WM_MARK]
@@ -944,16 +1014,30 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     else:
         f.append(f"[{fg}]null[vb]")
     last = "vb"
+    if cinema:
+        # Цвет «Кино» — только видео (до субтитров); цитата — чёрно-белая, со сдвигом на тизер
+        grade = CINEMA_GRADE
+        if quote:
+            qa, qb = map_time(quote["start"] - 0.1, intervals) + tc, map_time(quote["end"] + 0.35, intervals) + tc
+            grade += f",hue=s=0:enable='between(t,{qa:.3f},{qb:.3f})'"
+        f.append(f"[{last}]{grade},{CINEMA_GRAIN}[vgr]")
+        last = "vgr"
 
     f.append(f"[{last}][1:v]overlay=0:{region_top(opts['center_y'], OH)}:eof_action=pass[vcap]")
     last = "vcap"
     if hook_idx is not None:
         out_at = edit_plan.HOOK_END - HOOK_FADE
         # С тизером хук появляется вместе с клипом: до своего первого кадра overlay его не рисует
-        f.append(f"[{hook_idx}:v]format=rgba,fade=t=out:st={out_at:.3f}:d={HOOK_FADE}:alpha=1"
+        hold = (f"tpad=stop_mode=clone:stop_duration={edit_plan.HOOK_END - hook_frames / 30:.3f},"
+                if cinema else "")  # «Кино»: после въезда строк последний кадр стоит до ухода
+        f.append(f"[{hook_idx}:v]format=rgba,{hold}fade=t=out:st={out_at:.3f}:d={HOOK_FADE}:alpha=1"
                  + (f",setpts=PTS+{tc:.3f}/TB" if cold else "") + "[hk]")
         f.append(f"[{last}][hk]overlay=0:0:eof_action=pass[vh]")
         last = "vh"
+    for k, (ci, at, y0) in enumerate(callouts):
+        f.append(f"[{ci}:v]format=rgba,setpts=PTS+{at:.3f}/TB[co{k}]")
+        f.append(f"[{last}][co{k}]overlay=0:{y0}:eof_action=pass[vco{k}]")
+        last = f"vco{k}"
     # Элементы поверх видео — над субтитрами и хуком, под водяным знаком; позже в списке — выше
     for k, (oi, ox, oy, en) in enumerate(ov_inputs):
         f.append(f"[{last}][{oi}:v]overlay={ox}:{oy}:enable='{en}'[vov{k}]")
@@ -966,6 +1050,12 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                  f"setpts=PTS+{flash_at - FLASH_IN:.4f}/TB[flash]")
         f.append(f"[{last}][flash]overlay=0:0:eof_action=pass[vfl]")
         last = "vfl"
+    if cinema:
+        # Из темноты в начале и в темноту в конце — как в кино (до ускорения: в шкале собранного ролика)
+        whole = tc + total
+        f.append(f"[{last}]fade=t=in:st=0:d={CINEMA_FADE_IN},"
+                 f"fade=t=out:st={max(whole - CINEMA_FADE_OUT, 0):.3f}:d={CINEMA_FADE_OUT}[vfd]")
+        last = "vfd"
     if req.get("progressBar"):
         # Полоса прогресса — жёлтая лента во всю ширину, которая выезжает слева: x = −W, пока клип не начался,
         # и 0 к его концу (как progress в превью). Не drawbox: у него t в выражениях — толщина рамки, а времени нет,
@@ -990,7 +1080,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     if audio and voice > 0:
         # Очистка — до громкости и смешивания; ускорение — с той же высотой голоса (atempo)
         f.append(f"[ac]{clean}{fmt}" + (f",volume={voice:.3f}" if voice < 1 else "")
-                 + (f",atempo={speed:g}" if speed != 1 else "") + "[voice0]")
+                 + (f",atempo={speed:g}" if speed != 1 else "")
+                 + (f",afade=t=out:st={max(main_out - 0.5, 0):.3f}:d=0.5" if cinema else "") + "[voice0]")
         mix.append("voice0")
     elif audio:
         # Голос выключен, но склеиваем его как обычно: concat со звуком ставит куски по более длинной дорожке —

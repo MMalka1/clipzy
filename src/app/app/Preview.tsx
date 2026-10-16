@@ -1,9 +1,10 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import type { Panel, Phrase } from "@/lib/engine";
 import { wordState } from "@/lib/captions";
+import { CINEMA_FILTER, calloutCenter, goldWord } from "@/lib/cinema";
 import { useLocale } from "@/i18n/client";
 import inspector from "@/i18n/dict/inspector";
 
@@ -71,6 +72,10 @@ export default function Preview({
   split = null,
   canvas = { w: 1080, h: 1920 },
   watermark = true,
+  look = null,
+  bw = false,
+  callout = null,
+  fade = 0,
   children,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -105,6 +110,14 @@ export default function Preview({
   canvas?: { w: number; h: number };
   /** Во Free водяной знак есть в итоговом видео — показываем и в превью */
   watermark?: boolean;
+  /** Стиль монтажа «Кино»: цвет и виньетка, хук крупным капсом с золотом (src/lib/cinema.ts) */
+  look?: "cinema" | null;
+  /** «Кино»: сейчас чёрно-белая цитата */
+  bw?: boolean;
+  /** «Кино»: крупная сумма на экране (at — её момент: по нему анимация начинается заново) */
+  callout?: { label: string; at: number } | null;
+  /** «Кино»: затемнение в начале и в конце клипа, 0..1 */
+  fade?: number;
   /** Поверх всего кадра (вспышка «Холодного начала») */
   children?: ReactNode;
 }) {
@@ -114,17 +127,22 @@ export default function Preview({
   const hookRef = useRef<HTMLParagraphElement>(null);
   const [hookH, setHookH] = useState(0);
   const hasHook = Boolean(hook);
+  const cinema = look === "cinema";
   useEffect(() => {
     const el = hookRef.current;
     if (!el) return;
-    // Считаем строки и берём высоту плашки как в движке: строка 66×1.18 + 6, поля 26
     const ro = new ResizeObserver(() => {
+      // «Кино»: блок строк 104 px × 1.02 — его высота и есть высота хука, как в движке
+      if (cinema) return setHookH(el.offsetHeight / K);
+      // Считаем строки и берём высоту плашки как в движке: строка 66×1.18 + 6, поля 26
       const lines = Math.max(1, Math.round(el.offsetHeight / K / (66 * (1.18 + 32 / 66))));
       setHookH(lines * (66 * 1.18 + 6) - 6 + 26);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasHook]);
+  }, [hasHook, cinema]);
+  // «Кино»: цвет как у движка (только видео — титры поверх остаются чистыми), цитата — чёрно-белая
+  const grade: CSSProperties | undefined = cinema ? { filter: CINEMA_FILTER + (bw ? " grayscale(1)" : "") } : undefined;
   const blur = frame.w < 0.999 || frame.h < 0.999;
   const side = canvas.w > canvas.h; // «пополам» рядом, а не друг над другом
   // Ширина строки субтитров и хука — как caption_max_w / hook_wrap_w в движке
@@ -154,7 +172,7 @@ export default function Preview({
     <div className="relative h-full w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
       {split ? (
         // Вторая половина (нижняя или правая) — вторая копия видео, идёт синхронно с основной
-        <div className={`absolute overflow-hidden ${side ? "inset-y-0 right-0 w-1/2" : "inset-x-0 bottom-0 h-1/2"}`}>
+        <div className={`absolute overflow-hidden ${side ? "inset-y-0 right-0 w-1/2" : "inset-x-0 bottom-0 h-1/2"}`} style={grade}>
           <video ref={bgRef} src={videoUrl} muted playsInline aria-hidden="true" className="pointer-events-none" style={panelStyle(split[1])} />
         </div>
       ) : blur && (
@@ -169,11 +187,12 @@ export default function Preview({
       )}
       <div
         className="absolute overflow-hidden"
-        style={
-          split
+        style={{
+          ...(split
             ? { left: 0, top: 0, width: side ? "50%" : "100%", height: side ? "100%" : "50%" }
-            : { left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${frame.w * 100}%`, height: `${frame.h * 100}%` }
-        }
+            : { left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${frame.w * 100}%`, height: `${frame.h * 100}%` }),
+          ...grade,
+        }}
       >
         <video
           ref={videoRef}
@@ -195,12 +214,39 @@ export default function Preview({
         />
       )}
 
+      {cinema && <div className="cin-vignette" aria-hidden="true" />}
+
       {/* Все оверлеи — в масштабе движка */}
       <div
         className="pointer-events-none absolute left-0 top-0 origin-top-left"
         style={{ width: canvas.w * K, height: canvas.h * K, transform: `scale(${scale})` }}
       >
-        {hook && (
+        {hook && cinema && (
+          <>
+            {/* Затемнение сверху под хуком — как полоса band в render_hook_cinema_frames */}
+            <div
+              className="cin-hook-band"
+              style={{ height: (hookTop(hookH, faceY, captionY, canvas.h) + hookH + 104 * 2.4) * K, opacity: hookOpacity }}
+            />
+            <p
+              ref={hookRef}
+              key={hook}
+              className="cin-hook cin-hook-in"
+              style={{ width: hookW * K, top: hookTop(hookH, faceY, captionY, canvas.h) * K, fontSize: 104 * K, opacity: hookOpacity }}
+            >
+              {hook
+                .split(/\s+/)
+                .filter(Boolean)
+                .map((w, i, all) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className={goldWord(w, i, all.length) ? "cin-gold" : undefined}>{w}</span>
+                  </Fragment>
+                ))}
+            </p>
+          </>
+        )}
+        {hook && !cinema && (
           <p
             ref={hookRef}
             className="absolute left-1/2 -translate-x-1/2 text-center font-extrabold text-[#0c0c0c]"
@@ -240,12 +286,26 @@ export default function Preview({
           </div>
         )}
 
+        {callout && (
+          <div
+            key={callout.at}
+            className="cin-callout"
+            style={{ top: calloutCenter(faceY, captionY) * canvas.h * K, fontSize: 190 * K }}
+            aria-hidden="true"
+          >
+            <span>{callout.label}</span>
+          </div>
+        )}
+
         {progress !== null && (
           <div className="absolute inset-x-0 bottom-0 bg-transparent" style={{ height: 14 * K }}>
             <div className="h-full bg-[#ffd60a]/95" style={{ width: `${Math.min(progress, 1) * 100}%` }} />
           </div>
         )}
       </div>
+
+      {/* «Кино»: из темноты в начале и в темноту в конце — под водяным знаком, как в движке */}
+      {fade > 0 && <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: fade }} aria-hidden="true" />}
 
       {/* Водяной знак — поверх всего, и вспышки тизера тоже (как в итоговом видео) */}
       {watermark && <Watermark canvas={canvas} />}

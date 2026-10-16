@@ -9,6 +9,13 @@ const ru = {
   },
   style: "Стиль",
   sample: ["Вот", "так"] as [string, string],
+  cinema: {
+    title: "Кино",
+    new: "Новое",
+    text: "Киношный цвет, крупные титры с золотом, суммы на весь экран, чёрно-белая цитата и своя музыка — одной кнопкой.",
+    on: "Включено",
+    off: "Включить",
+  },
   color: {
     title: "Цвет",
     accent: "Акцент",
@@ -78,7 +85,7 @@ const ru = {
   music: {
     title: "Фоновая музыка",
     none: "Без музыки",
-    tracks: { lofi: "Лоуфай", ambient: "Эмбиент", drive: "Драйв" } as Record<string, string>,
+    tracks: { lofi: "Лоуфай", ambient: "Эмбиент", drive: "Драйв", cinema: "Кино" } as Record<string, string>,
     custom: "Своя",
     uploadFailed: "Не удалось загрузить",
     volume: "Громкость",
@@ -105,6 +112,13 @@ const en: typeof ru = {
   },
   style: "Style",
   sample: ["Like", "this"],
+  cinema: {
+    title: "Cinema",
+    new: "New",
+    text: "Film-like color, bold gold titles, big on-screen numbers, a black-and-white quote and its own score — in one tap.",
+    on: "On",
+    off: "Turn on",
+  },
   color: {
     title: "Color",
     accent: "Accent",
@@ -174,7 +188,7 @@ const en: typeof ru = {
   music: {
     title: "Background music",
     none: "No music",
-    tracks: { lofi: "Lo-fi", ambient: "Ambient", drive: "Drive" },
+    tracks: { lofi: "Lo-fi", ambient: "Ambient", drive: "Drive", cinema: "Cinema" },
     custom: "Your own",
     uploadFailed: "Upload failed",
     volume: "Volume",

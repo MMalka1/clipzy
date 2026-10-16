@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRef, useState, type CSSProperties } from "react";
-import { LoaderCircle, Music, Upload } from "lucide-react";
+import { Clapperboard, LoaderCircle, Music, Upload } from "lucide-react";
 import ColorSwatches from "@/components/ColorSwatches";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { ACCENTS, CAPTION_STYLES, type CaptionStyleId, TEXT_COLORS, formatTime } from "@/lib/captions";
+import { CINEMA_MUSIC, CINEMA_STYLE } from "@/lib/cinema";
 import { ASPECTS, type Aspect, MUSIC_TRACKS, uploadMusic } from "@/lib/engine";
 import type { SfxStyle } from "@/lib/sfx";
 import { useLocale } from "@/i18n/client";
@@ -51,6 +52,8 @@ export type Settings = {
   music: string | null;
   musicName: string | null;
   musicVolume: number;
+  /** Стиль монтажа «Кино»: тёмный цвет, хук въезжает, крупные суммы, чёрно-белая цитата, затемнение (src/lib/cinema.ts) */
+  look?: "cinema" | null;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -80,9 +83,70 @@ export const DEFAULT_SETTINGS: Settings = {
   music: null,
   musicName: null,
   musicVolume: 35,
+  look: null,
 };
 
 export type LangOption = { id: string; label: string };
+
+/**
+ * «Кино» одной кнопкой: тёмный киношный цвет, титры узким капсом с золотом, хук, крупные суммы, чёрно-белая цитата,
+ * затемнение и своя музыка. Включение ставит сразу и титры, и музыку (если своей ещё нет); выключение снимает только
+ * сам стиль монтажа — выбранные титры и музыка остаются, их можно поменять как обычно
+ */
+function CinemaPreset({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => void }) {
+  const t = inspector[useLocale()].cinema;
+  const on = s.look === "cinema";
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() =>
+        set(
+          on
+            ? { look: null }
+            : {
+                look: "cinema",
+                style: CINEMA_STYLE,
+                accent: null,
+                hookOn: true,
+                zoom: true,
+                sfxMeme: false,
+                progressBar: false,
+                ...(s.music ? {} : { music: CINEMA_MUSIC, musicName: null, musicVolume: Math.max(s.musicVolume, 40) }),
+              },
+        )
+      }
+      className={`cin-card relative mb-4 block w-full cursor-pointer overflow-hidden rounded-xl border text-left transition-[border-color,box-shadow] ${
+        on ? "border-[#ffb800] shadow-[0_0_0_1px_#ffb800,0_8px_30px_-12px_rgba(255,184,0,0.55)]" : "border-line hover:border-line-strong"
+      }`}
+    >
+      <span className="cin-card-bg" aria-hidden="true" />
+      <span className="relative flex items-start gap-3 p-3.5">
+        <Clapperboard className="mt-0.5 h-5 w-5 shrink-0 text-[#ffb800]" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="font-[family-name:var(--font-oswald)] text-[20px] font-bold uppercase leading-none tracking-wide text-white">
+              {t.title}
+            </span>
+            {!on && (
+              <span className="rounded-full bg-[#ffb800] px-1.5 py-[3px] text-[9px] font-bold uppercase leading-none tracking-wider text-black">
+                {t.new}
+              </span>
+            )}
+          </span>
+          <span className="mt-1.5 block text-[12px] leading-snug text-white/70">{t.text}</span>
+        </span>
+        <span
+          className={`mt-0.5 flex h-7 shrink-0 items-center rounded-full px-3 text-[12px] font-semibold ${
+            on ? "bg-[#ffb800] text-black" : "bg-white/10 text-white/85"
+          }`}
+        >
+          {on ? t.on : t.off}
+        </span>
+      </span>
+    </button>
+  );
+}
 
 /** Скорости клипа на выбор — в пределах, которые принимает движок (1–1.5) */
 export const SPEEDS = [1, 1.1, 1.2, 1.25, 1.3, 1.5] as const;
@@ -162,6 +226,8 @@ export default function Inspector({
           </p>
         </Panel>
       )}
+      <CinemaPreset s={s} set={set} />
+
       <Panel title={t.style}>
         <div className="grid grid-cols-3 gap-1.5">
           {CAPTION_STYLES.map((st) => {

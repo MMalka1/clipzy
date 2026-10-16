@@ -19,6 +19,9 @@ FONTS = {
     "onest": os.path.join(HERE, "fonts", "Onest.ttf"),
     "unbounded": os.path.join(HERE, "fonts", "Unbounded.ttf"),
     "mono": os.path.join(HERE, "fonts", "JetBrainsMono.ttf"),
+    # «Кино»: узкий плакатный (титры, хук, суммы) и курсив с засечками (чёрно-белая цитата). Лицензия OFL — fonts/OFL-*.txt
+    "oswald": os.path.join(HERE, "fonts", "Oswald.ttf"),
+    "playfair": os.path.join(HERE, "fonts", "PlayfairDisplay-Italic.ttf"),
 }
 # Цветные эмодзи: Windows — Segoe UI Emoji, Linux (сервер, Vercel Sandbox) — Noto Color Emoji
 EMOJI_FONTS = (
@@ -126,6 +129,13 @@ STYLES: dict[str, dict] = {
                                 ("loop2", -0.34, -0.54, -0.54, -0.72, 2.2, 0.6)],
                    on_spark=("spark", 0.9, 3.2, 0.62, 0.6), scribble_shadow=(0.04, 0.05, 0.5), tile_margin=1.5,
                    accent="#FF3B30"),
+    # Кино: узкий плакатный капс, активное слово — золото с мягким свечением (стиль монтажа «Кино»)
+    "cinema": dict(font="oswald", weight=700, upper=True, size=1.12, gap=0.2, line=1.08, line_exact=True, text="T",
+                   on="A", on_scale=1.04, shadows=[(0, 0.04, 0.12, "#000000D9"), (0, 0, 0.5, "#00000080")],
+                   on_shadows=[(0, 0.04, 0.12, "#000000D9"), (0, 0, 0.45, "#FFB80080")], accent="#FFB800"),
+    # Цитата: курсив с засечками, без капса — в «Кино» на чёрно-белом моменте (выбирает сам рендер)
+    "quote": dict(font="playfair", weight=500, size=0.95, gap=0.14, line=1.2, line_exact=True, text="#FFFFFFD9",
+                  on="#FFFFFF", shadows=[(0, 0.04, 0.3, "#000000CC")], accent="#FFB800"),
     # Терминал: моноширинный текст в тёмном окне, впереди — «призрачный» текст, за активным словом — курсор
     "terminal": dict(font="mono", weight=500, lower=True, gap=0.14, box_line=1.25, line=1.25, line_exact=True,
                      text="T", future="#FFFFFF4D", on="A", on_cursor=(0.09, 0.16, 0.1, 0.94),
@@ -661,3 +671,153 @@ def render_hook(title: str, face_y: float | None = None, caption_y: float = 0.68
         d.rounded_rectangle((x0, y0, x0 + lw + 2 * pad_x, y0 + lh + pad_y), radius=18, fill=(255, 255, 255, 255))
         d.text((CW / 2, y0 + pad_y / 2 + lh / 2), line, font=fnt, fill=(12, 12, 12, 255), anchor="mm")
     return img
+
+
+
+# ——— «Кино»: хук-заголовок и крупные суммы ———
+GOLD = "#FFB800"
+GOLD_STOPS = [(0.0, "#FFF1B8"), (0.45, "#FFC21A"), (1.0, "#B86E00")]  # «золото»: светлый верх, тёмный низ
+CINEMA_HOOK_PX = 104
+CINEMA_HOOK_FRAMES = 15  # въезд строк — полсекунды при 30 кадрах, дальше кадр стоит (tpad в render.py)
+CALLOUT_PX = 190
+CALLOUT_FRAMES = 45  # 1.5 с: выскакивает, стоит, гаснет
+
+
+def gold_word(word: str, i: int, n: int) -> bool:
+    """Какие слова хука золотые: последнее и слова с цифрами (то же правило — в превью, Preview.tsx)."""
+    return i == n - 1 or any(ch.isdigit() for ch in word)
+
+
+def _text_layer(words: list[tuple[str, bool]], fnt, px: int) -> Image.Image:
+    """Строка: белые слова и золотые (градиент), под ней мягкая тень. Поля m = 0.4 px со всех сторон."""
+    space = fnt.getlength(" ")
+    widths = [fnt.getlength(w) for w, _ in words]
+    asc, desc = fnt.getmetrics()
+    m = int(px * 0.4)
+    w = int(sum(widths) + space * (len(words) - 1)) + 2 * m
+    h = asc + desc + 2 * m
+    fill = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    mask_all = Image.new("L", (w, h), 0)
+    x = m
+    for (word, gold), ww in zip(words, widths):
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).text((x, m), word, font=fnt, fill=255)
+        mask_all.paste(255, (0, 0), mask)
+        if gold:
+            fill.alpha_composite(_gradient_fill(mask, m + asc * 0.12, m + asc + desc * 0.3, GOLD_STOPS))
+        else:
+            fill.alpha_composite(_colored(mask, "#FFFFFF"))
+        x += ww + space
+    shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    shadow.putalpha(mask_all.point(lambda v: int(v * 0.85)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(px * 0.09))
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.alpha_composite(shadow, (0, int(px * 0.04)))
+    out.alpha_composite(fill)
+    return out
+
+
+def _fade(img: Image.Image, a: float) -> Image.Image:
+    if a >= 0.999:
+        return img
+    out = img.copy()
+    out.putalpha(img.getchannel("A").point(lambda v: int(v * max(a, 0.0))))
+    return out
+
+
+def hook_cinema_lines(title: str, cw: int) -> list[list[str]]:
+    fnt = font("oswald", 700, CINEMA_HOOK_PX)
+    lines: list[list[str]] = [[]]
+    for w in title.upper().split():
+        if lines[-1] and fnt.getlength(" ".join(lines[-1] + [w])) > hook_wrap_w(cw):
+            lines.append([w])
+        else:
+            lines[-1].append(w)
+    return [ln for ln in lines if ln]
+
+
+def render_hook_cinema_frames(title: str, face_y: float | None, caption_y: float, canvas: tuple[int, int],
+                              pattern: str) -> int:
+    """Хук «Кино»: крупный узкий капс без плашек, последнее слово золотое, сверху кадра тёмный градиент.
+    Строки выезжают снизу по очереди за полсекунды — кадры в pattern (hook_%03d.png). Возвращает число кадров."""
+    CW, CH = canvas
+    px = CINEMA_HOOK_PX
+    fnt = font("oswald", 700, px)
+    lines = hook_cinema_lines(title, CW)
+    n = sum(len(ln) for ln in lines)
+    k = 0
+    tiles = []
+    for line in lines:
+        tiles.append(_text_layer([(w, gold_word(w, k + j, n)) for j, w in enumerate(line)], fnt, px))
+        k += len(line)
+    lh = px * 1.02
+    block = lh * len(lines)
+    top = hook_top(block, face_y, caption_y, CH)
+    m = int(px * 0.4)
+    # затемнение сверху: под текстом и чуть ниже, дальше сходит на нет
+    band_h = int(min(CH, top + block + px * 2.4))
+    band = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    col = Image.new("L", (1, band_h))
+    col.putdata([int(190 * (1 - y / band_h) ** 1.6) for y in range(band_h)])
+    band.paste((0, 0, 0, 255), (0, 0, CW, band_h), col.resize((CW, band_h)))
+    for f in range(CINEMA_HOOK_FRAMES):
+        t = f / 30
+        img = _fade(band, min(1.0, t / 0.3))
+        for i, tile in enumerate(tiles):
+            p = min(max((t - 0.07 * i) / 0.32, 0.0), 1.0)
+            e = 1 - (1 - p) ** 3
+            if e <= 0:
+                continue
+            img.alpha_composite(_fade(tile, e), (int((CW - tile.width) / 2), int(top + i * lh - m + (1 - e) * 30)))
+        img.save(pattern % f)
+    return CINEMA_HOOK_FRAMES
+
+
+def callout_center(face_y: float | None, caption_y: float) -> float:
+    """Где по высоте крупная сумма (доля кадра): под лицом и над субтитрами (то же — в превью)."""
+    y = 0.5 if face_y is None else face_y + 0.2
+    return min(max(y, 0.45), caption_y - 0.15)
+
+
+def render_callout_frames(label: str, canvas: tuple[int, int], pattern: str) -> tuple[int, int]:
+    """Крупная сумма «Кино» («$30 000»): объёмное золото, выскакивает с перелётом и гаснет за 1.5 с.
+    Кадры — полоса во всю ширину высотой 2.2 px текста (pattern % i); возвращает (число кадров, высота полосы)."""
+    CW, _ = canvas
+    px = CALLOUT_PX
+    fnt = font("oswald", 700, px)
+    while fnt.getlength(label) > CW - 160 and px > 90:  # длинная подпись — мельче, но в кадре
+        px -= 10
+        fnt = font("oswald", 700, px)
+    asc, desc = fnt.getmetrics()
+    m = int(px * 0.35)
+    w = int(fnt.getlength(label)) + 2 * m
+    h = asc + desc + 2 * m
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).text((m, m), label, font=fnt, fill=255)
+    depth = max(3, int(px * 0.045))
+    base = Image.new("RGBA", (w, h + depth), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (w, h + depth), (0, 0, 0, 0))
+    shadow.paste((0, 0, 0, 230), (0, depth), mask)
+    base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(px * 0.08)), (0, int(px * 0.05)))
+    side = _colored(mask, "#6B3F00")  # «толщина» буквы вниз — объём
+    for d in range(depth, 0, -1):
+        base.alpha_composite(side, (0, d))
+    base.alpha_composite(_gradient_fill(mask, m + asc * 0.1, m + asc + desc * 0.2, GOLD_STOPS))
+    strip_h = int(CALLOUT_PX * 2.2)
+    for f in range(CALLOUT_FRAMES):
+        t = f / 30
+        if t < 0.24:  # выскакивает: 0.55 → 1.08 → 1.0
+            p = t / 0.24
+            sc = 0.55 + 0.53 * math.sin(p / 0.7 * math.pi / 2) if p < 0.7 else 1.08 - 0.08 * (p - 0.7) / 0.3
+            a = min(1.0, t / 0.1)
+        elif t > 1.2:  # уходит: гаснет и чуть растёт
+            p = (t - 1.2) / 0.3
+            sc, a = 1.0 + 0.012 * 0.96 + 0.04 * p, 1 - p
+        else:
+            sc, a = 1.0 + 0.012 * (t - 0.24), 1.0  # медленный «вдох», чтобы не стояло мёртво
+        tw, th = max(1, int(base.width * sc)), max(1, int(base.height * sc))
+        tile = _fade(base.resize((tw, th), Image.LANCZOS), a)
+        frame = Image.new("RGBA", (CW, strip_h), (0, 0, 0, 0))
+        frame.alpha_composite(tile, (int((CW - tw) / 2), int((strip_h - th) / 2)))
+        frame.save(pattern % f)
+    return CALLOUT_FRAMES, strip_h

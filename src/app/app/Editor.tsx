@@ -34,6 +34,7 @@ import { Wordmark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import Waveform, { fakePeaks } from "@/components/Waveform";
 import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
+import { CALLOUT_LEAD, CALLOUT_LEN, CINEMA_FADE_IN, CINEMA_FADE_OUT, cinemaCallouts, cinemaQuote } from "@/lib/cinema";
 import {
   cleanProject,
   dropProject,
@@ -1130,6 +1131,16 @@ export default function Editor() {
   /* ——— Воспроизведение: цикл по клипу, пропуск вырезанного, эффекты ——— */
   const hookOn = s.hookOn && hookText.trim().length > 0;
   const hookEnd = job?.plan?.hookEnd ?? 3.2;
+  // «Кино»: чёрно-белая цитата и крупные суммы этого клипа — та же выборка, что в движке (src/lib/cinema.ts)
+  const cinema = s.look === "cinema";
+  const cinemaQ = useMemo(
+    () => (cinema && clip ? cinemaQuote(job?.plan, range.start, range.end, clipCuts) : null),
+    [cinema, clip, job?.plan, range.start, range.end, clipCuts],
+  );
+  const cinemaCo = useMemo(
+    () => (cinema && clip ? cinemaCallouts(job?.plan, range.start, range.end, clipCuts, hookOn) : []),
+    [cinema, clip, job?.plan, range.start, range.end, clipCuts, hookOn],
+  );
   const outPlan = useMemo(() => {
     const toOut = <T extends { start: number; end: number }>(items: T[]) =>
       items
@@ -1763,6 +1774,7 @@ export default function Editor() {
       coldOpen: cold ? [cold.start, cold.end] : null,
       // Надписи, которые видны в этом клипе (время исходника), — не больше 20, как принимает движок
       overlays: overlays.filter((o) => o.end > start && o.start < end).slice(0, 20),
+      look: s.look ?? null,
     };
   }
 
@@ -2798,7 +2810,13 @@ export default function Editor() {
                 faceY={split ? (canvas.w > canvas.h ? 0.52 : 0.26) : faceOut}
                 split={split}
                 canvas={canvas}
-                style={s.style}
+                style={
+                  // «Кино»: фраза цитаты — курсивом, как в движке (середина фразы внутри окна цитаты)
+                  cinemaQ && active && (active.words[0].start + active.words[active.words.length - 1].end) / 2 >= cinemaQ.start &&
+                  (active.words[0].start + active.words[active.words.length - 1].end) / 2 <= cinemaQ.end
+                    ? "quote"
+                    : s.style
+                }
                 vars={vars}
                 size={s.size}
                 captionY={s.captionY}
@@ -2809,6 +2827,14 @@ export default function Editor() {
                 emoji={s.emoji}
                 scale={scale}
                 watermark={!isPaidPlan(user?.plan, user?.anon) || s.badge}
+                look={cinema ? "cinema" : null}
+                bw={!!cinemaQ && time >= cinemaQ.start && time <= cinemaQ.end}
+                callout={cinemaCo.find((c) => time >= c.at - CALLOUT_LEAD && time < c.at - CALLOUT_LEAD + CALLOUT_LEN) ?? null}
+                fade={
+                  cinema && clip && playing && outTotal > 0 // на паузе кадр не прячем в темноту
+                    ? Math.max(0, 1 - outNow / CINEMA_FADE_IN, 1 - (outTotal - outNow) / CINEMA_FADE_OUT)
+                    : 0
+                }
               >
                 {flash > 0 && <ColdFlash key={flash} />}
               </Preview>

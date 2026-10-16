@@ -324,6 +324,11 @@ def annotate(job: dict) -> bool:
         w["filler"] = f
         w["key"] = audio_fx.is_key(w["text"])
     job["plan"] = edit_plan.build_plan(words, flags)
+    # «Кино»: самую сильную фразу клипа выбрала нейросеть, когда выбирала моменты, — она главная в кандидатах цитаты
+    for h in job.get("highlights") or []:
+        q = h.get("quote")
+        if isinstance(q, list) and len(q) == 2:
+            job["plan"]["quotes"].append({"start": float(q[0]), "end": float(q[1]), "score": 3.0})
     # Заголовки клипов — по главной теме, а не по первым словам
     all_sentences = split_sentences(words)
     for h in job.get("highlights") or []:
@@ -1332,6 +1337,9 @@ class RenderRequest(BaseModel):
     badge: bool = False  # водяной знак по желанию на платном тарифе (кнопка «Добавить водяной знак»)
     layout: str = "single"  # single | split — «экран пополам»: двое участников сверху и снизу (в 16:9 — рядом)
     aspect: str = "9:16"  # формат готового видео: 9:16 (Reels/Shorts), 16:9 (YouTube), 1:1 (лента)
+    # Стиль монтажа: «Кино» — тёмный цвет с виньеткой и зерном, хук въезжает, крупные суммы золотом, чёрно-белая
+    # цитата курсивом, затемнение в начале и в конце (render.py). Титры, музыку и хук сайт ставит вместе с ним
+    look: Literal["cinema"] | None = None
     name: str | None = Field(None, max_length=2000)  # название клипа на сайте — имя файла в архиве «Скачать все»
 
 

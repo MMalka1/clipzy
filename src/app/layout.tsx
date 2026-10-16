@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Caveat, JetBrains_Mono, Onest, Unbounded } from "next/font/google";
+import { Caveat, JetBrains_Mono, Onest, Oswald, Playfair_Display, Unbounded } from "next/font/google";
 import "./globals.css";
+import "./cinema.css";
 import Attribution from "@/components/Attribution";
 import YandexMetrica from "@/components/YandexMetrica";
 import { LocaleProvider } from "@/i18n/client";
@@ -24,6 +25,20 @@ const caveat = Caveat({
   variable: "--font-caveat",
   subsets: ["latin", "cyrillic"],
   weight: ["500", "700"],
+});
+
+// Стиль монтажа «Кино»: узкий плакатный (титры, хук, суммы) и курсив с засечками (цитата) — те же, что в движке
+const oswald = Oswald({
+  variable: "--font-oswald",
+  subsets: ["latin", "cyrillic"],
+  weight: ["700"],
+});
+
+const playfair = Playfair_Display({
+  variable: "--font-playfair",
+  subsets: ["latin", "cyrillic"],
+  weight: ["500"],
+  style: ["italic"],
 });
 
 const jetbrains = JetBrains_Mono({
@@ -69,7 +84,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
   return (
-    <html lang={locale} className={`${onest.variable} ${jetbrains.variable} ${unbounded.variable} ${caveat.variable} h-full antialiased`}>
+    <html lang={locale} className={`${onest.variable} ${jetbrains.variable} ${unbounded.variable} ${caveat.variable} ${oswald.variable} ${playfair.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <LocaleProvider locale={locale}>
           {children}

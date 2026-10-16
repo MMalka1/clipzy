@@ -136,11 +136,127 @@ PROGRESSIONS = {
     "ambient": [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]],
     "drive": [[45, 52, 57, 60], [41, 48, 53, 57], [48, 55, 60, 64], [43, 50, 55, 59]],
 }
-TRACKS = {"lofi": ("Лоуфай", 84), "ambient": ("Эмбиент", 70), "drive": ("Драйв", 118)}
+TRACKS = {"lofi": ("Лоуфай", 84), "ambient": ("Эмбиент", 70), "drive": ("Драйв", 118), "cinema": ("Кино", 72)}
+
+
+# ——— «Кино»: тёмная оркестровая подложка (стиль монтажа «Кино») ———
+def _lp(x: np.ndarray, cutoff: float) -> np.ndarray:
+    """Мягкий фильтр низких частот через FFT (scipy в движке нет): спад 24 дБ на октаву выше cutoff."""
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    return np.fft.irfft(np.fft.rfft(x) / (1 + (f / cutoff) ** 4), len(x))
+
+
+def _env(n: int, attack: float, release: float) -> np.ndarray:
+    e = np.ones(n)
+    a, r = max(1, min(int(attack * SR), n // 2)), max(1, min(int(release * SR), n // 2))
+    e[:a] = np.linspace(0, 1, a) ** 1.5
+    e[n - r :] *= np.linspace(1, 0, r) ** 1.3
+    return e
+
+
+def _strings(m: float, dur: float, bright: float) -> np.ndarray:
+    """Струнные: три чуть расстроенные «пилы» с вибрато, тёмный фильтр, медленная атака."""
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    x = np.zeros(n)
+    for v in range(3):
+        f = MIDI(m) * 2 ** ((v - 1) * 9 / 1200) * (1 + 0.004 * np.sin(2 * np.pi * (5.1 + v * 0.37) * t + v))
+        x += 2 * ((np.cumsum(f) / SR + v * 0.31) % 1.0) - 1
+    return _lp(x / 3, bright) * _env(n, 0.7, 1.0)
+
+
+def _piano(m: float, dur: float = 3.2) -> np.ndarray:
+    """Фортепиано: обертоны с лёгкой негармоничностью, верхние гаснут быстрее."""
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    f = MIDI(m)
+    x = np.zeros(n)
+    for k in range(1, 12):
+        fk = f * k * np.sqrt(1 + 0.0004 * k * k)
+        if fk > 15000:
+            break
+        x += np.sin(2 * np.pi * fk * t + k) / k ** 1.1 * np.exp(-t * (0.9 + 0.55 * k) * (0.6 + f / 900))
+    return x * np.minimum(1, t / 0.004)
+
+
+def _taiko(low: float = 55, dur: float = 1.4, seed: int = 0) -> np.ndarray:
+    t = np.arange(int(SR * dur)) / SR
+    f = low + (150 - low) * np.exp(-t * 28)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 3.2)
+    x += _lp(np.random.default_rng(seed).standard_normal(len(t)), 900) * np.exp(-t * 30) * 0.5
+    return np.tanh(x * 1.6)
+
+
+def _boom(dur: float = 2.2) -> np.ndarray:
+    t = np.arange(int(SR * dur)) / SR
+    f = 32 + 48 * np.exp(-t * 9)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 2.0)
+    return np.tanh(x * 1.8)
+
+
+def _synth_cinema() -> np.ndarray:
+    """8 тактов ля минора в 72 BPM: Am F C G Am F Dm E. Низкие струнные держат гармонию, сверху редкое фортепиано,
+    тайко и «удар» отмечают начало петли и вторую половину, пульс — как сердце. Реверберация круговая: хвост
+    последнего такта звучит в начале петли — шов не слышен."""
+    beat = 60 / TRACKS["cinema"][1]
+    bars = 8
+    total = int(SR * beat * 4 * bars)
+    dry = np.zeros((total, 2))
+    wet_src = np.zeros((total, 2))  # что уходит в реверберацию
+
+    def add(bus, sig, at, gain, pan=0.0):
+        """Звук в петлю: то, что не влезло до конца, звучит с её начала — шов не слышен."""
+        seg = sig * gain
+        i, pos = int(at * SR) % total, 0
+        while pos < len(seg):
+            j = (i + pos) % total
+            m = min(len(seg) - pos, total - j)
+            bus[j : j + m, 0] += seg[pos : pos + m] * (1 - max(pan, 0))
+            bus[j : j + m, 1] += seg[pos : pos + m] * (1 + min(pan, 0))
+            pos += m
+
+    prog = [(57, 0), (53, 1), (48, 1), (55, 1), (57, 0), (53, 1), (50, 0), (52, 2)]  # корень, 0 — минор, 1 — мажор, 2 — E
+    thirds = {0: 3, 1: 4, 2: 4}
+    for bar, (root, q) in enumerate(prog):
+        t0 = bar * 4 * beat
+        chord = [root, root + thirds[q], root + 7]
+        # низкие струнные: корень двумя октавами ниже + квинта, весь такт
+        add(dry, _strings(root - 24, 4 * beat + 1.0, 900), t0, 0.32)
+        add(dry, _strings(root - 17, 4 * beat + 1.0, 1100), t0, 0.16, pan=0.25)
+        add(wet_src, _strings(chord[1], 4 * beat + 1.0, 2400), t0, 0.07, pan=-0.3)
+        add(wet_src, _strings(chord[2] + 12, 4 * beat + 1.0, 2600), t0, 0.05, pan=0.3)
+        # фортепиано: редкий мотив, вторая половина петли чуть плотнее
+        motif = [chord[0] + 12, chord[2] + 12, chord[1] + 12, chord[2] + 12] if bar >= 4 else [chord[0] + 12, chord[2] + 12]
+        for k, m in enumerate(motif):
+            at = t0 + (k * 4 / len(motif)) * beat
+            add(wet_src, _piano(m, 3.0), at, 0.13 if k == 0 else 0.09, pan=0.15 * (k % 2 * 2 - 1))
+        # пульс: низкий «удар сердца» на 1 и 3
+        add(dry, _taiko(40, 0.6, bar), t0, 0.22)
+        add(dry, _taiko(40, 0.6, bar + 50), t0 + 2 * beat, 0.14)
+        if bar >= 4:  # вторая половина — тайко сильнее
+            add(dry, _taiko(55, 1.4, bar + 100), t0, 0.35)
+            add(dry, _taiko(62, 1.0, bar + 150), t0 + 3 * beat, 0.18, pan=-0.2)
+    add(dry, _boom(), 0, 0.45)  # удар в начале петли
+    add(dry, _boom(), 4 * 4 * beat, 0.3)
+
+    # Круговая реверберация: экспоненциально гаснущий шум 2.4 с, свёртка по кругу длиной петли
+    rng = np.random.default_rng(11)
+    ir_n = int(SR * 2.4)
+    ir = rng.standard_normal((ir_n, 2)) * np.exp(-np.arange(ir_n) / SR * 3.2)[:, None]
+    ir = np.stack([_lp(ir[:, c], 5000) for c in range(2)], axis=1)
+    wet = np.stack([np.fft.irfft(np.fft.rfft(wet_src[:, c], total) * np.fft.rfft(ir[:, c], total), total)
+                    for c in range(2)], axis=1)
+    wet *= np.abs(wet_src).max() / (np.abs(wet).max() + 1e-9) * 0.9
+    out = dry + wet_src * 0.75 + wet
+    out = np.tanh(out * 1.2)
+    out /= np.abs(out).max() + 1e-9
+    return out * 0.8
 
 
 def synth_track(kind: str) -> np.ndarray:
     """8 тактов, закольцовываются без щелчка."""
+    if kind == "cinema":
+        return _synth_cinema()
     bpm = TRACKS[kind][1]
     beat = 60 / bpm
     bars = 8

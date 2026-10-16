@@ -30,6 +30,8 @@ export const CAPTION_STYLES = [
   { id: "news", name: "Новости" },
   { id: "sketch", name: "Скетч" },
   { id: "terminal", name: "Терминал" },
+  // Стиль монтажа «Кино» ставит его сам; выбрать можно и отдельно
+  { id: "cinema", name: "Кино" },
 ] as const;
 
 export type CaptionStyleId = (typeof CAPTION_STYLES)[number]["id"];

@@ -17,7 +17,7 @@ import re
 from audio_fx import _n
 from emoji_map import emoji_for
 
-PLAN_VERSION = 4  # поменялась логика — старые проекты пересчитывают план
+PLAN_VERSION = 5  # поменялась логика — старые проекты пересчитывают план (5: подписи цифр и цитаты для «Кино»)
 
 SHOT_ZOOM = (1.0, 1.12)
 PUSH = 0.035  # медленный наезд внутри плана
@@ -84,6 +84,105 @@ def split_sentences(words: list[dict]) -> list[list[dict]]:
     return out
 
 
+# ——— «Кино»: крупные суммы и цифры, черно-белая цитата ———
+MULT = [(re.compile(r"тыс\w*|thousands?"), 1e3), (re.compile(r"миллион\w*|млн|millions?"), 1e6),
+        (re.compile(r"миллиард\w*|млрд|billions?"), 1e9)]
+# Буква прямо в слове с числом: «30k», «2м» (отдельное «к» после числа — предлог, не тысячи)
+SUFFIX = {"k": 1e3, "к": 1e3, "m": 1e6, "м": 1e6, "mm": 1e6, "b": 1e9, "bn": 1e9}
+CUR = [(re.compile(r"доллар\w*|dollars?|бакс\w*|\$"), "$", True), (re.compile(r"рубл\w*|руб|₽"), " ₽", False),
+       (re.compile(r"евро|euros?|€"), " €", False), (re.compile(r"процент\w*|percent|%"), "%", False)]
+
+
+def _num(text: str) -> float | None:
+    s = text.replace(" ", "").replace(" ", "")
+    m = re.search(r"\d+(?:[.,]\d+)*", s)
+    if not m:
+        return None
+    raw = m.group(0)
+    # «30,000» и «30.000» — тысячи; «1,5» и «2.5» — дробь
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", raw):
+        return float(re.sub(r"[.,]", "", raw))
+    return float(raw.replace(",", "."))
+
+
+def _fmt(v: float, ru: bool = True) -> str:
+    if v >= 1e9 and v % 1e8 == 0 or v >= 1e10:
+        return f"{v / 1e9:g}".replace(".", ",") + " МЛРД" if ru else f"{v / 1e9:g}B"
+    if v >= 1e6 and v % 1e5 == 0 or v >= 1e7:
+        return f"{v / 1e6:g}".replace(".", ",") + " МЛН" if ru else f"{v / 1e6:g}M"
+    if v == int(v):
+        return f"{int(v):,}".replace(",", " " if ru else ",")  # 30 000 или 30,000 (тонкого пробела в шрифте Oswald нет)
+    return f"{v:g}".replace(".", ",") if ru else f"{v:g}"
+
+
+def money_label(words: list[dict], i: int) -> str | None:
+    """Подпись для крупной цифры в «Кино»: «$30 000», «1,5 МЛН ₽», «50%». Берём число из слова i и единицы
+    из следующих двух слов (и знак валюты в самом слове). Мелкие числа без валюты («2 раза») — не событие."""
+    v = _num(words[i]["text"])
+    if v is None:
+        return None
+    unit, pre, mult = "", False, 1.0
+
+    def take_unit(t: str) -> bool:
+        nonlocal unit, pre
+        for rx, sym, before in CUR:
+            if not unit and (rx.fullmatch(t) or t == sym.strip()):
+                unit, pre = sym, before
+                return True
+        return False
+
+    # Само слово: «$30k», «30к», «50%», «1,5млн»
+    for t in re.sub(r"[\d., ]+", " ", words[i]["text"].lower()).replace("$", " $ ").replace("%", " % ").split():
+        t = t.strip("«»\"'()!?;:")
+        if t in SUFFIX and mult == 1.0:
+            mult = SUFFIX[t]
+        elif any(rx.fullmatch(t) for rx, _ in MULT) and mult == 1.0:
+            mult = next(m for rx, m in MULT if rx.fullmatch(t))
+        else:
+            take_unit(t)
+    # Следом — только единицы подряд: «30 тысяч долларов»; на первом обычном слове стоп.
+    # «30 000» распознавание часто пишет двумя словами — тройку цифр подклеиваем к числу
+    k = i + 1
+    while k < len(words) and re.fullmatch(r"\d{3}[.,]?", words[k]["text"]) and mult == 1.0:
+        v = v * 1000 + float(words[k]["text"].rstrip(".,"))
+        k += 1
+    for k in range(k, min(k + 2, len(words))):
+        t = _n(words[k]["text"])
+        hit = next((m for rx, m in MULT if rx.fullmatch(t)), None)
+        if hit and mult == 1.0:
+            mult = hit
+        elif not take_unit(t):
+            break
+    v *= mult
+    # Голое число без валюты и «тысяч» — обычно не событие («1022-й», «300 человек»): только очень крупное
+    if not unit and mult == 1.0 and v < 10_000:
+        return None
+    ru = any(re.search(r"[а-яё]", w["text"].lower()) for w in words)  # язык фразы: «1,5 МЛН» или «1.5M»
+    s = _fmt(v, ru)
+    return f"{unit}{s}" if pre else f"{s}{unit}"
+
+
+def quote_score(sent: list[dict], pause_after: float = 0.0) -> float:
+    """Насколько предложение годится в чёрно-белую цитату «Кино»: законченная мысль средней длины с сильным словом,
+    вопросом или восклицанием, после которой говорящий замолкает. Подписи цифр и списки — не цитаты."""
+    n = len(sent)
+    dur = sent[-1]["end"] - sent[0]["start"]
+    if n < 3 or n > 16 or dur < 1.0 or dur > 6.0:
+        return 0.0
+    text = " ".join(w["text"] for w in sent)
+    score = 1.0 if 4 <= n <= 10 else 0.5
+    if pause_after >= 0.6:  # пауза после фразы — как в кино: мысль «повисает»
+        score += 0.7
+    score += max(accent_score(w["text"])[0] for w in sent) * 0.5
+    if re.search(r"[!?]\s*$", text):
+        score += 1.0
+    if any(_n(w["text"]) in ("никогда", "всегда", "главное", "просто", "never", "always") for w in sent):
+        score += 0.6
+    if any(ch.isdigit() for ch in text):
+        score -= 0.8
+    return round(score, 2)
+
+
 def cue_kind(text: str, first: bool) -> str | None:
     t = _n(text)
     if not t:
@@ -136,16 +235,30 @@ def build_plan(words: list[dict], fillers: list[bool]) -> dict:
     accents = []
     last = -99.0
     for s in sentences:
-        scored = [(accent_score(w["text"]), w) for w in s]
-        (score, tag), best = max(scored, key=lambda x: x[0][0])
+        scored = [(accent_score(w["text"]), k) for k, w in enumerate(s)]
+        (score, tag), bi = max(scored, key=lambda x: x[0][0])
+        best = s[bi]
         if score < 2.5 or best["start"] - last < ACCENT_GAP or best["start"] < 1.0:
             continue
         end = min(best["end"] + 0.9, s[-1]["end"] + 0.2)
-        accents.append({"start": round(best["start"] - ACCENT_IN - 0.02, 3), "end": round(end, 3),
-                        "score": score, "tag": tag})
+        accent = {"start": round(best["start"] - ACCENT_IN - 0.02, 3), "end": round(end, 3), "score": score, "tag": tag}
+        # «Кино»: крупная сумма или цифра поверх кадра — подпись готовим здесь, превью и движок берут её отсюда
+        label = money_label(s, bi) if tag in ("num", "money") else None
+        if label:
+            accent |= {"label": label, "at": round(best["start"], 3)}
+        accents.append(accent)
         last = best["start"]
 
-    return {"v": PLAN_VERSION, "shots": shots, "accents": accents, "cues": cues(sentences), "hookEnd": HOOK_END}
+    # «Кино»: кандидаты в чёрно-белую цитату — предложения целиком, лучшая внутри клипа выбирается при рендере
+    quotes = []
+    for k, s in enumerate(sentences):
+        gap = sentences[k + 1][0]["start"] - s[-1]["end"] if k + 1 < len(sentences) else 1.0
+        q = quote_score(s, gap)
+        if q >= 1.5:
+            quotes.append({"start": round(s[0]["start"], 3), "end": round(s[-1]["end"], 3), "score": q})
+
+    return {"v": PLAN_VERSION, "shots": shots, "accents": accents, "cues": cues(sentences), "quotes": quotes,
+            "hookEnd": HOOK_END}
 
 
 # ——— зум ———
