@@ -1,6 +1,6 @@
 import "server-only";
 import type { Providers } from "@/components/AuthForm";
-import { mailReady } from "./mail";
+import { codesOn } from "./mail";
 
 /** Какие способы входа включены — по ключам в .env.local. */
 export function getProviders(): Providers {
@@ -9,6 +9,6 @@ export function getProviders(): Providers {
     google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN && telegramBot),
     telegramBot,
-    mail: mailReady(),
+    mail: codesOn(), // коды на почту работают: вход и «Забыли пароль?» через код
   };
 }

@@ -7,6 +7,17 @@ export function mailReady() {
   return Boolean(process.env.SMTP_HOST) || !process.env.VERCEL;
 }
 
+/**
+ * Коды на почту (регистрация, вход, «Забыли пароль?»). ВРЕМЕННО ВЫКЛЮЧЕНЫ (2026-10-16): Gmail не пускает сайт
+ * в ящик (534-5.7.9), коды не доходят — владелец попросил вход по паролю без кода. Включить — true, когда
+ * письма начнут доходить (проверка: vercel logs … --query mail). Без кодов «Забыли пароль?» ведёт в поддержку
+ */
+const EMAIL_CODES = false;
+
+export function codesOn() {
+  return EMAIL_CODES && mailReady();
+}
+
 export type MailExtra = {
   /** Заголовок в карточке письма */
   title?: string;

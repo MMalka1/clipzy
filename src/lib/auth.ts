@@ -11,7 +11,7 @@ import { getLocale } from "@/i18n/server";
 import { promoFromCookie, sourceFromCookie } from "./attribution";
 import { powCaptcha } from "./captcha";
 import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
-import { mailReady, sendMail } from "./mail";
+import { codesOn, sendMail } from "./mail";
 import { engineInternal } from "./engine-token";
 import { loginCode } from "./login-code";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
@@ -62,7 +62,7 @@ async function newUserName(raw: unknown, email: unknown, fromSignUpForm: boolean
  * Требуем код, только когда письма правда уходят (на Vercel — с SMTP_HOST, локально код печатается в консоль):
  * без почты никто не смог бы ни зарегистрироваться, ни войти — тогда регистрация сразу пускает, как раньше
  */
-const codes = mailReady();
+const codes = codesOn();
 const CODE_MINUTES = 10;
 
 /**
