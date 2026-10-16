@@ -170,6 +170,12 @@
   background-color: rgb(47 91 255 / 0.05);
   box-shadow: 0 1.5px 0 var(--color-electric, #2f5bff);
 }
+/* Пальцем по строке 39px попадать неудобно — на сенсорном экране строка бланка 44px */
+@media (pointer: coarse) {
+  .pg-fill {
+    min-height: 44px;
+  }
+}
 /* выбор темы — та же строка, стрелка нарисована ручкой */
 .pg-select {
   -webkit-appearance: none;
@@ -399,6 +405,12 @@ li:nth-child(3) > .pg-ticket {
     rotate: -1deg;
   }
 }
+/* Узкий телефон: поля чека уже — пометке ручкой хватает места слева от штампа */
+@media (max-width: 379px) {
+  .pg-receipt {
+    padding-inline: 16px;
+  }
+}
 .pg-receipt::before,
 .pg-receipt::after {
   content: "";
@@ -454,6 +466,15 @@ li:nth-child(3) > .pg-ticket {
   }
   .pg-stampzone > .pg-stamp {
     right: -22px;
+  }
+}
+/* Узкий телефон: штамп чуть меньше и заходит на правое поле чека — пометка ручкой слева его не задевает */
+@media (max-width: 379px) {
+  .pg-stampzone > .pg-stamp {
+    right: -12px;
+  }
+  .pg-stampzone > .pg-stamp b {
+    font-size: 16px;
   }
 }
 .pg-stampslot {
@@ -560,6 +581,13 @@ li:nth-child(3) > .pg-ticket {
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: #17140f;
+}
+/* Узкий телефон: разрядка меньше и поля как у формы — «Пропуск · Clipzy» и «№ 9:16» встают в одну строку */
+@media (max-width: 379px) {
+  .pg-pass-head {
+    margin-inline: 20px;
+    letter-spacing: 0.1em;
+  }
 }
 .pg-pass-stub {
   position: relative;

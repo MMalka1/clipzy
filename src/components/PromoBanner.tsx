@@ -90,7 +90,7 @@ export default function PromoBanner({ variant = "bar" }: { variant?: "bar" | "fl
   const box =
     variant === "bar"
       ? "relative z-50 bg-signal text-on-signal"
-      : "fixed inset-x-3 bottom-3 z-50 rounded-xl bg-signal text-on-signal shadow-[0_18px_40px_-16px_rgba(0,0,0,0.6)] lg:left-auto lg:max-w-md";
+      : "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 rounded-xl bg-signal text-on-signal shadow-[0_18px_40px_-16px_rgba(0,0,0,0.6)] lg:left-auto lg:max-w-md";
 
   return (
     <div role="status" className={box}>
@@ -118,7 +118,7 @@ export default function PromoBanner({ variant = "bar" }: { variant?: "bar" | "fl
               type="button"
               onClick={activate}
               disabled={busy}
-              className="flex h-8 shrink-0 cursor-pointer items-center rounded-full bg-[#0b0b0b] px-3.5 text-[13px] font-semibold text-signal disabled:opacity-60"
+              className="relative flex h-8 shrink-0 cursor-pointer items-center rounded-full bg-[#0b0b0b] px-3.5 text-[13px] font-semibold text-signal before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] disabled:opacity-60"
             >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : t.activate}
             </button>
@@ -135,7 +135,8 @@ export default function PromoBanner({ variant = "bar" }: { variant?: "bar" | "fl
           onClick={close}
           aria-label={t.hide}
           title={t.hide}
-          className="-mr-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"
+          // невидимая зона нажатия — 44px, сам кружок прежний
+          className="relative -mr-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full before:absolute before:-inset-1.5 before:content-[''] hover:bg-black/10"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

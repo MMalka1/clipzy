@@ -8,6 +8,9 @@ import supportDict from "@/i18n/dict/support";
 import { SEO_SLUGS } from "@/lib/seo-pages";
 import { SUPPORT } from "@/lib/support";
 
+// До md ссылка — строка высотой 44px во всю колонку: удобно попасть пальцем. С md — прежний плотный список
+const TAP = "max-md:flex max-md:min-h-11 max-md:items-center";
+
 /** Подвал всех страниц: разделы сайта, решения (SEO-страницы), документы и контакты поддержки (их проверяет платёжный провайдер). */
 export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
   const t = supportDict[await getLocale()].footer;
@@ -50,11 +53,12 @@ export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
           </div>
           {cols.map((c) => (
             <nav key={c.title} aria-label={c.title}>
-              <h2 className="mb-3 font-mono text-[11px] uppercase tracking-wider text-faint">{c.title}</h2>
-              <ul className="space-y-2 text-dim">
+              <h2 className="mb-3 font-mono text-[11px] uppercase tracking-wider text-faint max-md:mb-1">{c.title}</h2>
+              {/* на телефоне ссылки — строки по 44px: в мелкий список пальцем не попасть */}
+              <ul className="space-y-2 text-dim max-md:space-y-0">
                 {c.links.map((l) => (
                   <li key={l.href}>
-                    <Link href={l.href} hrefLang={l.hrefLang} className="hover:text-fg">
+                    <Link href={l.href} hrefLang={l.hrefLang} className={`hover:text-fg ${TAP}`}>
                       {l.label}
                     </Link>
                   </li>
@@ -63,31 +67,31 @@ export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
             </nav>
           ))}
           <div className="min-w-0">
-            <h2 className="mb-3 font-mono text-[11px] uppercase tracking-wider text-faint">{t.help}</h2>
-            <ul className="space-y-2 text-dim">
+            <h2 className="mb-3 font-mono text-[11px] uppercase tracking-wider text-faint max-md:mb-1">{t.help}</h2>
+            <ul className="space-y-2 text-dim max-md:space-y-0">
               <li>
-                <Link href="/support" className="font-medium text-fg hover:underline">
+                <Link href="/support" className={`font-medium text-fg hover:underline ${TAP}`}>
                   {t.writeUs}
                 </Link>
               </li>
               {SUPPORT.email && (
                 <li>
-                  <a href={`mailto:${SUPPORT.email}`} className="inline-flex items-center gap-1.5 [overflow-wrap:anywhere] hover:text-fg">
-                    <Mail className="h-3.5 w-3.5" aria-hidden="true" /> {SUPPORT.email}
+                  <a href={`mailto:${SUPPORT.email}`} className={`inline-flex items-center gap-1.5 [overflow-wrap:anywhere] hover:text-fg ${TAP}`}>
+                    <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {SUPPORT.email}
                   </a>
                 </li>
               )}
               {SUPPORT.telegram && (
                 <li>
-                  <a href={`https://t.me/${SUPPORT.telegram}`} className="inline-flex items-center gap-1.5 hover:text-fg" rel="noopener">
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" /> @{SUPPORT.telegram}
+                  <a href={`https://t.me/${SUPPORT.telegram}`} className={`inline-flex items-center gap-1.5 hover:text-fg ${TAP}`} rel="noopener">
+                    <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> @{SUPPORT.telegram}
                   </a>
                 </li>
               )}
               {SUPPORT.bot && (
                 <li>
-                  <a href={`https://t.me/${SUPPORT.bot}`} className="inline-flex items-center gap-1.5 hover:text-fg" rel="noopener">
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" /> {t.bot}: @{SUPPORT.bot}
+                  <a href={`https://t.me/${SUPPORT.bot}`} className={`inline-flex items-center gap-1.5 hover:text-fg ${TAP}`} rel="noopener">
+                    <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t.bot}: @{SUPPORT.bot}
                   </a>
                 </li>
               )}

@@ -14,6 +14,9 @@ import { auth, authReady } from "@/lib/auth";
 import { cssVars } from "@/lib/cssVars";
 import { SUPPORT } from "@/lib/support";
 import SupportForm from "./SupportForm";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
+
+export const viewport = PAPER_VIEWPORT;
 
 /** Надписи «бумаги» — только декор (aria-hidden), поэтому не в словаре страницы */
 const BLANK: Record<Locale, { head: string; no: string; code: string; orForm: string }> = {

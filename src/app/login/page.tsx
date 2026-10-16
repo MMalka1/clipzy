@@ -8,6 +8,9 @@ import type { Locale } from "@/i18n/config";
 import { getLocale } from "@/i18n/server";
 import auth from "@/i18n/dict/auth";
 import { isLocalPath } from "@/lib/safe-path";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
+
+export const viewport = PAPER_VIEWPORT;
 
 /** Надписи пропуска — только декор (aria-hidden) */
 const PASS: Record<Locale, { title: string; stub: string; check: string }> = {
@@ -65,12 +68,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <Logo />
         <LangSwitch />
       </header>
-      <div className="flex flex-1 items-center justify-center px-5 py-12">
+      <div className="flex flex-1 items-center justify-center px-4 py-10 min-[380px]:px-5 sm:py-12">
         <div className="w-full max-w-sm">
-          <h1 className="text-center text-[28px] font-semibold tracking-[-0.03em]">
+          <h1 className="text-center text-[28px] font-semibold tracking-[-0.03em] max-sm:text-balance">
             {mode === "signin" ? t.welcomeBack : t.signupTitle}
           </h1>
-          <p className="mt-2 text-center text-dim">{t.sub}</p>
+          <p className="mt-2 text-center text-dim max-sm:text-balance">{t.sub}</p>
           {/* Форма входа — на пропуске: щель под шнурок, красная линия учётной карточки, корешок, пробитый
               компостером. Сама форма (AuthForm) не меняется — бумага только вокруг неё */}
           <div className="pg-pass mt-8 lg:mt-12">
@@ -82,9 +85,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
                 <LogoIcon className="h-6 w-6" />
                 {p.title}
               </span>
-              <span className="font-medium text-[#5c5549]">№ 9:16</span>
+              <span className="whitespace-nowrap font-medium text-[#5c5549]">№ 9:16</span>
             </div>
-            <div className="px-6 pb-7 pt-6">
+            <div className="px-5 pb-7 pt-6 min-[380px]:px-6">
               <AuthForm providers={getProviders()} initialMode={mode} callbackURL={next} />
             </div>
             <div className="pg-pass-stub" aria-hidden="true">

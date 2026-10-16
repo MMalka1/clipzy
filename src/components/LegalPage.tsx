@@ -71,17 +71,21 @@ export default async function LegalPage({ doc, other }: { doc: LegalDoc; other: 
         <Logo label={logoLabel} />
         <LangSwitch />
       </header>
-      <main className="flex-1 px-5 pb-24 pt-10">
+      <main className="flex-1 px-4 pb-24 pt-10 sm:px-5">
         <div className="pg-doc mx-auto max-w-3xl">
           <span className="pg-doc-under pg-doc-under-b" aria-hidden="true" />
           <span className="pg-doc-under pg-doc-under-a" aria-hidden="true" />
-          <article className="pg-doc-sheet px-6 pb-10 pt-8 sm:px-12 sm:pt-9">
+          <article className="pg-doc-sheet px-5 pb-10 pt-8 sm:px-12 sm:pt-9">
             <div className="pg-doc-head" aria-hidden="true">
               {/* слева место под скрепку */}
               <span className="pl-10 sm:pl-6">CLIPZY · {supportDict[locale].footer.docs}</span>
               <span className="hidden sm:inline">{s.copy}</span>
             </div>
-            <h1 className="text-[30px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[38px]">{doc.title}</h1>
+            {/* «конфиденциальности» — длинное слово: на телефоне кегль идёт от ширины экрана, чтобы слово
+                помещалось на листе целиком (break-word — только на случай совсем узкого экрана) */}
+            <h1 className="text-[clamp(23px,7.4vw,30px)] font-extrabold leading-tight tracking-[-0.03em] [overflow-wrap:break-word] max-sm:text-balance sm:text-[38px]">
+              {doc.title}
+            </h1>
             <p className="mt-3 font-mono text-[12.5px] tracking-[0.02em] text-faint">
               {t.edition} {LEGAL_DATE}
             </p>
@@ -119,11 +123,14 @@ export default async function LegalPage({ doc, other }: { doc: LegalDoc; other: 
               );
             })}
             {doc.outro && <p className="mt-9 border-t border-dashed border-line-strong pt-6 text-[15px] leading-relaxed text-dim">{doc.outro}</p>}
-            <p className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <Link href="/" className="text-dim hover:text-fg">
+            <p className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-sm pointer-coarse:gap-y-0">
+              <Link href="/" className="text-dim hover:text-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
                 ← {t.back}
               </Link>
-              <Link href={`/${other}`} className="text-dim hover:text-fg">
+              <Link
+                href={`/${other}`}
+                className="text-dim hover:text-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+              >
                 {supportDict[locale].footer[other]}
               </Link>
             </p>

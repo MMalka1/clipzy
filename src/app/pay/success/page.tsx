@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import LangSwitch from "@/components/LangSwitch";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 import Logo from "@/components/Logo";
 import type { Locale } from "@/i18n/config";
 import growth from "@/i18n/dict/growth";
@@ -14,6 +15,7 @@ import Receipt, { PenNote, type ReceiptMark } from "../Receipt";
 import Refresh from "./Refresh";
 
 export const metadata: Metadata = { title: "Оплата — Clipzy", robots: { index: false } };
+export const viewport = PAPER_VIEWPORT;
 
 type SessionUser = { id: string; isAnonymous?: boolean | null; plan?: string; planUntil?: Date | string | null };
 
@@ -160,7 +162,7 @@ function Shell({
         <Logo />
         <LangSwitch />
       </header>
-      <div className="mx-auto w-full max-w-xl flex-1 px-5 pb-20 pt-10">
+      <div className="mx-auto w-full max-w-xl flex-1 px-4 pb-20 pt-10 min-[380px]:px-5">
         <Receipt locale={locale} title={title} text={text} after={after} mark={mark} code={code} note={note}>
           {children}
         </Receipt>
