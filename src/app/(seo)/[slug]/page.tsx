@@ -82,7 +82,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
       </a>
 
       <header className="site-head sticky top-0 z-40">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
+        <div className="site-head-bar mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
           <Logo label={chrome.logoHome} />
           <div className="flex items-center gap-1.5 min-[380px]:gap-2">
             <LangSwitch compact className="sm:hidden" />
@@ -91,7 +91,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
             </div>
             <Link
               href="/app"
-              className="inline-flex h-11 items-center rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
+              className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
             >
               <span className="sm:hidden">{chrome.tryIt}</span>
               <span className="hidden sm:inline">{chrome.tryItLong}</span>

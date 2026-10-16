@@ -20,6 +20,7 @@ import PriceReceipt from "@/components/PriceReceipt";
 import PromoBanner from "@/components/PromoBanner";
 import RevealObserver from "@/components/RevealObserver";
 import SiteFooter from "@/components/SiteFooter";
+import SiteMenu from "@/components/SiteMenu";
 import StylePlayground from "@/components/StylePlayground";
 import TapeMarquee from "@/components/TapeMarquee";
 import UserMenu from "@/components/UserMenu";
@@ -65,9 +66,10 @@ export default async function Home() {
       <PromoBanner />
 
       <header className="site-head sticky top-0 z-40">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
+        <div className="site-head-bar mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
           <Logo label={t.logoHome} />
-          <nav aria-label={t.navMain} className="hidden items-center gap-7 text-[15px] text-dim md:flex">
+          {/* Разделы строкой — с lg: на планшете и телефоне они в меню (SiteMenu), иначе слова переносятся */}
+          <nav aria-label={t.navMain} className="hidden items-center gap-7 whitespace-nowrap text-[15px] text-dim lg:flex">
             {nav.map((n) => (
               <a key={n.href} href={n.href} className="transition-colors hover:text-fg">
                 {n.label}
@@ -75,18 +77,17 @@ export default async function Home() {
             ))}
           </nav>
           <div className="flex items-center gap-1.5 min-[380px]:gap-2">
-            {/* На узком экране — компактная кнопка с текущим языком */}
-            <LangSwitch compact className="sm:hidden" />
+            {/* На телефоне язык — в меню */}
             <div className="hidden sm:flex">
               <LangSwitch />
             </div>
-            {/* Совсем узкий телефон: «Войти» прячем — вход есть в редакторе, куда ведёт кнопка */}
+            {/* Совсем узкий телефон: «Войти» и аватарка — тоже в меню */}
             <div className="max-[379px]:hidden">
               <UserMenu compact />
             </div>
             <Link
               href="/app"
-              className="inline-flex h-11 items-center rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
+              className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
             >
               <span className="sm:hidden">{t.tryIt}</span>
               <span className="hidden sm:inline">{t.tryItLong}</span>
@@ -95,6 +96,7 @@ export default async function Home() {
         </div>
         <div className="scrub" aria-hidden="true">
           <i className="scrub-fill" />
+            <SiteMenu items={nav} labels={t.menu} navLabel={t.navMain} />
           <i className="scrub-head" />
         </div>
       </header>
