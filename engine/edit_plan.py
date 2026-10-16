@@ -106,13 +106,32 @@ def _num(text: str) -> float | None:
 
 
 def _fmt(v: float, ru: bool = True) -> str:
-    if v >= 1e9 and v % 1e8 == 0 or v >= 1e10:
-        return f"{v / 1e9:g}".replace(".", ",") + " МЛРД" if ru else f"{v / 1e9:g}B"
-    if v >= 1e6 and v % 1e5 == 0 or v >= 1e7:
-        return f"{v / 1e6:g}".replace(".", ",") + " МЛН" if ru else f"{v / 1e6:g}M"
-    if v == int(v):
-        return f"{int(v):,}".replace(",", " " if ru else ",")  # 30 000 или 30,000 (тонкого пробела в шрифте Oswald нет)
+    """30 000 / 1,5 МЛН / 2 МЛРД (или 30,000 / 1.5M / 2B). Миллионы и миллиарды — сокращённо, если хватает
+    одной цифры после запятой; иначе полностью (2 010 000). Сравнения — с допуском: 4,1 × 10⁶ во float — 4099999.99…"""
+    for scale, ru_s, en_s in ((1e9, " МЛРД", "B"), (1e6, " МЛН", "M")):
+        if v >= scale * 0.9995:
+            x = v / scale
+            if x >= 10 or abs(x * 10 - round(x * 10)) < 1e-6:
+                s = f"{round(x, 1):g}"
+                return s.replace(".", ",") + ru_s if ru else s + en_s
+    v = round(v, 2)
+    if abs(v - round(v)) < 1e-6:
+        return f"{int(round(v)):,}".replace(",", " " if ru else ",")  # 30 000 или 30,000 (тонкого пробела в шрифте Oswald нет)
     return f"{v:g}".replace(".", ",") if ru else f"{v:g}"
+
+
+def localize_label(label: str, ru: bool) -> str:
+    """Подпись суммы — на языке субтитров клипа (перевод: «1,5 МЛН ₽» → «1.5M ₽» и обратно). Та же функция — в превью"""
+    has_ru = bool(re.search(r"[А-ЯЁ]", label)) or bool(re.search(r"\d \d{3}", label)) or bool(re.search(r"\d,\d(?!\d{2})", label))
+    if ru == has_ru or not re.search(r"\d", label):
+        return label
+    if ru:  # en → ru: 1.5M → 1,5 МЛН; 30,000 → 30 000
+        out = re.sub(r"(\d),(\d{3})", r"\1 \2", label)
+        out = re.sub(r"(\d)\.(\d)", r"\1,\2", out)
+        return out.replace("B", " МЛРД").replace("M", " МЛН")
+    out = re.sub(r"(\d) (\d{3})", r"\1,\2", label)  # ru → en: 30 000 → 30,000; 1,5 МЛН → 1.5M
+    out = re.sub(r"(\d),(\d)(?!\d{2})", r"\1.\2", out)
+    return out.replace(" МЛРД", "B").replace(" МЛН", "M")
 
 
 def money_label(words: list[dict], i: int) -> str | None:
@@ -121,6 +140,9 @@ def money_label(words: list[dict], i: int) -> str | None:
     v = _num(words[i]["text"])
     if v is None:
         return None
+    # Диапазон в одном слове: «30-40%», «2–3»
+    rng = re.search(r"\d\s*[-–—]\s*(\d+(?:[.,]\d+)?)", words[i]["text"])
+    v2 = _num(rng.group(1)) if rng else None
     unit, pre, mult = "", False, 1.0
 
     def take_unit(t: str) -> bool:
@@ -159,6 +181,8 @@ def money_label(words: list[dict], i: int) -> str | None:
         return None
     ru = any(re.search(r"[а-яё]", w["text"].lower()) for w in words)  # язык фразы: «1,5 МЛН» или «1.5M»
     s = _fmt(v, ru)
+    if v2 is not None and v2 * mult > v:
+        s = f"{s}–{_fmt(v2 * mult, ru)}"
     return f"{unit}{s}" if pre else f"{s}{unit}"
 
 
@@ -242,10 +266,15 @@ def build_plan(words: list[dict], fillers: list[bool]) -> dict:
             continue
         end = min(best["end"] + 0.9, s[-1]["end"] + 0.2)
         accent = {"start": round(best["start"] - ACCENT_IN - 0.02, 3), "end": round(end, 3), "score": score, "tag": tag}
-        # «Кино»: крупная сумма или цифра поверх кадра — подпись готовим здесь, превью и движок берут её отсюда
-        label = money_label(s, bi) if tag in ("num", "money") else None
-        if label:
-            accent |= {"label": label, "at": round(best["start"], 3)}
+        # «Кино»: крупная сумма или цифра поверх кадра — подпись готовим здесь, превью и движок берут её отсюда.
+        # Сильнейшим словом часто оказывается «заработал» или «долларов», а не само число — ищем число по фразе:
+        # сначала само слово, потом остальные по порядку
+        if tag in ("num", "money"):
+            for k in [bi] + [k for k in range(len(s)) if k != bi]:
+                label = money_label(s, k) if any(ch.isdigit() for ch in s[k]["text"]) else None
+                if label:
+                    accent |= {"label": label, "at": round(s[k]["start"], 3)}
+                    break
         accents.append(accent)
         last = best["start"]
 

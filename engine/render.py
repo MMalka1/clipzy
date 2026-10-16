@@ -502,21 +502,25 @@ def cinema_quote(plan: dict | None, start: float, end: float, cuts) -> dict | No
     best = None
     lo = start + max(3.5, (end - start) * 0.3)
     for q in (plan or {}).get("quotes", []):
-        if q["start"] < lo or q["end"] > end - 1.0 or any(a < q["end"] and q["start"] < b for a, b in cuts):
+        # Цитата может быть и последней фразой клипа (нейросеть часто выбирает вывод в конце) — тогда клип
+        # уходит в темноту на чёрно-белом кадре
+        if q["start"] < lo or q["end"] > end + 0.05 or any(a < q["end"] and q["start"] < b for a, b in cuts):
             continue
         if best is None or (q["score"], q["start"]) > (best["score"], best["start"]):
             best = q
     return best if best and best["score"] >= 1.7 else None
 
 
-def cinema_callouts(plan: dict | None, start: float, end: float, cuts, hook: bool) -> list[dict]:
-    """Крупные суммы «Кино»: акценты с подписью (label) внутри клипа — не в хуке, не чаще раза в 3.5 с, до трёх."""
+def cinema_callouts(plan: dict | None, start: float, end: float, cuts, hook: bool, clip_time=None) -> list[dict]:
+    """Крупные суммы «Кино»: акценты с подписью (label) внутри клипа — не в хуке, не чаще раза в 3.5 с, до трёх.
+    clip_time — время исходника → время клипа (без пауз): хук стоит первые 3.2 с готового клипа, а не исходника"""
+    clip_time = clip_time or (lambda t: t - start)
     out, last = [], -99.0
     for a in sorted((plan or {}).get("accents", []), key=lambda a: a.get("at", a["start"])):
         at = a.get("at")
         if not a.get("label") or at is None:
             continue
-        if at < start + (3.2 if hook else 0.8) or at > end - 1.2 or any(c0 <= at <= c1 for c0, c1 in cuts):
+        if at < start or clip_time(at) < (3.2 if hook else 0.8) or at > end - 1.2 or any(c0 <= at <= c1 for c0, c1 in cuts):
             continue
         if at - last < CALLOUT_GAP:
             continue
@@ -874,13 +878,22 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         if req.get("faceY") is not None and not split:
             face_c = ((OH - fg_h) / 2 + (float(req["faceY"]) * sh - cy) / ch * fg_h) / OH
         cy_c = callout_center(face_c, opts["center_y"])
-        for k, a in enumerate(cinema_callouts(plan, start, end, cuts, bool(req.get("hook")))):
+        # Подпись — на языке субтитров (экспорт перевода: «1,5 МЛН ₽» → «1.5M ₽»)
+        ru_caps = any(re.search(r"[а-яё]", w["text"].lower()) for ph in phrases for w in ph["words"])
+        chosen = cinema_callouts(plan, start, end, cuts, bool(req.get("hook")), lambda t: map_time(t, intervals))
+        for k, a in enumerate(chosen):
             pattern = os.path.join(workdir, f"callout{k}_%03d.png")
-            n_fr, strip_h = render_callout_frames(a["label"], (OW, OH), pattern)
-            inputs += ["-framerate", "30", "-i", pattern]
-            at = map_time(a["at"], intervals) + tc - CALLOUT_LEAD
-            callouts.append((idx, max(at, 0.0), int(cy_c * OH - strip_h / 2)))
-            idx += 1
+            n_fr, strip_h = render_callout_frames(edit_plan.localize_label(a["label"], ru_caps), (OW, OH), pattern)
+            y0 = int(cy_c * OH - strip_h / 2)
+            ca = map_time(a["at"], intervals)
+            # В тизере — тоже, если сумма попала в его кусок (как субтитры и надписи: тизер повторяет клип)
+            starts = [ca + tc - CALLOUT_LEAD]
+            if replay and replay[0] <= ca < replay[0] + replay[1]:
+                starts.append(ca - replay[0] - CALLOUT_LEAD)
+            for at in starts:
+                inputs += ["-framerate", "30", "-i", pattern]
+                callouts.append((idx, max(at, 0.0), y0))
+                idx += 1
     # Водяной знак: во Free всегда, на платных — если сами добавили (кнопка в редакторе)
     if req.get("watermark", True) or req.get("badge"):
         inputs += ["-i", WM_MARK]
@@ -1018,8 +1031,10 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         # Цвет «Кино» — только видео (до субтитров); цитата — чёрно-белая, со сдвигом на тизер
         grade = CINEMA_GRADE
         if quote:
-            qa, qb = map_time(quote["start"] - 0.1, intervals) + tc, map_time(quote["end"] + 0.35, intervals) + tc
-            grade += f",hue=s=0:enable='between(t,{qa:.3f},{qb:.3f})'"
+            wins = overlay_windows({"start": quote["start"] - 0.1, "end": quote["end"] + 0.35}, start, end,
+                                   tuple(intervals), replay)
+            if wins:
+                grade += ",hue=s=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in wins) + "'"
         f.append(f"[{last}]{grade},{CINEMA_GRAIN}[vgr]")
         last = "vgr"
 
@@ -1050,12 +1065,6 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                  f"setpts=PTS+{flash_at - FLASH_IN:.4f}/TB[flash]")
         f.append(f"[{last}][flash]overlay=0:0:eof_action=pass[vfl]")
         last = "vfl"
-    if cinema:
-        # Из темноты в начале и в темноту в конце — как в кино (до ускорения: в шкале собранного ролика)
-        whole = tc + total
-        f.append(f"[{last}]fade=t=in:st=0:d={CINEMA_FADE_IN},"
-                 f"fade=t=out:st={max(whole - CINEMA_FADE_OUT, 0):.3f}:d={CINEMA_FADE_OUT}[vfd]")
-        last = "vfd"
     if req.get("progressBar"):
         # Полоса прогресса — жёлтая лента во всю ширину, которая выезжает слева: x = −W, пока клип не начался,
         # и 0 к его концу (как progress в превью). Не drawbox: у него t в выражениях — толщина рамки, а времени нет,
@@ -1063,6 +1072,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         f.append(f"color=c=0xFFD60A@0.95:s={OW}x14:r=30:d={tc + total:.3f},format=rgba[bar]")
         f.append(f"[{last}][bar]overlay=x='W*((t-{tc:.3f})/{total:.3f}-1)':y=H-14:eof_action=pass[vp]")
         last = "vp"
+    if cinema:
+        # Из темноты в начале (тизера, если он есть) и в темноту в конце — всё, кроме водяного знака,
+        # и полоса прогресса тоже (до ускорения: в шкале собранного ролика)
+        whole = tc + total
+        f.append(f"[{last}]fade=t=in:st=0:d={CINEMA_FADE_IN},"
+                 f"fade=t=out:st={max(whole - CINEMA_FADE_OUT, 0):.3f}:d={CINEMA_FADE_OUT}[vfd]")
+        last = "vfd"
     # Ускорение — уже собранному ролику: кадры с метками PTS/speed (в мелкой шкале времени, чтобы метки
     # не слиплись при округлении) и снова 30 кадров в секунду
     if wm_idx is None:

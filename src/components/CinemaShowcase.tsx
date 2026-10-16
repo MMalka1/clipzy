@@ -6,24 +6,62 @@ import { ArrowRight, Clapperboard } from "lucide-react";
 import { useLocale } from "@/i18n/client";
 import cinema from "@/i18n/dict/cinema";
 import { useReducedMotion } from "@/lib/useReducedMotion";
+import { saveData } from "./saveData";
 
-const START = 52; // ручка чуть правее середины: «Кино» видно сразу
+const START = 52; // шторка чуть правее середины: «Кино» видно сразу
+const HALF_W = 576; // ширина каждой половины в ролике «рядом» (как снято | «Кино»), высота — 1024
+const HALF_H = 1024;
+const DRAG_SLOP = 8; // палец сдвинулся вбок на столько — это шторка; раньше вертикально — это прокрутка страницы
 
 /**
  * Витрина стиля монтажа «Кино» на главной: тёмный «экран» на бумажном столе. Слева — что умеет стиль, справа —
- * тот же кусок подкаста как снято и в «Кино» (собран самим движком: public/demo/cinema*.mp4), между ними шторка.
- * Тянут мышью или пальцем за любое место кадра, стрелками с клавиатуры; при первом показе шторка сама
- * проезжает туда-обратно. Оба видео идут в такт и играют, только пока блок на экране.
+ * тот же кусок подкаста как снято и в «Кино» со шторкой между ними. Оба варианта лежат в ОДНОМ ролике рядом
+ * (public/demo/cinema-compare*.mp4, «Кино» собрано самим движком из loop.mp4): холст рисует левую часть кадра
+ * из одной половины, правую — из другой. Поэтому половины совпадают кадр в кадр и качается один файл.
+ * Шторку тянут мышью, пальцем вбок (вертикальный жест — обычная прокрутка) или стрелками; при первом показе
+ * она сама проезжает туда-обратно. Ролик идёт, только пока блок на экране; без движения и при экономии трафика —
+ * стоит обложка (тот же кадр «рядом»).
  */
 export default function CinemaShowcase() {
   const t = cinema[useLocale()];
   const [pos, setPos] = useState(START);
   const [touched, setTouched] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const film = useRef<HTMLVideoElement>(null);
-  const raw = useRef<HTMLVideoElement>(null);
-  const dragging = useRef(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const poster = useRef<HTMLImageElement | null>(null);
+  const posRef = useRef(START);
+  const drag = useRef<{ id: number; x: number; y: number; on: boolean; touch: boolean } | null>(null);
   const motionOk = !useReducedMotion();
+
+  /** Кадр на холст: левее шторки — «как снято», правее — «Кино» */
+  const draw = () => {
+    const c = canvas.current?.getContext("2d");
+    const v = video.current;
+    const src = v && v.readyState >= 2 ? v : poster.current?.complete ? poster.current : null;
+    if (!c || !src) return;
+    const x = Math.round((posRef.current / 100) * HALF_W);
+    if (x > 0) c.drawImage(src, 0, 0, x, HALF_H, 0, 0, x, HALF_H);
+    if (x < HALF_W) c.drawImage(src, HALF_W + x, 0, HALF_W - x, HALF_H, x, 0, HALF_W - x, HALF_H);
+  };
+  const drawRef = useRef(draw);
+  useEffect(() => {
+    drawRef.current = draw;
+  });
+
+  // Шторка сдвинулась — перерисовать (на паузе тоже)
+  useEffect(() => {
+    posRef.current = pos;
+    drawRef.current();
+  }, [pos]);
+
+  // Обложка — сразу на холст, пока ролик не пошёл (и навсегда — без движения или при экономии трафика)
+  useEffect(() => {
+    const img = new Image();
+    img.src = t.poster;
+    poster.current = img;
+    img.onload = () => drawRef.current();
+  }, [t.poster]);
 
   // Шторка сама проезжает один раз, когда блок показался и его ещё не трогали
   useEffect(() => {
@@ -52,46 +90,57 @@ export default function CinemaShowcase() {
     };
   }, [motionOk, touched]);
 
-  // Играют, пока блок на экране; «как снято» держится за «Кино» — кадр в кадр
+  // Ролик играет, пока блок на экране; каждый новый кадр — на холст. Смена языка меняет src — всё заново
   useEffect(() => {
     const el = box.current;
-    const a = film.current;
-    const b = raw.current;
-    if (!el || !a || !b || !motionOk) return;
-    const sync = () => {
-      if (Math.abs(b.currentTime - a.currentTime) > 0.08) b.currentTime = a.currentTime;
+    const v = video.current;
+    if (!el || !v || !motionOk || saveData()) return;
+    let raf = 0;
+    const loop = () => {
+      drawRef.current();
+      raf = requestAnimationFrame(loop);
     };
     const io = new IntersectionObserver(([e]) => {
+      cancelAnimationFrame(raf);
       if (e.isIntersecting) {
-        a.play().catch(() => {});
-        b.play().catch(() => {});
+        v.play().catch(() => {});
+        raf = requestAnimationFrame(loop);
       } else {
-        a.pause();
-        b.pause();
+        v.pause();
       }
     });
     io.observe(el);
-    a.addEventListener("timeupdate", sync);
     return () => {
       io.disconnect();
-      a.removeEventListener("timeupdate", sync);
+      cancelAnimationFrame(raf);
+      v.pause();
     };
-  }, [motionOk]);
+  }, [motionOk, t.video]);
 
   const moveTo = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
     setPos(Math.min(Math.max(((clientX - r.left) / r.width) * 100, 0), 100));
   };
-  const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    dragging.current = true;
+  const begin = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current!.on = true;
     setTouched(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     moveTo(e.clientX);
   };
-  const onMove = (e: PointerEvent<HTMLDivElement>) => dragging.current && moveTo(e.clientX);
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType === "touch" };
+    if (e.pointerType !== "touch") begin(e); // мышь и перо — сразу; палец — когда понятно, что это вбок
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (d.on) return moveTo(e.clientX);
+    const dx = Math.abs(e.clientX - d.x);
+    if (d.touch && dx > DRAG_SLOP && dx > Math.abs(e.clientY - d.y)) begin(e);
+  };
   const onUp = () => {
-    dragging.current = false;
+    drag.current = null;
   };
   const onKey = (e: KeyboardEvent) => {
     const d = e.key === "ArrowLeft" ? -5 : e.key === "ArrowRight" ? 5 : e.key === "Home" ? -100 : e.key === "End" ? 100 : 0;
@@ -132,8 +181,8 @@ export default function CinemaShowcase() {
           </Link>
         </div>
 
-        {/* Экран: 9:16, слева от шторки — как снято, справа — «Кино» */}
-        <div className="mx-auto w-[min(300px,78vw)] md:w-[300px]">
+        {/* Экран 9:16: левее шторки — как снято, правее — «Кино» */}
+        <div className="mx-auto w-full max-w-[300px] md:w-[300px]">
           <div
             ref={box}
             onPointerDown={onDown}
@@ -142,28 +191,19 @@ export default function CinemaShowcase() {
             onPointerCancel={onUp}
             className="cin-screen relative aspect-[9/16] w-full cursor-ew-resize touch-pan-y select-none overflow-hidden rounded-[22px] bg-black"
           >
+            {/* Сам ролик «рядом» не показываем — его кадры рисует холст */}
             <video
-              ref={film}
+              ref={video}
               src={t.video}
-              poster={t.poster}
               muted
               loop
               playsInline
               preload="none"
-              className="absolute inset-0 h-full w-full object-cover"
+              aria-hidden="true"
+              tabIndex={-1}
+              className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
             />
-            <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
-              <video
-                ref={raw}
-                src="/demo/loop.mp4"
-                poster="/demo/loop.jpg"
-                muted
-                loop
-                playsInline
-                preload="none"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-            </div>
+            <canvas ref={canvas} width={HALF_W} height={HALF_H} aria-label={t.aria} className="absolute inset-0 h-full w-full" />
             <span className="cin-tag left-3" style={{ opacity: pos > 18 ? 1 : 0 }}>
               {t.before}
             </span>

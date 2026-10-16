@@ -34,7 +34,15 @@ import { Wordmark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import Waveform, { fakePeaks } from "@/components/Waveform";
 import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
-import { CALLOUT_LEAD, CALLOUT_LEN, CINEMA_FADE_IN, CINEMA_FADE_OUT, cinemaCallouts, cinemaQuote } from "@/lib/cinema";
+import {
+  CALLOUT_LEAD,
+  CALLOUT_LEN,
+  CINEMA_FADE_IN,
+  CINEMA_FADE_OUT,
+  cinemaCallouts,
+  cinemaQuote,
+  localizeLabel,
+} from "@/lib/cinema";
 import {
   cleanProject,
   dropProject,
@@ -1131,16 +1139,20 @@ export default function Editor() {
   /* ——— Воспроизведение: цикл по клипу, пропуск вырезанного, эффекты ——— */
   const hookOn = s.hookOn && hookText.trim().length > 0;
   const hookEnd = job?.plan?.hookEnd ?? 3.2;
-  // «Кино»: чёрно-белая цитата и крупные суммы этого клипа — та же выборка, что в движке (src/lib/cinema.ts)
+  // «Кино»: чёрно-белая цитата и крупные суммы этого клипа (или всего видео — «Экспорт видео» тоже их рисует) —
+  // та же выборка, что в движке (src/lib/cinema.ts). Хук — первые 3.2 с готового клипа, поэтому время без пауз
   const cinema = s.look === "cinema";
   const cinemaQ = useMemo(
-    () => (cinema && clip ? cinemaQuote(job?.plan, range.start, range.end, clipCuts) : null),
-    [cinema, clip, job?.plan, range.start, range.end, clipCuts],
+    () => (cinema ? cinemaQuote(job?.plan, range.start, range.end, clipCuts) : null),
+    [cinema, job?.plan, range.start, range.end, clipCuts],
   );
   const cinemaCo = useMemo(
-    () => (cinema && clip ? cinemaCallouts(job?.plan, range.start, range.end, clipCuts, hookOn) : []),
-    [cinema, clip, job?.plan, range.start, range.end, clipCuts, hookOn],
+    () => (cinema ? cinemaCallouts(job?.plan, range.start, range.end, clipCuts, hookOn, (t) => mapTime(t, intervals)) : []),
+    [cinema, job?.plan, range.start, range.end, clipCuts, hookOn, intervals],
   );
+  // Подписи сумм — на языке субтитров (перевод: «1,5 МЛН ₽» → «1.5M ₽»), как в движке
+  const capsRu = useMemo(() => captionPhrases.some((p) => p.words.some((w) => /[а-яё]/i.test(w.text))), [captionPhrases]);
+  const cinemaNow = cinemaCo.find((c) => time >= c.at - CALLOUT_LEAD && time < c.at - CALLOUT_LEAD + CALLOUT_LEN);
   const outPlan = useMemo(() => {
     const toOut = <T extends { start: number; end: number }>(items: T[]) =>
       items
@@ -2329,7 +2341,7 @@ export default function Editor() {
                       value={link}
                       onChange={(e) => setLink(e.target.value)}
                       placeholder={t.linkPlaceholder}
-                      className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
+                      className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint sm:text-[15px]"
                     />
                   </div>
                   <button
@@ -2829,10 +2841,14 @@ export default function Editor() {
                 watermark={!isPaidPlan(user?.plan, user?.anon) || s.badge}
                 look={cinema ? "cinema" : null}
                 bw={!!cinemaQ && time >= cinemaQ.start && time <= cinemaQ.end}
-                callout={cinemaCo.find((c) => time >= c.at - CALLOUT_LEAD && time < c.at - CALLOUT_LEAD + CALLOUT_LEN) ?? null}
+                callout={
+                  cinemaNow ? { label: localizeLabel(cinemaNow.label, capsRu), t: time - (cinemaNow.at - CALLOUT_LEAD) } : null
+                }
                 fade={
-                  cinema && clip && playing && outTotal > 0 // на паузе кадр не прячем в темноту
-                    ? Math.max(0, 1 - outNow / CINEMA_FADE_IN, 1 - (outTotal - outNow) / CINEMA_FADE_OUT)
+                  // Время всего ролика до ускорения: из темноты в начале тизера (если он есть), в темноту в конце —
+                  // как fade в движке. На паузе кадр не прячем в темноту
+                  cinema && playing && reelTotal > 0
+                    ? Math.max(0, 1 - (reelNow * speed) / CINEMA_FADE_IN, 1 - ((reelTotal - reelNow) * speed) / CINEMA_FADE_OUT)
                     : 0
                 }
               >
@@ -3470,7 +3486,9 @@ function TopBar({ user }: { user: EngineUser | null }) {
           <PlanBadge plan={user.plan} anon={user.anon} className="hidden sm:inline-flex" />
         )}
         <LangSwitch compact className="sm:hidden" />
-        <LangSwitch className="hidden sm:inline-flex" />
+        <div className="hidden sm:block">
+          <LangSwitch />
+        </div>
         <UserMenu compact />
       </div>
     </header>

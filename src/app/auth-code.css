@@ -275,10 +275,10 @@
 .robot {
   display: flex;
   width: 100%;
-  height: 44px;
+  min-height: 44px;
   align-items: center;
   gap: 12px;
-  padding: 0 14px;
+  padding: 8px 14px;
   border: 1px solid var(--color-line-strong);
   border-radius: 8px;
   background: var(--color-panel);
@@ -313,6 +313,11 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--color-faint);
+}
+@media (max-width: 400px) {
+  .robot-tag {
+    display: none; /* на узком экране «Проверяем, что вы не робот…» важнее подписи */
+  }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .robot.is-ok .robot-box svg {

@@ -63,32 +63,8 @@
   /* «толщина» букв вниз и мягкая тень — объём */
   filter: drop-shadow(0 0.012em 0 #6b3f00) drop-shadow(0 0.012em 0 #6b3f00) drop-shadow(0 0.012em 0 #6b3f00)
     drop-shadow(0 0.06em 0.08em rgba(0, 0, 0, 0.9));
-  animation: cin-callout 1.5s linear both;
+  /* масштаб и прозрачность — по времени клипа (calloutFrame в src/lib/cinema.ts), не CSS-анимацией */
 }
-@keyframes cin-callout {
-  0% {
-    opacity: 0;
-    transform: scale(0.55);
-  }
-  6.7% {
-    opacity: 1;
-  }
-  11.2% {
-    transform: scale(1.08);
-  }
-  16% {
-    transform: scale(1);
-  }
-  80% {
-    opacity: 1;
-    transform: scale(1.012);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.05);
-  }
-}
-
 /* Хук въезжает снизу за полсекунды (кадры hook_%03d.png в движке) */
 .cin-hook-in {
   animation: cin-hook-in 0.5s cubic-bezier(0.215, 0.61, 0.355, 1) both;
@@ -101,7 +77,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cin-callout > span,
   .cin-hook-in {
     animation: none;
   }

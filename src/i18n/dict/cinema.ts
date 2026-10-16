@@ -17,8 +17,8 @@ const ru = {
   after: "Кино",
   drag: "Тяните шторку",
   aria: "Сравнение: обычный кадр и стиль «Кино»",
-  video: "/demo/cinema.mp4",
-  poster: "/demo/cinema.jpg",
+  video: "/demo/cinema-compare.mp4",
+  poster: "/demo/cinema-compare.jpg",
 };
 
 const en: typeof ru = {
@@ -37,8 +37,8 @@ const en: typeof ru = {
   after: "Cinema",
   drag: "Drag the curtain",
   aria: "Comparison: plain shot and the Cinema look",
-  video: "/demo/cinema-en.mp4",
-  poster: "/demo/cinema-en.jpg",
+  video: "/demo/cinema-compare-en.mp4",
+  poster: "/demo/cinema-compare-en.jpg",
 };
 
 const cinema: Dict<typeof ru> = { ru, en };

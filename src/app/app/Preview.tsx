@@ -4,7 +4,7 @@ import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect
 import { Play } from "lucide-react";
 import type { Panel, Phrase } from "@/lib/engine";
 import { wordState } from "@/lib/captions";
-import { CINEMA_FILTER, calloutCenter, goldWord } from "@/lib/cinema";
+import { CINEMA_FILTER, calloutCenter, calloutFrame, goldWord } from "@/lib/cinema";
 import { useLocale } from "@/i18n/client";
 import inspector from "@/i18n/dict/inspector";
 
@@ -13,6 +13,8 @@ import inspector from "@/i18n/dict/inspector";
  * под контейнер. У всех форматов короткая сторона 1080, поэтому K одинаковый и размер текста совпадает с движком.
  */
 export const PREVIEW_W = 340;
+/** Свой масштаб у стилей «Кино» — как size в STYLES движка */
+const STYLE_SCALE: Record<string, number> = { cinema: 1.12, quote: 1.25 };
 const K = PREVIEW_W / 1080; // пиксели видео → пиксели превью
 /** Ширина превью в его координатах для кадра canvas (для расчёта масштаба в редакторе) */
 export const previewWidth = (canvas: { w: number; h: number }) => canvas.w * K;
@@ -114,8 +116,8 @@ export default function Preview({
   look?: "cinema" | null;
   /** «Кино»: сейчас чёрно-белая цитата */
   bw?: boolean;
-  /** «Кино»: крупная сумма на экране (at — её момент: по нему анимация начинается заново) */
-  callout?: { label: string; at: number } | null;
+  /** «Кино»: крупная сумма на экране; t — сколько секунд она уже на экране (кадр «выскакивания» — по нему) */
+  callout?: { label: string; t: number } | null;
   /** «Кино»: затемнение в начале и в конце клипа, 0..1 */
   fade?: number;
   /** Поверх всего кадра (вспышка «Холодного начала») */
@@ -128,6 +130,8 @@ export default function Preview({
   const [hookH, setHookH] = useState(0);
   const hasHook = Boolean(hook);
   const cinema = look === "cinema";
+  // «Кино»: у хука key={hook} — новый текст монтирует новый <p>, и следить надо уже за ним
+  const hookKey = cinema ? hook : null;
   useEffect(() => {
     const el = hookRef.current;
     if (!el) return;
@@ -140,7 +144,7 @@ export default function Preview({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasHook, cinema]);
+  }, [hasHook, cinema, hookKey]);
   // «Кино»: цвет как у движка (только видео — титры поверх остаются чистыми), цитата — чёрно-белая
   const grade: CSSProperties | undefined = cinema ? { filter: CINEMA_FILTER + (bw ? " grayscale(1)" : "") } : undefined;
   const blur = frame.w < 0.999 || frame.h < 0.999;
@@ -183,6 +187,8 @@ export default function Preview({
           playsInline
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl brightness-[0.88] saturate-[1.15]"
+          // «Кино» красит весь кадр, и размытый фон тоже (inline filter заменяет классы — повторяем их в начале)
+          style={cinema ? { filter: `blur(40px) brightness(0.88) saturate(1.15) ${grade?.filter}` } : undefined}
         />
       )}
       <div
@@ -271,7 +277,14 @@ export default function Preview({
         {phrase && (
           <div
             className={`cap cap-${style} absolute -translate-y-1/2`}
-            style={{ ...vars, top: `${captionY}%`, left: ((canvas.w - capW) / 2) * K, right: ((canvas.w - capW) / 2) * K, fontSize: size }}
+            style={{
+              ...vars,
+              top: `${captionY}%`,
+              left: ((canvas.w - capW) / 2) * K,
+              right: ((canvas.w - capW) / 2) * K,
+              // свой масштаб стиля (size в STYLES движка): inline-размер перебил бы em из CSS
+              fontSize: size * (STYLE_SCALE[style] ?? 1),
+            }}
           >
             {emoji && phrase.emoji && (
               <span className="absolute bottom-full left-1/2 mb-[0.35em] -translate-x-1/2 text-[1.15em] leading-none">
@@ -288,12 +301,19 @@ export default function Preview({
 
         {callout && (
           <div
-            key={callout.at}
             className="cin-callout"
-            style={{ top: calloutCenter(faceY, captionY) * canvas.h * K, fontSize: 190 * K }}
+            // В «пополам» лица в середине нет — сумма по центру кадра, как у движка (face_c = None)
+            style={{ top: calloutCenter(split ? null : faceY, captionY) * canvas.h * K, fontSize: 190 * K }}
             aria-hidden="true"
           >
-            <span>{callout.label}</span>
+            <span
+              style={{
+                transform: `scale(${calloutFrame(callout.t).scale})`,
+                opacity: calloutFrame(callout.t).opacity,
+              }}
+            >
+              {callout.label}
+            </span>
           </div>
         )}
 

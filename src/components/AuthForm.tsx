@@ -59,7 +59,8 @@ export function useNameCheck() {
 }
 
 const input =
-  "h-11 w-full rounded-lg border border-line-strong bg-panel px-3.5 text-[15px] outline-none transition-colors placeholder:text-faint focus:border-dim";
+  // На телефоне 16px: мельче — iOS приближает страницу при фокусе
+  "h-11 w-full rounded-lg border border-line-strong bg-panel px-3.5 text-base outline-none transition-colors placeholder:text-faint focus:border-dim sm:text-[15px]";
 
 export default function AuthForm({
   providers,
