@@ -29,8 +29,12 @@ import { getLocale } from "@/i18n/server";
 import { cssVars } from "@/lib/cssVars";
 import { appLd, faqLd } from "@/lib/structured-data";
 import { SUPPORT } from "@/lib/support";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 
-const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] sm:text-[44px]";
+export const viewport = PAPER_VIEWPORT;
+
+// max-sm:text-balance — на телефоне заголовок в две строки делится поровну, без «висящего» слова
+const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] max-sm:text-balance sm:text-[44px]";
 const CTA = "cta relative inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1";
 
 /**
@@ -92,11 +96,11 @@ export default async function Home() {
               <span className="sm:hidden">{t.tryIt}</span>
               <span className="hidden sm:inline">{t.tryItLong}</span>
             </Link>
+            <SiteMenu items={nav} labels={t.menu} navLabel={t.navMain} />
           </div>
         </div>
         <div className="scrub" aria-hidden="true">
           <i className="scrub-fill" />
-            <SiteMenu items={nav} labels={t.menu} navLabel={t.navMain} />
           <i className="scrub-head" />
         </div>
       </header>
@@ -127,7 +131,7 @@ export default async function Home() {
                 {t.hero.aside}
               </Note>
             </div>
-            <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-dim sm:text-[18px]">{t.hero.lead}</p>
+            <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.hero.lead}</p>
             <div className="mt-6 flex sm:mt-8 flex-wrap items-center gap-x-6 gap-y-3">
               <Link href="/app" className={CTA}>
                 {t.hero.cta}
@@ -141,7 +145,7 @@ export default async function Home() {
                 <ArrowDown className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
-            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim sm:mt-5 sm:gap-y-2 sm:text-[14px]">
+            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[14px] text-dim sm:mt-5 sm:gap-y-2">
               {t.hero.trust.map((x) => (
                 <li key={x} className="inline-flex items-center gap-1.5">
                   <HandCheck className="h-4 w-4 shrink-0 text-rec" />
@@ -176,7 +180,7 @@ export default async function Home() {
           <h2 data-reveal="up" className={H2}>
             <Marked text={t.beforeAfter.title} mark={t.beforeAfter.mark} />
           </h2>
-          <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim sm:text-[18px]">{t.beforeAfter.lead}</p>
+          <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.beforeAfter.lead}</p>
           <div className="mt-8">
             <BeforeAfter t={t.beforeAfter} />
           </div>
@@ -243,9 +247,9 @@ export default async function Home() {
             <h2 data-reveal="up" className={H2}>
               <Marked text={t.example.title} mark={t.example.mark} />
             </h2>
-            <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{t.example.lead}</p>
+            <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.example.lead}</p>
             <ExampleCut reel={reel(2)} t={t.example} />
-            <p className="mx-auto mt-6 max-w-3xl text-xs text-faint sm:mt-8 sm:text-sm">{t.example.footnote}</p>
+            <p className="mx-auto mt-6 max-w-3xl text-[13px] text-faint sm:mt-8 sm:text-sm">{t.example.footnote}</p>
           </div>
         </section>
 
@@ -284,11 +288,14 @@ export default async function Home() {
           <h2 data-reveal="up" className={H2}>
             <Marked text={t.pricing.title} mark={t.pricing.mark} />
           </h2>
-          <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{t.pricing.lead}</p>
+          <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.pricing.lead}</p>
           <PriceReceipt t={t.pricing} />
           <BuyPro className="mt-10 md:mt-14" />
           <div className="mt-6 text-center">
-            <Link href="/app" className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg">
+            <Link
+              href="/app"
+              className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+            >
               {t.pricing.cta}
             </Link>
           </div>

@@ -77,20 +77,23 @@ export default function FinalClap({ t }: { t: T }) {
           </div>
           <div className="clap-stick" aria-hidden="true" />
           <span className="clap-pin" aria-hidden="true" />
-          <div className="clap-body clap-slate rounded-b-[16px] px-5 pb-8 pt-6 sm:pb-10 sm:pt-7 text-[#f3eee3] shadow-[0_28px_50px_-28px_rgba(40,25,5,.7)] sm:px-12">
+          <div className="clap-body clap-slate rounded-b-[16px] px-4 pb-8 pt-6 text-[#f3eee3] shadow-[0_28px_50px_-28px_rgba(40,25,5,.7)] min-[380px]:px-5 sm:px-12 sm:pb-10 sm:pt-7">
+            {/* на узком телефоне графы уже — мел мельче, чтобы «последний» не вылезал из графы */}
             <dl className="grid grid-cols-3 border border-[#f3eee3]/25 font-mono text-[11px] uppercase tracking-wider">
               {t.slate.map(([k, v]) => (
-                <div key={k} className="border-r border-[#f3eee3]/25 px-3 py-2 last:border-r-0">
-                  <dt className="text-[#f3eee3]/60">{k}</dt>
-                  <dd className="clap-chalk mt-1 font-hand text-[20px] normal-case leading-tight tracking-normal">{v}</dd>
+                <div key={k} className="min-w-0 border-r border-[#f3eee3]/25 px-2 py-2 last:border-r-0 min-[380px]:px-3">
+                  <dt className="truncate text-[#f3eee3]/60">{k}</dt>
+                  <dd className="clap-chalk mt-1 font-hand text-[18px] normal-case leading-tight tracking-normal [overflow-wrap:anywhere] min-[380px]:text-[20px]">
+                    {v}
+                  </dd>
                 </div>
               ))}
             </dl>
-            <h2 className="mt-7 text-[32px] font-extrabold leading-[1.05] tracking-[-0.03em] sm:text-[44px]">{t.title}</h2>
-            <p className="mt-3 max-w-md text-[17px] leading-relaxed text-[#cfc6b6]">{t.text}</p>
+            <h2 className="mt-7 text-[30px] max-sm:text-balance font-extrabold leading-[1.05] tracking-[-0.03em] min-[380px]:text-[32px] sm:text-[44px]">{t.title}</h2>
+            <p className="mt-3 max-w-md text-[17px] leading-relaxed text-[#cfc6b6] max-sm:text-pretty">{t.text}</p>
             <Link
               href="/app"
-              className="cta relative mt-8 inline-flex h-13 items-center gap-2 rounded-full bg-signal px-7 text-[17px] font-semibold text-[#17140f] transition-transform hover:-rotate-1"
+              className="cta relative mt-8 inline-flex h-13 items-center gap-2 whitespace-nowrap rounded-full bg-signal px-6 text-[16px] font-semibold text-[#17140f] transition-transform hover:-rotate-1 min-[380px]:px-7 min-[380px]:text-[17px]"
             >
               {t.cta}
               <CtaIcon />

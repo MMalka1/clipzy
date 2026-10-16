@@ -147,7 +147,7 @@ export default function ExampleCut({
         </figure>
       </div>
 
-      <ul className="excut-checks mx-auto mt-8 grid max-w-3xl grid-cols-1 gap-x-10 gap-y-2 text-[14px] sm:grid-cols-2 sm:gap-y-3 sm:text-[16px] md:mt-12">
+      <ul className="excut-checks mx-auto mt-8 grid max-w-3xl grid-cols-1 gap-x-10 gap-y-2.5 text-[15px] sm:grid-cols-2 sm:gap-y-3 sm:text-[16px] md:mt-12">
         {ORDER.map((i) => (
           <li key={i} className="flex gap-3" data-on={on(i) || undefined}>
             <HandCheck className="mt-0.5 h-5 w-5 shrink-0 text-fg" />

@@ -18,8 +18,11 @@ import { getLocale } from "@/i18n/server";
 import { SEO_PAGES, SEO_SLUGS, SEO_UI, isSeoSlug } from "@/lib/seo-pages";
 import { breadcrumbLd, faqLd } from "@/lib/structured-data";
 import { SITE_URL } from "@/lib/support";
+import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 
-const H2 = "text-[28px] font-extrabold leading-[1.08] tracking-[-0.03em] sm:text-[40px]";
+export const viewport = PAPER_VIEWPORT;
+
+const H2 = "text-[28px] font-extrabold leading-[1.08] tracking-[-0.03em] max-sm:text-balance sm:text-[40px]";
 const CTA = "cta relative inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1";
 const PAPER_SHADOW = "shadow-[0_20px_40px_-26px_rgba(60,40,10,.55)]";
 // шаги «как это работает» лежат на бумаге чуть вразнобой
@@ -119,7 +122,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
               <Marked text={page.h1} mark={page.mark} />
             </h1>
             {page.intro.map((p) => (
-              <p key={p} className="mt-4 max-w-xl text-[16px] leading-relaxed text-dim sm:text-[18px]">
+              <p key={p} className="mt-4 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">
                 {p}
               </p>
             ))}
@@ -136,7 +139,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
                 <ArrowDown className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
-            <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim sm:gap-y-2 sm:text-[14px]">
+            <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[14px] text-dim sm:gap-y-2">
               {landing.ru.hero.trust.map((x) => (
                 <li key={x} className="inline-flex items-center gap-1.5">
                   <HandCheck className="h-4 w-4 shrink-0 text-rec" />
@@ -212,7 +215,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
               <h2 className={H2}>
                 <Marked text={page.table.title} mark={page.table.mark} />
               </h2>
-              {page.table.lead && <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{page.table.lead}</p>}
+              {page.table.lead && <p className="mt-3 max-w-xl text-[16px] text-dim sm:text-[17px]">{page.table.lead}</p>}
               <div className={`relative mt-8 max-w-3xl -rotate-[0.4deg] bg-panel px-6 py-5 sm:px-8 md:mt-10 ${PAPER_SHADOW}`}>
                 <span className="tape -top-3 right-10 rotate-3" aria-hidden="true" />
                 <dl>
@@ -237,7 +240,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
             <h2 className={H2}>
               <Marked text={SEO_UI.prices.title} mark={SEO_UI.prices.mark} />
             </h2>
-            <p className="mt-3 max-w-xl text-[15px] text-dim sm:text-[17px]">{pricing.lead}</p>
+            <p className="mt-3 max-w-xl text-[16px] text-dim sm:text-[17px]">{pricing.lead}</p>
             <PriceReceipt t={pricing} />
           </section>
         )}
@@ -311,7 +314,7 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </p>
-          {page.footnote && <p className="mt-6 text-xs text-faint">{page.footnote}</p>}
+          {page.footnote && <p className="mt-6 text-[13px] text-faint sm:text-xs">{page.footnote}</p>}
         </nav>
 
         {/* Финал: хлопушка с призывом */}
