@@ -324,6 +324,16 @@ const isLocalSite = () => typeof window !== "undefined" && /^(localhost|127\.0\.
 /** Какой клип скачан: начало и конец в десятых секунды — так же, как clip_key в движке. */
 const clipKey = (a: number, b: number) => `${Math.floor(a * 10 + 0.5)}-${Math.floor(b * 10 + 0.5)}`;
 
+/** Имя файла как название проекта: без расширения и подчёркиваний («GTA_6_ФАКТЫ.mp4» → «GTA 6 ФАКТЫ») */
+function projectTitle(name: string) {
+  const title = name
+    .replace(/\.(mp4|mov|webm|mkv|m4v|avi)$/i, "")
+    .replace(/_+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return title || name;
+}
+
 /** День сброса месячного лимита: «2026-11-01» → «1 ноября» (дату по Москве уже посчитал движок) */
 function resetDay(iso: string, locale: string) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -2504,7 +2514,7 @@ export default function Editor() {
                           new Date(r.created * 1000).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short" }),
                         )}
                       </span>
-                      <span className="up-card-name">{r.name}</span>
+                      <span className="up-card-name" title={r.name}>{projectTitle(r.name)}</span>
                       <span className="up-card-meta">
                         <span>{formatTime(r.duration)}</span>
                         <span className="up-card-clips">{t.clipsCount(r.clips)}</span>
@@ -2554,7 +2564,7 @@ export default function Editor() {
                 <span>{t.sheetHead}</span>
                 <span className="tabular-nums text-[#5c5549]">{t.processing(Math.round(overall * 100))}</span>
               </div>
-              <h2 className="mt-3 truncate text-xl font-bold tracking-[-0.02em]">{fileName}</h2>
+              <h2 className="mt-3 truncate text-xl font-bold tracking-[-0.02em]">{projectTitle(fileName)}</h2>
               {first && firstP === 0 && (wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
               <ol className="mt-5 space-y-3">
                 {stages.map((key, i) => {
@@ -2629,14 +2639,15 @@ export default function Editor() {
 
   return (
     <div
-      className={`flex h-dvh flex-col overflow-hidden ${phoneEdit ? "" : "max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"}`}
+      className={`studio flex h-dvh flex-col overflow-hidden ${phoneEdit ? "" : "max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"}`}
     >
+      <ThemeColor color="#2a2c30" />
       {/* «Монтаж» на телефоне: вместо шапки — «Готово» и какой клип открыт */}
       {phoneEdit && (
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 lg:hidden">
           <button
             onClick={() => setPhoneEdit(false)}
-            className="flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[14px] font-semibold text-ink"
+            className="flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[14px] font-semibold text-on-signal"
           >
             <Check className="h-4 w-4" aria-hidden="true" /> {t.focusDone}
           </button>
@@ -2655,7 +2666,7 @@ export default function Editor() {
         </Link>
         <span className="hidden h-4 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
         <Film className="hidden h-4 w-4 shrink-0 text-faint sm:block" aria-hidden="true" />
-        <span className="hidden min-w-0 truncate text-sm sm:inline">{fileName}</span>
+        <span title={fileName} className="hidden min-w-0 truncate text-sm sm:inline">{projectTitle(fileName)}</span>
         {/* Проект сохраняется сам — показываем, что правки на месте (или что ждут связи) */}
         {saveStatus !== "idle" && (
           <span
@@ -2709,7 +2720,7 @@ export default function Editor() {
           <button
             onClick={() => exportClip()}
             disabled={render?.status === "queued" || render?.status === "rendering"}
-            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-2.5 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-60 sm:px-3"
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-2.5 text-[13px] font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:opacity-60 sm:px-3"
           >
             {lockedNow ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
             <span className="sm:hidden">{lockedNow ? ta.header.unlockShort : ta.header.exportShort}</span>
@@ -2849,7 +2860,7 @@ export default function Editor() {
                         <span
                           title={t.hookScore}
                           className={`h-fit shrink-0 rounded px-1 font-mono text-[11px] ${
-                            on ? "bg-signal text-ink" : "bg-raised text-dim"
+                            on ? "bg-signal text-on-signal" : "bg-raised text-dim"
                           }`}
                         >
                           {h.score}
@@ -2919,7 +2930,7 @@ export default function Editor() {
             (высота экрана минус шапка и монтаж, но не меньше 280 px — иначе в лежачем телефоне кадр не разглядеть) */}
         <section
           aria-label={t.preview}
-          className={`order-1 flex min-h-0 flex-col items-center justify-center gap-3 bg-[#080808] p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2 ${
+          className={`order-1 flex min-h-0 flex-col items-center justify-center gap-3 studio-mat p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2 ${
             phoneEdit ? "max-lg:flex-1" : ""
           }`}
         >
@@ -3331,12 +3342,24 @@ export default function Editor() {
   );
 }
 
+/** Строка браузера (телефон, Safari) — цвета стола: в монтажной графит, на стартовом экране — крафт из PAPER_VIEWPORT */
+function ThemeColor({ color }: { color: string }) {
+  useEffect(() => {
+    const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+    const prev = metas.map((m) => m.content);
+    for (const m of metas) m.content = color;
+    return () => metas.forEach((m, i) => (m.content = prev[i]));
+  }, [color]);
+  return null;
+}
+
 /** Упёрлись в лимит тарифа (клипы во Free, видео за сутки, минуты за месяц) — объясняем и сразу предлагаем Pro или Studio. */
 function Paywall({ title, text, studio, onClose }: { title: string; text: string; studio?: boolean; onClose: () => void }) {
   const t = editor[useLocale()];
   return (
     <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm">
-      <div className="paper w-full max-w-md rounded-2xl border-2 border-fg bg-ink p-6 text-fg">
+      <div className="sheet-paper w-full max-w-md rounded-md p-6">
+        <span className="sheet-tape" aria-hidden="true" />
         <div className="flex items-start justify-between gap-4">
           <h2 className="text-xl font-extrabold leading-tight">{title}</h2>
           <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-dim hover:text-fg">
@@ -3376,7 +3399,8 @@ function ExportDialog({
       aria-label={t.exportTitle}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-line-strong bg-panel p-6">
+      <div className="sheet-paper w-full max-w-sm rounded-md p-6">
+        <span className="sheet-tape" aria-hidden="true" />
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium">
             {busy ? t.rendering : render.status === "done" ? t.done : t.failed}
@@ -3420,7 +3444,7 @@ function ExportDialog({
               href={renderFileUrl(render.id)}
               download
               onClick={() => trackGoal("download")}
-              className="mt-5 flex h-11 items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-ink transition-opacity hover:opacity-90"
+              className="mt-5 flex h-11 items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90"
             >
               <Download className="h-4 w-4" aria-hidden="true" /> {t.downloadMp4(render.duration?.toFixed(0) ?? "")}
             </a>
@@ -3533,7 +3557,8 @@ function BatchDialog({
       className="fixed inset-0 z-50 flex overflow-y-auto bg-black/70 p-5 backdrop-blur-sm"
     >
       {/* m-auto, а не items-center: на низком экране окно прокручивается целиком и верх не обрезается */}
-      <div className="m-auto w-full max-w-md rounded-2xl border border-line-strong bg-panel p-6">
+      <div className="sheet-paper m-auto w-full max-w-md rounded-md p-6">
+        <span className="sheet-tape" aria-hidden="true" />
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-lg font-medium" aria-live="polite">
             {title}
@@ -3604,7 +3629,7 @@ function BatchDialog({
                   autoFocus
                   onClick={download}
                   disabled={zip.busy}
-                  className="mt-5 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-ink transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+                  className="mt-5 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
                 >
                   {zip.busy ? (
                     <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />

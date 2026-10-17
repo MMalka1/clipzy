@@ -215,7 +215,7 @@ export default function Preview({
   }, [playing, blur, split, videoRef]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
+    <div className="studio-frame relative h-full w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
       {split ? (
         // Вторая половина (нижняя или правая) — вторая копия видео, идёт синхронно с основной
         <div className={`absolute overflow-hidden ${side ? "inset-y-0 right-0 w-1/2" : "inset-x-0 bottom-0 h-1/2"}`} style={grade}>

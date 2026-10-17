@@ -6,6 +6,9 @@ const ru = {
   login: {
     welcomeBack: "С возвращением",
     signupTitle: "Нарезайте рилсы бесплатно",
+    /** Слово заголовка под жёлтым маркером — как в заголовках на главной */
+    welcomeMark: "возвращением",
+    signupMark: "бесплатно",
     sub: "1 видео в день на Free — без карты.",
   },
   form: {
@@ -67,6 +70,8 @@ const ru = {
     title: "Сохраните результат",
     close: "Закрыть",
   },
+  /** Надписи пропуска вокруг формы (страница входа и окно в редакторе) — только декор */
+  pass: { title: "Пропуск · Clipzy", stub: "Вход в монтажную", check: "Контроль · 9:16" },
   menu: {
     logIn: "Войти",
     account: "Меню аккаунта",
@@ -130,6 +135,8 @@ const en: typeof ru = {
   login: {
     welcomeBack: "Welcome back",
     signupTitle: "Clip reels for free",
+    welcomeMark: "back",
+    signupMark: "for free",
     sub: "1 video a day on Free — no card needed.",
   },
   form: {
@@ -189,6 +196,7 @@ const en: typeof ru = {
     title: "Save your work",
     close: "Close",
   },
+  pass: { title: "Pass · Clipzy", stub: "Editing room access", check: "Checked · 9:16" },
   menu: {
     logIn: "Log in",
     account: "Account menu",

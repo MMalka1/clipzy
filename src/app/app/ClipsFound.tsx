@@ -60,13 +60,15 @@ export function ClipsFound({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/70 backdrop-blur-sm sm:items-center sm:p-5"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col rounded-t-2xl border border-line-strong bg-ink sm:rounded-2xl">
+      {/* Лист бумаги на графитовом столе редактора: под скотчем, клипы — карточки на нём */}
+      <div className="sheet-paper flex max-h-[92dvh] w-full max-w-3xl flex-col rounded-t-xl sm:rounded-md">
+        <span className="sheet-tape max-sm:hidden" aria-hidden="true" />
         <div className="flex items-start gap-3 border-b border-line p-5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15">
             <Sparkles className="h-4 w-4 text-signal" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id="clips-found-title" className="text-[19px] font-semibold leading-snug tracking-[-0.01em]">
+            <h2 id="clips-found-title" className="text-[21px] font-extrabold leading-snug tracking-[-0.02em]">
               {t.foundTitle(clips.length)}
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-dim">{t.foundHint}</p>
@@ -84,13 +86,13 @@ export function ClipsFound({
                 <button
                   ref={i === 0 ? first : undefined}
                   onClick={() => onPick(c.id)}
-                  className={`group flex h-full w-full cursor-pointer gap-3 rounded-xl border p-3.5 text-left transition-colors ${
-                    on ? "border-signal/70 bg-signal/[0.06]" : "border-line-strong hover:border-dim hover:bg-raised"
+                  className={`clip-card group flex h-full w-full cursor-pointer gap-3 rounded-lg border p-3.5 text-left ${
+                    on ? "border-signal ring-2 ring-signal/50" : "border-line hover:border-line-strong"
                   }`}
                 >
                   <span
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-[13px] font-semibold ${
-                      c.n === 1 ? "bg-signal text-on-signal" : "bg-raised text-fg"
+                      c.n === 1 ? "bg-signal text-on-signal" : "bg-fg text-ink"
                     }`}
                   >
                     {String(c.n).padStart(2, "0")}

@@ -63,13 +63,16 @@ export default function ProfileView({ usage }: { usage: UsageSummary | null }) {
 
   if (!user || user.isAnonymous) {
     return (
-      <section className="mx-auto mt-10 max-w-md rotate-[0.5deg] rounded-sm bg-panel px-7 py-9 text-center shadow-[0_20px_50px_-30px_rgba(60,40,10,0.5)]">
+      <section className="relative mx-auto mt-14 max-w-md rotate-[0.5deg] rounded-sm bg-panel px-7 pb-9 pt-10 text-center shadow-[0_1px_2px_rgba(60,40,10,0.14),0_20px_50px_-30px_rgba(60,40,10,0.5)]">
+        {/* Карточка приклеена к столу скотчем; аватарки — наклейки, ждут, кто их возьмёт */}
+        <span className="tape -top-3.5 left-1/2 -ml-12 -rotate-3" aria-hidden="true" />
         <div className="flex justify-center gap-2">
           {["cat", "podcaster", "fox"].map((id, i) => (
-            <Avatar key={id} id={id} size={56} className={i === 1 ? "-translate-y-2" : ""} />
+            <Avatar key={id} id={id} size={56} className={i === 1 ? "-translate-y-2 rotate-3" : i === 0 ? "-rotate-6" : "rotate-6"} />
           ))}
         </div>
-        <h1 className="mt-6 text-xl font-bold">{t.guestTitle}</h1>
+        <Note className="mt-2 block -rotate-2 text-[22px]">{t.guestNote}</Note>
+        <h1 className="mt-4 text-balance text-[22px] font-extrabold leading-tight tracking-[-0.02em]">{t.guestTitle}</h1>
         <p className="mt-2 text-dim">{t.guestText}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link href="/login?mode=signup" className="inline-flex h-11 items-center rounded-full bg-fg px-5 text-sm font-semibold text-ink">

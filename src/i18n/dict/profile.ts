@@ -13,6 +13,8 @@ const ru = {
   note: "это вы",
   loading: "Загружаем профиль…",
   guestTitle: "Профиль есть только у зарегистрированных",
+  /** Пометка ручкой у аватарок на карточке гостя */
+  guestNote: "аватарки ждут хозяина",
   guestText: "Зарегистрируйтесь — это бесплатно: проекты сохранятся, а в профиле можно выбрать аватарку.",
   signUp: "Зарегистрироваться",
   logIn: "Войти",
@@ -121,6 +123,7 @@ const en: typeof ru = {
   note: "that's you",
   loading: "Loading your profile…",
   guestTitle: "Profiles are for signed-up users",
+  guestNote: "these avatars need an owner",
   guestText: "Sign up — it's free: your projects stay saved, and you get to pick an avatar here.",
   signUp: "Sign up",
   logIn: "Log in",

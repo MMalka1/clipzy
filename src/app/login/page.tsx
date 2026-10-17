@@ -3,20 +3,14 @@ import AuthForm from "@/components/AuthForm";
 import LangSwitch from "@/components/LangSwitch";
 import LegalLinks from "@/components/LegalLinks";
 import Logo, { LogoIcon } from "@/components/Logo";
+import Marked from "@/components/Marked";
 import { getProviders } from "@/lib/providers";
-import type { Locale } from "@/i18n/config";
 import { getLocale } from "@/i18n/server";
 import auth from "@/i18n/dict/auth";
 import { isLocalPath } from "@/lib/safe-path";
 import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 
 export const viewport = PAPER_VIEWPORT;
-
-/** Надписи пропуска — только декор (aria-hidden) */
-const PASS: Record<Locale, { title: string; stub: string; check: string }> = {
-  ru: { title: "Пропуск · Clipzy", stub: "Вход в монтажную", check: "Контроль · 9:16" },
-  en: { title: "Pass · Clipzy", stub: "Editing room access", check: "Checked · 9:16" },
-};
 
 // Шнурок: от кольца над щелью вправо по столу, вдоль карточки вниз и за край экрана
 const STRAP = "M6 22 C 70 12, 150 8, 216 28 C 282 50, 270 160, 254 250 C 238 340, 252 432, 332 472 C 422 517, 560 500, 700 540 S 860 612, 990 604";
@@ -60,7 +54,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const mode = params.mode === "signin" ? "signin" : "signup";
   const locale = await getLocale();
   const t = auth[locale].login;
-  const p = PASS[locale];
+  const p = auth[locale].pass;
 
   return (
     <main className="paper flex min-h-dvh flex-col">
@@ -70,8 +64,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </header>
       <div className="flex flex-1 items-center justify-center px-4 py-10 min-[380px]:px-5 sm:py-12">
         <div className="w-full max-w-sm">
-          <h1 className="text-center text-[28px] font-semibold tracking-[-0.03em] max-sm:text-balance">
-            {mode === "signin" ? t.welcomeBack : t.signupTitle}
+          <h1 className="text-center text-[30px] font-extrabold leading-tight tracking-[-0.035em] max-sm:text-balance">
+            {mode === "signin" ? <Marked text={t.welcomeBack} mark={t.welcomeMark} /> : <Marked text={t.signupTitle} mark={t.signupMark} />}
           </h1>
           <p className="mt-2 text-center text-dim max-sm:text-balance">{t.sub}</p>
           {/* Форма входа — на пропуске: щель под шнурок, красная линия учётной карточки, корешок, пробитый

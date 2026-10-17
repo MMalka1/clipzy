@@ -116,33 +116,31 @@ function CinemaPreset({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
               },
         )
       }
-      className={`cin-card relative mb-4 block w-full cursor-pointer overflow-hidden rounded-xl border text-left transition-[border-color,box-shadow] ${
-        on ? "border-[#ffb800] shadow-[0_0_0_1px_#ffb800,0_8px_30px_-12px_rgba(255,184,0,0.55)]" : "border-line hover:border-line-strong"
-      }`}
+      className={`cin-ticket ${on ? "is-on" : ""}`}
     >
-      <span className="cin-card-bg" aria-hidden="true" />
-      <span className="relative flex items-start gap-3 p-3.5">
-        <Clapperboard className="mt-0.5 h-5 w-5 shrink-0 text-[#ffb800]" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className="font-[family-name:var(--font-oswald)] text-[20px] font-bold uppercase leading-none tracking-wide text-white">
-              {t.title}
-            </span>
-            {!on && (
-              <span className="rounded-full bg-[#ffb800] px-1.5 py-[3px] text-[9px] font-bold uppercase leading-none tracking-wider text-black">
-                {t.new}
-              </span>
-            )}
+      {/* Билет в кино: корешок с хлопушкой и местом «ряд 9 · место 16» (9:16), включили — пробит компостером */}
+      <span className="cin-ticket-stub" aria-hidden="true">
+        <Clapperboard className="h-[18px] w-[18px] text-[#17140f]" strokeWidth={2.2} />
+        <span className="cin-ticket-seat">{t.seat}</span>
+        <svg viewBox="0 0 16 18" className="cin-ticket-punch" fill="none">
+          <path d="M2.2 1.6 L14.6 9 L2.2 16.4 Z" fill="#2a2c30" stroke="#2a2c30" strokeWidth={1.6} strokeLinejoin="round" />
+          <path d="M2.6 2.6 L13.4 9" stroke="rgba(0,0,0,0.55)" strokeWidth={1.4} strokeLinecap="round" />
+        </svg>
+      </span>
+      <span className="cin-ticket-body">
+        <span className="flex items-center justify-between gap-2">
+          <span className="cin-ticket-kicker" aria-hidden="true">
+            {t.ticket}
           </span>
-          <span className="mt-1.5 block text-[12px] leading-snug text-white/70">{t.text}</span>
+          {!on && <span className="cin-ticket-new">{t.new}</span>}
         </span>
-        <span
-          className={`mt-0.5 flex h-7 shrink-0 items-center rounded-full px-3 text-[12px] font-semibold ${
-            on ? "bg-[#ffb800] text-black" : "bg-white/10 text-white/85"
-          }`}
-        >
-          {on ? t.on : t.off}
+        <span className="mt-1.5 flex items-center justify-between gap-2">
+          <span className="font-[family-name:var(--font-oswald)] text-[24px] font-bold uppercase leading-none tracking-wide">
+            {t.title}
+          </span>
+          <span className="cin-ticket-btn">{on ? `✓ ${t.on}` : t.off}</span>
         </span>
+        <span className="mt-2 block text-[12px] leading-snug text-[#5c5549]">{t.text}</span>
       </span>
     </button>
   );
@@ -226,7 +224,9 @@ export default function Inspector({
           </p>
         </Panel>
       )}
-      <CinemaPreset s={s} set={set} />
+      <div className="border-b border-line px-4 py-5">
+        <CinemaPreset s={s} set={set} />
+      </div>
 
       <Panel title={t.style}>
         <div className="grid grid-cols-3 gap-1.5">

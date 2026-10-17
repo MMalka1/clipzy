@@ -10,6 +10,7 @@
 @import "./paper-features.css";
 @import "./paper-final.css";
 @import "./paper-pages.css";
+@import "./studio.css";
 @import "./caption-styles-extra.css";
 @import "./auth-code.css";
 
@@ -1185,26 +1186,21 @@ li:last-child > .mnav-link {
 
 /* ——— «А руками было бы так»: красная ручка вычёркивает рутину ——— */
 .strike {
-  position: relative;
-}
-.strike::after {
-  content: "";
-  position: absolute;
-  left: -2px;
-  right: -2px;
-  top: 55%;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--color-rec);
-  transform: rotate(-1.5deg);
-  transform-origin: left;
+  /* Линия ручкой — фоном строки, а не ::after: у пункта в две строки ::after ложился между строками.
+     box-decoration-break: clone — своя линия на каждой строке. Линия чуть кривая и уходит вверх, как от руки */
+  padding-inline: 2px;
+  margin-inline: -2px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'><path d='M0.5 5.6 C 22 5.2, 48 4.4, 70 3.6 S 92 2.6, 99.5 2.2' fill='none' stroke='%23b8361a' stroke-width='2.1' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>")
+    no-repeat 0 62% / 100% 8px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .strike::after {
-    transition: transform 0.32s var(--ease-out) calc(700ms + var(--n) * 220ms);
+  .strike {
+    transition: background-size 0.32s var(--ease-out) calc(700ms + var(--n) * 220ms);
   }
-  .motion [data-reveal]:not([data-shown]) .strike::after {
-    transform: rotate(-1.5deg) scaleX(0);
+  .motion [data-reveal]:not([data-shown]) .strike {
+    background-size: 0% 8px;
   }
 }
 

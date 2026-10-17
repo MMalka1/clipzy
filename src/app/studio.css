@@ -1,0 +1,256 @@
+/* Бумажный стол монтажёра: studio — сам редактор («монтажная»).
+   Работают на графитовом столе (как полоса «Что умеет» на главной): видео лучше смотрится на тёмном, а цвета —
+   те же, что у сайта: графит, молоко, пепел, жёлтый маркер. Посередине — режущий коврик с разметкой, на нём кадр.
+   Окна поверх (готовые клипы, экспорт, оплата) — листы бумаги на этом столе: .sheet-paper; вход — пропуск
+   (.pg-pass из paper-pages.css) с цветами бумаги .paper-tokens.
+   Меняем только токены — компоненты подстраиваются сами */
+
+.studio {
+  --color-ink: #2a2c30;
+  --color-panel: #303237;
+  --color-raised: #383b41;
+  --color-hover: #3f4249;
+  --color-fg: #f7f3ea;
+  --color-dim: #b3b0a8;
+  --color-faint: #9c9991; /* 5:1 на графите — мелкие подписи читаются */
+  --color-line: rgba(247, 243, 234, 0.1);
+  --color-line-strong: rgba(247, 243, 234, 0.2);
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.045 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"),
+    #2a2c30;
+  color: var(--color-fg);
+}
+body:has(.studio) {
+  background: #2a2c30;
+}
+
+/* Режущий коврик под кадром: сетка 1 см и 5 см пепельным, по краям чуть темнее — кадр лежит в пятне света.
+   Сетка привязана к центру: кадр всегда стоит ровно на разметке */
+.studio-mat {
+  background-color: #222428;
+  background-image:
+    radial-gradient(ellipse 70% 60% at 50% 48%, transparent 30%, rgba(0, 0, 0, 0.32) 100%),
+    linear-gradient(90deg, rgba(174, 171, 163, 0.075) 1px, transparent 1px),
+    linear-gradient(rgba(174, 171, 163, 0.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(174, 171, 163, 0.035) 1px, transparent 1px),
+    linear-gradient(rgba(174, 171, 163, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 190px 190px, 190px 190px, 38px 38px, 38px 38px;
+  background-position: center;
+}
+/* кадр лежит на коврике: мягкая тень под ним */
+.studio-mat .studio-frame {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    0 24px 48px -18px rgba(0, 0, 0, 0.7);
+}
+
+/* ═══════════ Лист бумаги поверх монтажной ═══════════
+   Цвета «Бумаги» (как .paper в globals.css), молочный лист с зерном и тенью на стол. Без .paper целиком:
+   его зерно — fixed-слой на весь экран, а окно лежит под backdrop-filter и растянуло бы его на всю подложку */
+.sheet-paper,
+.paper-tokens {
+  --color-ink: #f3eee3;
+  --color-panel: #fffdf8;
+  --color-raised: #ebe4d6;
+  --color-hover: #e4dccc;
+  --color-line: #dbd2c1;
+  --color-line-strong: #c7bca8;
+  --color-fg: #17140f;
+  --color-dim: #5c5549;
+  --color-faint: #6f675b;
+  --color-rec: #b8361a;
+  color: var(--color-fg);
+}
+.sheet-paper {
+  position: relative;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.38  0 0 0 0 0.28  0 0 0 0.16 0'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>"),
+    linear-gradient(170deg, #fbf8f1 0%, #f6f1e6 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 2px 3px rgba(0, 0, 0, 0.3),
+    0 30px 70px -24px rgba(0, 0, 0, 0.75);
+}
+.sheet-paper :focus-visible,
+.paper-tokens :focus-visible {
+  outline: 3px solid var(--color-electric);
+  outline-offset: 3px;
+}
+/* жёлтый текст на молочной бумаге не читается — значки и пометки «жёлтым» становятся охрой */
+.sheet-paper .text-signal,
+.paper-tokens .text-signal {
+  color: #8f6b00;
+}
+/* Полоска скотча сверху листа — держит его на столе */
+.sheet-tape {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  width: 104px;
+  height: 24px;
+  margin-left: -52px;
+  rotate: -2deg;
+  background: linear-gradient(180deg, rgba(246, 238, 214, 0.86), rgba(233, 222, 192, 0.8));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  clip-path: polygon(2% 0, 98% 4%, 100% 22%, 97% 40%, 100% 60%, 97% 80%, 99% 100%, 1% 96%, 3% 76%, 0 56%, 3% 36%, 0 16%);
+  pointer-events: none;
+}
+
+/* Список готовых клипов — карточки на листе: белый картон, номер — как наклейка */
+.clip-card {
+  background: #fffdf8;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.14),
+    0 6px 14px -10px rgba(60, 40, 10, 0.4);
+  transition:
+    translate 0.2s var(--ease-out, ease),
+    box-shadow 0.2s var(--ease-out, ease),
+    border-color 0.2s;
+}
+.clip-card:hover {
+  translate: 0 -2px;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.14),
+    0 12px 22px -12px rgba(60, 40, 10, 0.5);
+}
+
+/* ═══════════ «Кино» — билет в кино ═══════════
+   Молочный картон, золотой корешок с хлопушкой по линии отрыва: выемки, пунктир. Включили — корешок пробит
+   компостером (треугольник «плей», сквозь дырку виден стол), кнопка становится золотой.
+   Бумага — на ::before (маска с выемками), тень — drop-shadow: повторяет форму билета */
+.cin-ticket {
+  --stub: 44px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  text-align: left;
+  color: #17140f;
+  cursor: pointer;
+  rotate: -0.8deg;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)) drop-shadow(0 10px 12px rgba(0, 0, 0, 0.3));
+  transition:
+    rotate 0.3s var(--ease-out, ease),
+    translate 0.3s var(--ease-out, ease);
+}
+.cin-ticket:hover {
+  rotate: 0deg;
+  translate: 0 -1px;
+}
+.cin-ticket::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px;
+  background:
+    repeating-linear-gradient(180deg, rgba(23, 20, 15, 0.4) 0 4px, transparent 4px 8px) calc(var(--stub) - 0.75px) 0 / 1.5px 100% no-repeat,
+    linear-gradient(90deg, #ffb800 var(--stub), transparent var(--stub)),
+    linear-gradient(168deg, #fffdf8, #f4eee0);
+  -webkit-mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  mask-composite: intersect;
+}
+.cin-ticket:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+.cin-ticket-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--stub);
+  flex-shrink: 0;
+  padding: 12px 0 10px;
+}
+/* «ряд 9 · место 16» — вдоль корешка, как на настоящем билете */
+.cin-ticket-seat {
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font: 700 8.5px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(23, 20, 15, 0.7);
+  white-space: nowrap;
+}
+/* пробит компостером: сквозь дырку — графитовый стол, по верхней кромке — тень картона */
+.cin-ticket-punch {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  width: 14px;
+  height: 16px;
+  margin-left: -6px;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.15s,
+    scale 0.25s var(--ease-spring, ease);
+}
+.cin-ticket.is-on .cin-ticket-punch {
+  opacity: 1;
+  scale: 1;
+}
+.cin-ticket.is-on .cin-ticket-seat {
+  visibility: hidden;
+}
+.cin-ticket-body {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 12px 12px 14px;
+}
+.cin-ticket-kicker {
+  display: block;
+  font: 700 9px/1.2 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+/* «Новое» — маленький красный штамп у названия */
+.cin-ticket-new {
+  display: inline-block;
+  padding: 2px 5px 1px;
+  border: 1.5px solid #b8361a;
+  border-radius: 4px;
+  font: 800 9px/1.2 var(--font-unbounded), var(--font-onest), sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #b8361a;
+  rotate: -6deg;
+  mix-blend-mode: multiply;
+}
+.cin-ticket-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #17140f;
+  color: #f7f3ea;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.2s;
+}
+.cin-ticket:hover .cin-ticket-btn {
+  background: #2e2a23;
+}
+.cin-ticket.is-on .cin-ticket-btn {
+  background: #ffb800;
+  color: #17140f;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cin-ticket,
+  .cin-ticket-punch,
+  .clip-card {
+    transition: none;
+  }
+}

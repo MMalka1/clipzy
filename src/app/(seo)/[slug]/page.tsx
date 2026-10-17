@@ -5,7 +5,7 @@ import { ArrowDown, ArrowRight } from "lucide-react";
 import CtaIcon from "@/components/CtaIcon";
 import DemoReel from "@/components/DemoReel";
 import FinalClap from "@/components/FinalClap";
-import { HandArrow, HandCheck, HandPlus, Note } from "@/components/Hand";
+import { HandArrow, HandCheck, HandPlus, Note, PaperClip } from "@/components/Hand";
 import JsonLd from "@/components/JsonLd";
 import LangSwitch from "@/components/LangSwitch";
 import Logo from "@/components/Logo";
@@ -251,9 +251,17 @@ export default async function SeoLanding({ params }: PageProps<"/[slug]">) {
             <Marked text={page.audience.title} mark={page.audience.mark} />
           </h2>
           <ul className="mt-8 grid grid-cols-1 gap-7 md:mt-10 md:grid-cols-3 md:gap-8">
-            {page.audience.items.map((a) => (
-              <li key={a.title} className="border-t-2 border-fg pt-4">
-                <h3 className="text-[18px] font-bold leading-snug">{a.title}</h3>
+            {/* Учётные карточки под скрепкой: номер и красная линия сверху, как у карточки из картотеки */}
+            {page.audience.items.map((a, i) => (
+              <li key={a.title} className={`relative bg-panel px-6 pb-6 pt-7 ${PAPER_SHADOW} ${TILT[(i + 1) % TILT.length]}`}>
+                <PaperClip className="absolute -top-5 right-8 h-14 w-5 rotate-[7deg]" />
+                <p
+                  className="border-b-[1.5px] border-[rgba(184,54,26,0.45)] pb-2 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-faint"
+                  aria-hidden="true"
+                >
+                  № {String(i + 1).padStart(2, "0")}
+                </p>
+                <h3 className="mt-3.5 text-[18px] font-bold leading-snug">{a.title}</h3>
                 <p className="mt-2 text-[15px] leading-relaxed text-dim">{a.text}</p>
               </li>
             ))}

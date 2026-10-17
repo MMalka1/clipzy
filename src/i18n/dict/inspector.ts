@@ -15,6 +15,9 @@ const ru = {
     text: "Киношный цвет, крупные титры с золотом, суммы на весь экран, вставки по смыслу, стоп-кадр на сильной фразе и своя музыка — одной кнопкой.",
     on: "Включено",
     off: "Включить",
+    /** Декор билета: надпись над названием и место вдоль корешка (9:16 — формат рилса) */
+    ticket: "Билет на сеанс",
+    seat: "Ряд 9 · место 16",
   },
   color: {
     title: "Цвет",
@@ -118,6 +121,8 @@ const en: typeof ru = {
     text: "Film-like color, bold gold titles, big on-screen numbers, cutaways that match the words, a freeze-frame on the strongest line and its own score — in one tap.",
     on: "On",
     off: "Turn on",
+    ticket: "Admit one",
+    seat: "Row 9 · seat 16",
   },
   color: {
     title: "Color",
