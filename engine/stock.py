@@ -1,8 +1,9 @@
-"""Стоковые вставки «Кино» с Pexels (бесплатная лицензия, можно в коммерческих видео, подпись не обязательна).
+"""Стоковые вставки «Кино» с Pexels или Pixabay (бесплатные лицензии, можно в коммерческих видео, подпись не обязательна).
 
-Ролик выбирает сайт (/api/stock: поиск по теме вставки, ключ PEXELS_API_KEY — только на сервере сайта), и тот же
-ролик показывает превью редактора. Движок получает в запросе рендера его номер и ссылку и только скачивает файл:
-лишь с доменов Pexels, не больше MAX_BYTES, в кэш по номеру ролика. Не скачалось — рисованная вставка (broll.py).
+Ролик выбирает сайт (/api/stock: поиск по теме вставки, ключ PEXELS_API_KEY или PIXABAY_API_KEY — только на сервере
+сайта), и тот же ролик показывает превью редактора. Движок получает в запросе рендера его номер и ссылку и только
+скачивает файл: лишь с доменов этих стоков, не больше MAX_BYTES, в кэш по стоку и номеру ролика. Не скачалось —
+рисованная вставка (broll.py).
 """
 import os
 import re
@@ -14,7 +15,7 @@ STOCK_DIR = os.path.join(HOME, "broll_stock")
 MAX_BYTES = 60 * 1024 * 1024
 CACHE_BYTES = 600 * 1024 * 1024  # кэш больше — удаляем самые давние ролики
 SKIP = 0.4  # первые кадры стока часто — проявка из чёрного: берём чуть позже
-_HOSTS = re.compile(r"^https://(videos\.pexels\.com|player\.vimeo\.com)/")
+_HOSTS = re.compile(r"^https://(videos\.pexels\.com|player\.vimeo\.com|cdn\.pixabay\.com)/")
 
 
 def _prune() -> None:
@@ -41,7 +42,9 @@ def fetch(entry: dict | None) -> str | None:
         return None
     if not _HOSTS.match(url) or vid <= 0:
         return None
-    path = os.path.join(STOCK_DIR, f"{vid}.mp4")
+    # номера у стоков свои — у Pixabay в имени файла приставка, чтобы не взять чужой ролик из кэша
+    name = f"pixabay-{vid}.mp4" if url.startswith("https://cdn.pixabay.com/") else f"{vid}.mp4"
+    path = os.path.join(STOCK_DIR, name)
     if os.path.exists(path) and os.path.getsize(path) > 0:
         os.utime(path)  # свежий — последним попадёт под чистку кэша
         return path

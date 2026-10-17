@@ -185,7 +185,7 @@ export type RenderOptions = {
   name?: string | null;
   /** Стиль монтажа: «Кино» — тёмный цвет, хук въезжает, крупные суммы, чёрно-белая цитата, затемнение (src/lib/cinema.ts) */
   look?: "cinema" | null;
-  /** «Кино»: настоящие видео для вставок — тема → ролик Pexels (тот же, что в превью; /api/stock) */
+  /** «Кино»: настоящие видео для вставок — тема → ролик со стока (тот же, что в превью; /api/stock) */
   brollStock?: Record<string, { id: number; url: string }>;
 };
 

@@ -137,7 +137,7 @@ export default function Preview({
   callout?: { label: string; t: number } | null;
   /** «Кино»: темы вставок B-roll этого клипа — их ролики грузятся заранее, чтобы вставка не мигала чёрным */
   brolls?: string[];
-  /** «Кино»: настоящие видео для вставок (тема без языка → ролик Pexels); темы, которых нет, — рисованные */
+  /** «Кино»: настоящие видео для вставок (тема без языка → ролик со стока); темы, которых нет, — рисованные */
   brollStock?: Record<string, StockClip>;
   /** «Кино»: вставка на экране; t — сколько секунд она уже идёт (время клипа) */
   broll?: { theme: string; t: number } | null;
@@ -490,7 +490,7 @@ function BrollLayer({
   canvas,
 }: {
   theme: string;
-  /** Настоящее видео (Pexels): во весь кадр с обрезкой, цвет «Кино»; движок пропускает первые 0.4 с — и мы */
+  /** Настоящее видео (Pexels, Pixabay): во весь кадр с обрезкой, цвет «Кино»; движок пропускает первые 0.4 с — и мы */
   stock: StockClip | null;
   t: number | null;
   playing: boolean;
@@ -511,7 +511,7 @@ function BrollLayer({
       } else if (!v.paused) v.pause();
     }
   });
-  const src = stock?.url ?? brollSrc(theme);
+  const src = stock ? (stock.preview ?? stock.url) : brollSrc(theme);
   return (
     <div className="pointer-events-none absolute inset-0" style={{ opacity: t == null ? 0 : brollOpacity(t) }} aria-hidden="true">
       {side && !stock && (
@@ -533,10 +533,11 @@ function BrollLayer({
         className={`absolute inset-0 h-full w-full ${side && !stock ? "object-contain" : "object-cover"}`}
         style={stock ? { filter: CINEMA_FILTER } : canvas.w === canvas.h ? { objectPosition: "50% 53%" } : undefined}
       />
-      {/* Подпись автора — только в редакторе (в готовом видео её нет: лицензия Pexels её не требует) */}
+      {/* Откуда ролик — только в редакторе (в готовом видео подписи нет: лицензии Pexels и Pixabay её не требуют) */}
       {stock && t != null && (
         <span className="absolute bottom-2 left-2 rounded bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/80">
-          {stock.user ? `${stock.user} · ` : ""}Pexels
+          {stock.user ? `${stock.user} · ` : ""}
+          {stock.source === "pixabay" ? "Pixabay" : "Pexels"}
         </span>
       )}
     </div>

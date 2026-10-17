@@ -918,7 +918,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         # Вставки B-roll: на словах по теме, каждая — своим входом (в тизере — если целиком в его куске)
         chosen_brolls = broll.cinema_brolls(phrases, start, end, cuts, bool(req.get("hook")), quote, chosen,
                                             lambda t: map_time(t, intervals), total, ru_caps)
-        # Настоящее видео для вставки (Pexels), если сайт его выбрал и оно скачалось; иначе — рисованная
+        # Настоящее видео для вставки (Pexels или Pixabay), если сайт его выбрал и оно скачалось; иначе — рисованная
         stock_map = req.get("brollStock") or {}
         for b_ in chosen_brolls:
             entry = stock_map.get(b_["theme"]) or stock_map.get(b_["theme"].removesuffix("_rub"))

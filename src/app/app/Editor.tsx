@@ -1225,7 +1225,7 @@ export default function Editor() {
     [cinema, split, cinemaQ, intervals],
   );
   const brollThemes = useMemo(() => [...new Set(cinemaBr.map((b) => b.theme))], [cinemaBr]);
-  // Настоящие видео для вставок (Pexels через /api/stock): все темы сразу — ответы в кэше CDN, и «Скачать все»
+  // Настоящие видео для вставок (Pexels или Pixabay через /api/stock): все темы сразу — ответы в кэше CDN, и «Скачать все»
   // получит ролики и для других клипов. Ключа на сервере нет — списки пустые, вставки рисованные
   const [stock, setStock] = useState<Record<string, StockClip[]>>({});
   const stockAsked = useRef(new Set<string>());

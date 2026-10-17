@@ -201,8 +201,18 @@ export function cinemaBrolls(
   return out;
 }
 
-/** Настоящее видео для вставки (Pexels, /api/stock): номер, файл и автор — для подписи в редакторе */
-export type StockClip = { id: number; url: string; width: number; height: number; page: string; user: string };
+/** Настоящее видео для вставки (Pexels или Pixabay, /api/stock): номер, файл для движка, лёгкий файл для превью,
+ *  автор и сток — для подписи в редакторе */
+export type StockClip = {
+  id: number;
+  url: string;
+  preview?: string;
+  width: number;
+  height: number;
+  page: string;
+  user: string;
+  source?: "pexels" | "pixabay";
+};
 /** Темы вставок без языка (money_rub — те же монеты): по ним ищем стоковые видео */
 export const STOCK_THEMES = ["money", "time", "growth", "work", "audience", "idea"] as const;
 export const stockTheme = (theme: string) => theme.replace(/_rub$/, "");
