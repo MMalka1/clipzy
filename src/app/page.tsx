@@ -187,7 +187,7 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* Новое: стиль монтажа «Кино» — тёмный экран на столе, шторка «как снято ↔ Кино» */}
+        {/* Новое: стиль монтажа «Кино» — ролик в фото-рамке и монтажный лист в такт ему */}
         <section data-reveal="up" className="mx-auto max-w-5xl px-5 pb-14 md:pb-24">
           <CinemaShowcase />
         </section>

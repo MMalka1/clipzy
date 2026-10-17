@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Clapperboard } from "lucide-react";
 import { useLocale } from "@/i18n/client";
 import cinema from "@/i18n/dict/cinema";
+import { cssVars } from "@/lib/cssVars";
 import { useReducedMotion } from "@/lib/useReducedMotion";
+import CtaIcon from "./CtaIcon";
+import { HandArrow, HandCheck, Note, PaperClip } from "./Hand";
+import Marked from "./Marked";
 import { saveData } from "./saveData";
 
 const HALF_W = 576; // ширина каждой половины в ролике «рядом» (как снято | «Кино»), высота — 1024
@@ -13,14 +16,25 @@ const HALF_H = 1024;
 const FADE_MS = 320; // перетекание «Как снято» ↔ «Кино»
 const POSTER_AT = 4.4; // обложка — кадр с крупной суммой
 
+const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] max-sm:text-balance sm:text-[44px]";
+const CTA = "cta relative inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1";
+
+// Обводка восковым карандашом вокруг кадра, который сейчас на экране — та же рука, что на контактном листе в шапке
+const RING = "M24 9 C 44 1, 80 2, 93 17 C 103 30, 97 55, 72 64 C 48 72, 13 67, 6 47 C 1 31, 9 15, 31 8 C 42 5, 52 5, 61 7";
+const pen = { fill: "none", strokeLinecap: "round", strokeLinejoin: "round", vectorEffect: "non-scaling-stroke" } as const;
+// Миниатюры наклеены на лист не ровно
+const TILT = [-2.2, 1.6, -1.2, 2];
+
 type Mode = "raw" | "film";
 
 /**
- * Витрина стиля монтажа «Кино» на главной — «показ в кинозале»: слева что умеет стиль, справа телефон с роликом.
+ * Витрина стиля монтажа «Кино» на главной — вещи на столе монтажёра, как остальные блоки страницы:
+ * слева ролик в белой фото-рамке под скотчем, справа отпечатанный «монтажный лист» под скрепкой.
  * Ролик «рядом» (public/demo/cinema-compare*.mp4: как снято | «Кино», собран самим движком из loop.mp4) рисует
- * холст — целиком одну половину; переключатель над телефоном плавно перетекает между ними, кадр в кадр.
- * Список приёмов идёт в такт ролику: пункт горит, пока этот приём на экране, под ним бежит полоска; нажатие
- * перематывает к нему. Ролик играет, только пока блок на экране; без движения и при экономии трафика — обложка.
+ * холст — целиком одну половину; переключатель над роликом плавно перетекает между ними, кадр в кадр.
+ * Лист идёт в такт ролику: у кадра, что сейчас на экране, — жёлтая обводка, его название закрашивается маркером
+ * по мере того, как он идёт, пройденные отмечены красной галочкой; нажатие перематывает к кадру.
+ * Ролик играет, только пока блок на экране; без движения и при экономии трафика — обложка.
  */
 export default function CinemaShowcase() {
   const t = cinema[useLocale()];
@@ -77,7 +91,7 @@ export default function CinemaShowcase() {
     return () => cancelAnimationFrame(raf);
   }, [mode, motionOk]);
 
-  // Ролик играет, пока блок на экране: каждый кадр — на холст, время — в список приёмов (10 раз в секунду хватает)
+  // Ролик играет, пока блок на экране: каждый кадр — на холст, время — в монтажный лист (10 раз в секунду хватает)
   useEffect(() => {
     const el = box.current;
     const v = video.current;
@@ -109,7 +123,7 @@ export default function CinemaShowcase() {
     };
   }, [motionOk, t.video]);
 
-  /** Нажали на приём — ролик к моменту, где он виден лучше всего (на паузе — подгружаем и показываем этот кадр) */
+  /** Нажали на кадр листа — ролик к моменту, где приём виден лучше всего (на паузе — подгружаем и показываем этот кадр) */
   const seek = (s: number) => {
     const v = video.current;
     if (!v) return;
@@ -120,69 +134,24 @@ export default function CinemaShowcase() {
   };
 
   const active = t.steps.findIndex((s) => now >= s.start && now < s.end);
+  const stamp = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
 
   return (
-    <div className="cin-show">
-      {/* карточку держит мятный скотч */}
-      <span className="tape cin-tape" style={{ left: 30, top: -13, rotate: "-4deg" }} aria-hidden="true" />
-      <span className="tape cin-tape" style={{ right: 40, bottom: -13, rotate: "3deg" }} aria-hidden="true" />
-      <div className="relative grid gap-y-8 px-5 py-9 sm:px-9 sm:py-11 md:grid-cols-[minmax(0,1fr)_300px] md:gap-x-14 md:gap-y-0 md:px-12 md:py-14">
-        <div className="min-w-0 md:col-start-1 md:row-start-1">
-          <span className="cin-badge">
-            <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
-            {t.badge}
-          </span>
-          <h2 className="mt-4 font-[family-name:var(--font-oswald)] text-[46px] font-bold uppercase leading-[0.95] tracking-tight [text-wrap:balance] sm:text-[58px] lg:text-[68px]">
-            {t.title[0]}
-            <span className="cin-mint">{t.title[1]}</span>
-          </h2>
-          <p className="mt-4 max-w-[44ch] text-[16px] leading-relaxed text-[#f3e7d3]/80 sm:text-[17px]">{t.lead}</p>
-        </div>
+    <div ref={box} className="cshow">
+      <Note className="inline-flex -rotate-2 items-center gap-2 text-rec">
+        <span aria-hidden="true" className="rec-dot inline-block h-2.5 w-2.5 rounded-full bg-rec" />
+        {t.badge}
+      </Note>
+      <h2 className={`mt-2 ${H2}`}>
+        <Marked text={t.title} mark={t.mark} />
+      </h2>
+      <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.lead}</p>
 
-        {/* Приёмы в такт ролику */}
-        <div className="min-w-0 md:col-start-1 md:row-start-2 md:mt-7">
-          <ol className="max-w-[30rem] space-y-1">
-            {t.steps.map((s, i) => {
-              const on = i === active;
-              const p = on ? Math.min(Math.max((now - s.start) / (s.end - s.start), 0), 1) : 0;
-              return (
-                <li key={s.title}>
-                  <button
-                    type="button"
-                    onClick={() => seek(s.at)}
-                    aria-label={t.stepLabel(s.title)}
-                    aria-current={on ? "step" : undefined}
-                    className={`cin-step ${on ? "is-on" : ""}`}
-                  >
-                    <span className="cin-step-time">{`0:0${Math.floor(s.start)}`}</span>
-                    <span className="min-w-0">
-                      <span className="cin-step-title">{s.title}</span>
-                      <span className="cin-step-text">{s.text}</span>
-                      <span className="cin-step-bar" aria-hidden="true">
-                        <span style={{ transform: `scaleX(${p})` }} />
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-
-        <div className="min-w-0 md:col-start-1 md:row-start-3 md:mt-8">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Link href="/app" className="cin-cta">
-              {t.cta}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <span className="text-[13px] text-[#f3e7d3]/55">{t.note}</span>
-          </div>
-        </div>
-
-        {/* Экран: переключатель вида и телефон с роликом. На телефоне — сразу под заголовком, на компьютере — справа */}
-        <div ref={box} className="relative row-start-2 mx-auto w-full max-w-[300px] self-center md:col-start-2 md:row-span-3 md:row-start-1">
-          <div role="radiogroup" aria-label={t.modeLabel} className="cin-toggle">
-            <span className="cin-toggle-thumb" style={{ transform: mode === "film" ? "translateX(100%)" : "none" }} aria-hidden="true" />
+      <div className="mt-8 grid grid-cols-1 items-start gap-x-14 gap-y-10 md:mt-12 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)] lg:grid-cols-[300px_minmax(0,1fr)]">
+        {/* Ролик: переключатель вида и фото-рамка под скотчем */}
+        <div className="mx-auto w-full max-w-[250px] sm:max-w-[280px] md:max-w-none">
+          <div role="radiogroup" aria-label={t.modeLabel} className="cshow-toggle">
+            <span className="cshow-toggle-thumb" style={{ transform: mode === "film" ? "translateX(100%)" : "none" }} aria-hidden="true" />
             {(["raw", "film"] as const).map((m) => (
               <button
                 key={m}
@@ -196,10 +165,10 @@ export default function CinemaShowcase() {
               </button>
             ))}
           </div>
-          <div className="relative mt-5">
-            {/* телефон прилеплен к картону уголком скотча */}
-            <span className="tape cin-tape" style={{ right: -26, top: 14, rotate: "38deg", width: 82 }} aria-hidden="true" />
-            <div className="cin-phone relative aspect-[9/16] w-full overflow-hidden bg-black">
+
+          <figure className="photo relative mt-6 -rotate-[1.5deg] rounded-[22px]">
+            <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
+            <div className="relative aspect-[9/16] overflow-hidden rounded-[15px] bg-black">
               {/* Сам ролик «рядом» не показываем — его кадры рисует холст */}
               <video
                 ref={video}
@@ -213,10 +182,92 @@ export default function CinemaShowcase() {
                 className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
               />
               <canvas ref={canvas} width={HALF_W} height={HALF_H} aria-hidden="true" className="absolute inset-0 h-full w-full" />
-              <span className={`cin-mode-tag ${mode === "film" ? "is-film" : ""}`} aria-hidden="true">
-                {mode === "film" ? t.film : t.raw}
+            </div>
+            <figcaption className="flex items-center justify-between gap-2 px-1.5 pt-2 font-mono text-[10px] uppercase leading-none tracking-wider text-[#5c5549]">
+              <span>{mode === "film" ? t.slate.film : t.slate.raw}</span>
+              <span aria-hidden="true">9:16</span>
+            </figcaption>
+          </figure>
+
+          <div className="mt-4 flex items-start justify-center gap-1 text-pen">
+            <HandArrow kind="down" className="h-9 w-5 shrink-0 rotate-[160deg]" />
+            <Note className="mt-2 rotate-[-3deg] text-[21px]">{t.compare}</Note>
+          </div>
+        </div>
+
+        {/* Монтажный лист: кадры в такт ролику */}
+        <div className="min-w-0">
+          <div className="cshow-sheet">
+            <PaperClip className="absolute -top-5 right-10 h-16 w-6 rotate-[8deg]" />
+            <div className="cshow-head" aria-hidden="true">
+              <span>{t.sheet}</span>
+              <span className="text-[#5c5549]">{t.sheetMeta}</span>
+            </div>
+            <div className="cshow-cols" aria-hidden="true">
+              <span>{t.cols[0]}</span>
+              <span>{t.cols[1]}</span>
+            </div>
+            <ol>
+              {t.steps.map((s, i) => {
+                const on = i === active;
+                const done = active > i;
+                const p = on ? Math.min(Math.max((now - s.start) / (s.end - s.start), 0), 1) : 0;
+                return (
+                  <li key={s.title}>
+                    <button
+                      type="button"
+                      onClick={() => seek(s.at)}
+                      aria-label={t.stepLabel(s.title)}
+                      aria-current={on ? "step" : undefined}
+                      className={`cshow-row ${on ? "is-on" : ""}`}
+                    >
+                      <span className="cshow-shot" style={{ rotate: `${TILT[i]}deg` }}>
+                        <span
+                          className="cshow-thumb"
+                          style={{ backgroundImage: `url(${t.shots})`, backgroundPosition: `${(i * 100) / 3}% 0` }}
+                        />
+                        {on && (
+                          <svg viewBox="0 0 100 70" preserveAspectRatio="none" className="cshow-ring" aria-hidden="true">
+                            <path d={RING} pathLength={1} stroke="#b89a00" strokeOpacity={0.45} strokeWidth={5} {...pen} />
+                            <path d={RING} pathLength={1} stroke="var(--color-signal)" strokeOpacity={0.92} strokeWidth={4} {...pen} />
+                          </svg>
+                        )}
+                        <span className="cshow-no">{String(i + 1).padStart(2, "0")}</span>
+                      </span>
+                      <span className="min-w-0 text-left">
+                        <span className="cshow-time">
+                          {stamp(s.start)}–{stamp(s.end)}
+                        </span>
+                        <span className="cshow-title">
+                          <span className="cshow-hl" style={cssVars({ "--p": p })}>
+                            {s.title}
+                          </span>
+                        </span>
+                        <span className="cshow-text">{s.text}</span>
+                      </span>
+                      <span className="cshow-mark" aria-hidden="true">
+                        {done && <HandCheck draw className="h-7 w-7 text-rec" />}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="cshow-foot">
+              <span>{t.editor}</span>
+              <span className="pg-stamp pg-stamp-pen cshow-stamp" aria-hidden="true">
+                <b>{t.stamp[0]}</b>
+                <small>{t.stamp[1]}</small>
               </span>
             </div>
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3 md:mt-10">
+            <Link href="/app" className={CTA}>
+              {t.cta}
+              <CtaIcon />
+            </Link>
+            <span className="max-w-[26ch] text-[13px] leading-snug text-faint">{t.note}</span>
           </div>
         </div>
       </div>

@@ -101,253 +101,282 @@
   mix-blend-mode: overlay;
 }
 
+/* ——— Витрина «Кино» на главной (CinemaShowcase): вещи на столе монтажёра, как остальные блоки страницы ———
+   Ролик — в белой фото-рамке (.photo) под скотчем, рядом отпечатанный «монтажный лист» под скрепкой: молочная
+   бумага в стопке, шапка моноширинным с красной линией, строки-кадры с наклеенными миниатюрами, штамп внизу.
+   Цвета — только страничные: чернила, жёлтый маркер и восковой карандаш, красная ручка, синие чернила пометок */
 
-
-/* ——— Витрина «Кино» на главной (CinemaShowcase): карточка из шоколадного картона на столе ———
-   Плотный тёмно-шоколадный картон с волокнами и зерном (как крафт на странице, только темнее), мятный скотч держит
-   карточку и телефон. Цвета: шоколад, крем для текста, мята для акцентов */
-.cin-show {
-  --choc: #4a2e21;
-  --cream: #f3e7d3;
-  --mint: #8fe3c1;
-  --mint-deep: #5fc79f;
-  position: relative;
-  isolation: isolate;
-  border-radius: 14px;
-  color: var(--cream);
-  background:
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='k'><feTurbulence type='fractalNoise' baseFrequency='0.035 0.22' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .95  0 0 0 0 .8  0 0 0 0 .62  0 0 0 .14 -.04'/></filter><rect width='100%' height='100%' filter='url(%23k)'/></svg>") 0 0 / 420px 420px,
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .2  0 0 0 0 .1  0 0 0 0 .05  0 0 0 .5 -.12'/></filter><rect width='100%' height='100%' filter='url(%23m)'/></svg>") 0 0 / 600px 600px,
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>") 0 0 / 160px 160px,
-    radial-gradient(110% 80% at 12% 0%, rgba(255, 228, 190, 0.1), transparent 60%),
-    linear-gradient(168deg, #5a3828 0%, var(--choc) 50%, #3e251a 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 236, 210, 0.12),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.18),
-    0 2px 2px rgba(60, 35, 15, 0.22),
-    0 22px 40px -22px rgba(60, 35, 15, 0.55);
-}
-/* перфорация по краю — как у билета, тонкой пунктирной линией */
-.cin-show::before {
-  content: "";
-  position: absolute;
-  inset: 12px;
-  z-index: -1;
-  border: 1.5px dashed rgba(243, 231, 211, 0.16);
-  border-radius: 8px;
-  pointer-events: none;
-}
-
-/* Мятный скотч (вариант .tape со страницы): полупрозрачный, с тканевой полоской */
-.cin-tape::before {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.12) 62%, rgba(20, 70, 50, 0.1)),
-    repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.12) 0 3px, rgba(20, 70, 50, 0.05) 3px 7px),
-    rgba(150, 228, 196, 0.8);
-}
-
-/* Метка «Новое» — мятная бумажная наклейка */
-.cin-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px 4px;
-  border-radius: 4px;
-  background: var(--mint);
-  color: var(--choc);
-  font: 700 11px/1.2 var(--font-jetbrains), ui-monospace, monospace;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  rotate: -2deg;
-  box-shadow: 0 1px 1px rgba(30, 15, 5, 0.35), 0 4px 8px -4px rgba(30, 15, 5, 0.5);
-}
-.cin-mint {
-  color: var(--mint);
-}
-
-/* Переключатель «Как снято / Кино»: кремовая полоска картона, мятный бегунок */
-.cin-toggle {
+/* Переключатель «Как снято / Кино»: как переключатель языка в шапке, только крупнее — чёрный бегунок на бумаге */
+.cshow-toggle {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 4px;
+  border: 1.5px solid var(--color-line-strong);
   border-radius: 999px;
-  background: var(--cream);
+  background: #fbf8f1;
   box-shadow:
-    inset 0 1px 2px rgba(60, 35, 15, 0.25),
-    0 1px 0 rgba(255, 236, 210, 0.15);
+    inset 0 1px 0 #fff,
+    0 1px 1px rgba(60, 40, 10, 0.08),
+    0 8px 16px -12px rgba(60, 40, 10, 0.35);
 }
-.cin-toggle-thumb {
+.cshow-toggle-thumb {
   position: absolute;
   top: 4px;
   bottom: 4px;
   left: 4px;
   width: calc(50% - 4px);
   border-radius: 999px;
-  background: var(--mint);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    0 2px 4px rgba(30, 60, 45, 0.3);
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--color-fg);
+  transition: transform 0.4s var(--ease-spring);
 }
-.cin-toggle button {
+.cshow-toggle button {
   position: relative;
   height: 40px;
   border-radius: 999px;
-  font: 600 14px/1 var(--font-onest), sans-serif;
-  color: rgba(74, 46, 33, 0.65);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-dim);
   cursor: pointer;
-  transition: color 0.2s;
+  transition: color 0.25s;
 }
-.cin-toggle button:hover,
-.cin-toggle button.is-on {
-  color: var(--choc);
+.cshow-toggle button:hover {
+  color: var(--color-fg);
 }
-.cin-toggle button:focus-visible {
-  outline: 2px solid var(--mint);
+.cshow-toggle button.is-on {
+  color: var(--color-ink);
+}
+.cshow-toggle button:focus-visible {
+  outline: 2px solid var(--color-electric);
   outline-offset: 3px;
 }
 
-/* Телефон: шоколадно-чёрная рамка и тень от него на картоне */
-.cin-phone {
-  border-radius: 28px;
-  box-shadow:
-    0 0 0 1px rgba(255, 236, 210, 0.12),
-    0 0 0 7px #1d120c,
-    0 0 0 8px rgba(255, 236, 210, 0.1),
-    0 26px 40px -18px rgba(25, 12, 5, 0.75);
+/* Монтажный лист: верхний лист стопки, под ним чуть повёрнут следующий. Сам лист прозрачный: бумага и тень —
+   на ::before (z −1), нижний лист — на ::after (z −2), иначе в изолированном слое он лёг бы поверх бумаги */
+.cshow-sheet {
+  position: relative;
+  isolation: isolate;
+  padding: 22px 24px 16px;
+  color: #17140f;
+  rotate: 0.5deg;
 }
-.cin-phone::after {
-  /* блик стекла */
+.cshow-sheet::before,
+.cshow-sheet::after {
   content: "";
   position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, transparent 28%);
+  border-radius: 3px;
 }
-.cin-mode-tag {
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  translate: -50% 0;
-  padding: 6px 11px 5px;
-  border-radius: 999px;
-  background: rgba(29, 18, 12, 0.6);
-  backdrop-filter: blur(8px);
-  font: 700 10.5px/1 var(--font-jetbrains), ui-monospace, monospace;
+.cshow-sheet::before {
+  z-index: -1;
+  inset: 0;
+  background:
+    var(--board-grain) 0 0 / 180px 180px,
+    linear-gradient(170deg, #fdfbf6 0%, #f7f2e7 100%);
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 24px 44px -28px rgba(60, 40, 10, 0.55);
+}
+.cshow-sheet::after {
+  z-index: -2;
+  inset: 10px -7px -9px 9px;
+  background: #efe8da;
+  rotate: -2.2deg;
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.12),
+    0 18px 34px -26px rgba(60, 40, 10, 0.5);
+}
+.cshow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-bottom: 10px;
+  padding-right: 58px; /* под скрепку */
+  border-bottom: 1.5px solid rgba(184, 54, 26, 0.5);
+  font: 700 11px/1.3 var(--font-jetbrains), ui-monospace, monospace;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--cream);
-  pointer-events: none;
 }
-.cin-mode-tag.is-film {
-  color: var(--mint);
-}
-
-/* Приёмы в такт ролику: горит тот, что сейчас на экране (мятная закладка), полоска — сколько он уже идёт */
-.cin-step {
+.cshow-cols,
+.cshow-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: 84px minmax(0, 1fr) 30px;
+  column-gap: 20px;
+}
+.cshow-cols {
+  padding: 10px 0 2px;
+  font: 700 9.5px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.cshow-cols > span:first-child {
+  text-align: center;
+}
+.cshow-row {
+  align-items: center;
   width: 100%;
-  padding: 11px 14px 12px 12px;
-  border-radius: 10px;
+  padding: 14px 0;
+  border-bottom: 1.5px dashed rgba(23, 20, 15, 0.16);
+  border-radius: 4px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.25s;
 }
-.cin-step:hover {
-  background: rgba(243, 231, 211, 0.05);
+.cshow-sheet li:last-child .cshow-row {
+  border-bottom: 0;
 }
-.cin-step:focus-visible {
-  outline: 2px solid var(--mint);
+.cshow-row:focus-visible {
+  outline: 2px solid var(--color-electric);
   outline-offset: 2px;
 }
-.cin-step-time {
-  padding-top: 3px;
-  font: 600 12px/1.2 var(--font-jetbrains), ui-monospace, monospace;
-  color: rgba(243, 231, 211, 0.4);
-  transition: color 0.25s;
-}
-.cin-step-title {
+
+/* Миниатюра кадра — наклеенная карточка с белой каймой, номер на кромке, как на контактном листе */
+.cshow-shot {
+  position: relative;
   display: block;
-  font: 700 18px/1.15 var(--font-oswald), sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(243, 231, 211, 0.6);
-  transition: color 0.25s;
+  justify-self: center;
+  width: 64px;
+  padding: 3px 3px 0;
+  background: #fff;
+  box-shadow:
+    0 1px 1px rgba(60, 40, 10, 0.18),
+    0 7px 12px -7px rgba(60, 40, 10, 0.5);
+  transition: transform 0.3s var(--ease-spring);
 }
-.cin-step-text {
+.cshow-row:hover .cshow-shot {
+  transform: translateY(-2px) scale(1.04);
+}
+.cshow-thumb {
   display: block;
-  margin-top: 3px;
-  font-size: 14.5px;
-  line-height: 1.4;
-  color: rgba(243, 231, 211, 0.55);
-  transition: color 0.25s;
+  aspect-ratio: 9 / 16;
+  background-color: #111;
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
 }
-.cin-step-bar {
+.cshow-no {
   display: block;
-  height: 2px;
-  margin-top: 9px;
-  border-radius: 1px;
-  background: rgba(243, 231, 211, 0.1);
-  overflow: hidden;
+  padding: 4px 0;
+  font: 700 8.5px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  text-align: center;
+  color: #6f675b;
 }
-.cin-step-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--mint);
-  transform-origin: left;
-  transition: transform 0.1s linear;
-}
-.cin-step.is-on {
-  background: rgba(143, 227, 193, 0.1);
-  box-shadow: inset 3px 0 0 var(--mint);
-}
-.cin-step.is-on .cin-step-time,
-.cin-step.is-on .cin-step-title {
-  color: var(--mint);
-}
-.cin-step.is-on .cin-step-text {
-  color: var(--cream);
+/* жёлтая обводка восковым карандашом — вокруг кадра, который сейчас на экране */
+.cshow-ring {
+  position: absolute;
+  z-index: 1;
+  top: -12px;
+  left: -16px;
+  width: calc(100% + 32px);
+  height: calc(100% + 22px);
+  overflow: visible;
+  pointer-events: none;
 }
 
-/* Кнопка — мятная, текст шоколадный */
-.cin-cta {
-  display: inline-flex;
-  height: 48px;
+.cshow-time {
+  display: block;
+  font: 600 10px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  color: #6f675b;
+}
+.cshow-title {
+  display: block;
+  margin-top: 3px;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+/* название закрашивается маркером по мере того, как кадр идёт */
+.cshow-hl {
+  position: relative;
+  z-index: 0;
+}
+.cshow-hl::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0.2em -0.2em 0.02em -0.12em;
+  border-radius: 0.5em 0.2em 0.6em 0.25em / 0.3em 0.55em 0.25em 0.6em;
+  background: var(--color-signal);
+  transform-origin: 0 50%;
+  transform: rotate(-1.4deg) skewX(-6deg) scaleX(var(--p, 0));
+  transition: transform 0.15s linear;
+}
+.cshow-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: #5c5549;
+}
+.cshow-row.is-on .cshow-text {
+  color: #17140f;
+}
+.cshow-mark {
+  display: flex;
+  justify-content: center;
+}
+
+/* Подвал листа: кто монтировал и штамп синими чернилами */
+.cshow-foot {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 24px;
-  border-radius: 999px;
-  background: var(--mint);
-  color: var(--choc);
-  font-size: 15px;
-  font-weight: 600;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 2px 0 var(--mint-deep),
-    0 10px 20px -10px rgba(20, 60, 45, 0.6);
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
+  min-height: 62px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(23, 20, 15, 0.14);
+  font: 600 10px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #6f675b;
 }
-.cin-cta:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 3px 0 var(--mint-deep),
-    0 14px 24px -10px rgba(20, 60, 45, 0.65);
+.pg-stamp.cshow-stamp {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  rotate: -7deg;
 }
-.cin-cta:focus-visible {
-  outline: 2px solid var(--mint);
-  outline-offset: 4px;
+
+@media (max-width: 639px) {
+  .cshow-sheet {
+    padding: 18px 16px 12px;
+    rotate: 0deg;
+  }
+  .cshow-cols,
+  .cshow-row {
+    grid-template-columns: 60px minmax(0, 1fr) 24px;
+    column-gap: 14px;
+  }
+  .cshow-shot {
+    width: 54px;
+  }
+  .cshow-title {
+    font-size: 19px;
+  }
+  .cshow-text {
+    font-size: 14px;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* обводка ложится с размаху — как метка на контактном листе в шапке */
+  .cshow-ring {
+    animation: cshow-ring 0.45s var(--ease-spring) backwards;
+  }
+}
+@keyframes cshow-ring {
+  from {
+    opacity: 0;
+    transform: scale(1.3) rotate(-8deg);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cin-toggle-thumb,
-  .cin-step-bar > span,
-  .cin-cta {
+  .cshow-toggle-thumb,
+  .cshow-hl::before,
+  .cshow-shot {
     transition: none;
   }
 }
