@@ -30,7 +30,9 @@ import AuthModal from "@/components/AuthModal";
 import BigWordmark from "@/components/BigWordmark";
 import LegalLinks from "@/components/LegalLinks";
 import LangSwitch from "@/components/LangSwitch";
-import { Wordmark } from "@/components/Logo";
+import { HandCheck, Note } from "@/components/Hand";
+import { LogoIcon, Sticker, Wordmark } from "@/components/Logo";
+import Marked from "@/components/Marked";
 import UserMenu from "@/components/UserMenu";
 import Waveform, { fakePeaks } from "@/components/Waveform";
 import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
@@ -2237,8 +2239,10 @@ export default function Editor() {
             resetDay(usage.month.resetsAt, t.dateLocale),
           )
         : null;
+    // Справа — картотека проектов, если они есть; без них заявка стоит одна по центру
+    const hasProjects = Boolean(engineOk) && recent.length > 0;
     return (
-      <div className="flex min-h-dvh flex-col">
+      <div className="paper flex min-h-dvh flex-col">
         <TopBar user={user} />
         {/* Открываем проект по ссылке или из списка: проект с движка и правки — экран загрузки не мелькает пустым */}
         {opening && (
@@ -2249,137 +2253,151 @@ export default function Editor() {
         )}
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
         {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
-        <div className="flex flex-1 items-center justify-center px-5 py-16 [@media(max-height:760px)]:py-8">
-          <div className="w-full max-w-xl">
-            {/* «clipzy» из вырезанных букв на графите, как в подвале лендинга: падают при открытии, привстают,
-                когда несут файл. На невысоком экране — меньше и ближе, чтобы зона загрузки осталась на виду */}
-            <BigWordmark
-              intro="mount"
-              lift={dragOver}
-              className="graphite bw-upload mb-10 sm:mb-12 [@media(max-height:760px)]:mb-6"
-            />
-            <div className="flex items-center justify-between gap-4">
-              <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.035em] sm:text-[40px]">{t.newProject}</h1>
+        <main
+          className={`mx-auto grid w-full flex-1 content-start items-start gap-x-14 gap-y-12 px-5 pb-12 pt-8 sm:pt-12 [@media(max-height:760px)]:pt-6 ${
+            hasProjects ? "max-w-5xl lg:grid-cols-[minmax(0,1fr)_340px]" : "max-w-xl"
+          }`}
+        >
+          <section aria-labelledby="new-project" className="min-w-0">
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+              <h1 id="new-project" className="text-[34px] font-extrabold leading-[1.05] tracking-[-0.035em] sm:text-[44px]">
+                <Marked text={t.newProject} mark={t.newProjectMark} />
+              </h1>
               <EngineBadge ok={engineOk} wake={wake} />
             </div>
             <p className="mt-2 text-dim">{t.newProjectHint}</p>
 
             {(wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
-            {engineOk === false && SANDBOX && (wake?.state === "quota" || wake?.state === "failed") ? (
-              <div className="mt-8 rounded-xl border border-line-strong bg-panel p-6">
-                <div className="flex items-start gap-3">
-                  <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="font-medium">{wake.state === "quota" ? t.quotaTitle : t.setupFailedTitle}</p>
-                    <p className="mt-1 text-sm leading-relaxed text-dim">
-                      {wake.state === "quota" ? t.quotaText : t.setupFailedText}
-                    </p>
-                    {wake.state === "failed" && (
-                      <button
-                        onClick={retrySetup}
-                        className="mt-4 flex h-9 cursor-pointer items-center gap-2 rounded-md border border-line-strong px-3 text-sm transition-colors hover:bg-raised"
-                      >
-                        <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retrySetup}
-                      </button>
-                    )}
-                  </div>
-                </div>
+
+            {/* Заявка на монтаж — та же карточка-пропуск, что на входе и в профиле: видео кладут в неё */}
+            <div className={`pg-pass up-pass mt-8 ${dragOver ? "is-over" : ""}`}>
+              <span className="pg-pass-paper" aria-hidden="true" />
+              <span className="pg-pass-slot" aria-hidden="true" />
+              <div className="pg-pass-head" aria-hidden="true">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <LogoIcon className="h-6 w-6 shrink-0" />
+                  <span className="truncate">{t.requestHead}</span>
+                </span>
+                <span className="whitespace-nowrap font-medium text-[#5c5549]">№ 9:16</span>
               </div>
-            ) : engineOk === false ? (
-              <div className="mt-8 rounded-xl border border-line-strong bg-panel p-6">
-                <div className="flex items-start gap-3">
-                  <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
-                  <div>
-                    <p className="font-medium">{isLocalSite() ? t.engineOffTitle : t.engineOffPublicTitle}</p>
-                    {isLocalSite() ? (
+
+              <div className="up-body">
+                {engineOk === false && SANDBOX && (wake?.state === "quota" || wake?.state === "failed") ? (
+                  <div className="up-alert">
+                    <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="font-semibold">{wake.state === "quota" ? t.quotaTitle : t.setupFailedTitle}</p>
                       <p className="mt-1 text-sm leading-relaxed text-dim">
-                        {t.engineOffOpen} <span className="font-mono text-fg">clipzy-engine</span> {t.engineOffRun}{" "}
-                        <span className="font-mono text-fg">start-engine.bat</span>
-                        {t.engineOffTail}
+                        {wake.state === "quota" ? t.quotaText : t.setupFailedText}
                       </p>
-                    ) : (
-                      // Посетителям публичного сайта инструкция про start-engine.bat ни к чему
-                      <p className="mt-1 text-sm leading-relaxed text-dim">{t.engineOffPublicText}</p>
-                    )}
-                    <button
-                      onClick={checkEngine}
-                      className="mt-4 flex h-9 cursor-pointer items-center gap-2 rounded-md border border-line-strong px-3 text-sm transition-colors hover:bg-raised"
-                    >
-                      <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.checkAgain}
+                      {wake.state === "failed" && (
+                        <button onClick={retrySetup} className="up-ghost mt-4">
+                          <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retrySetup}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : engineOk === false ? (
+                  <div className="up-alert">
+                    <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="font-semibold">{isLocalSite() ? t.engineOffTitle : t.engineOffPublicTitle}</p>
+                      {isLocalSite() ? (
+                        <p className="mt-1 text-sm leading-relaxed text-dim">
+                          {t.engineOffOpen} <span className="font-mono text-fg">clipzy-engine</span> {t.engineOffRun}{" "}
+                          <span className="font-mono text-fg">start-engine.bat</span>
+                          {t.engineOffTail}
+                        </p>
+                      ) : (
+                        // Посетителям публичного сайта инструкция про start-engine.bat ни к чему
+                        <p className="mt-1 text-sm leading-relaxed text-dim">{t.engineOffPublicText}</p>
+                      )}
+                      <button onClick={checkEngine} className="up-ghost mt-4">
+                        <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.checkAgain}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  // Зона вклейки: файл можно бросить на неё или нажать — откроется выбор файла. Кнопка внутри — для
+                  // клавиатуры; щелчок мимо неё (по буквам, по пустому месту) тоже открывает выбор
+                  <div
+                    className={`up-drop ${dragOver ? "is-over" : ""}`}
+                    aria-disabled={!engineOk || undefined}
+                    onClick={(e) => {
+                      if (engineOk && !(e.target as Element).closest("button")) inputRef.current?.click();
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
+                    }}
+                    // Ушли с зоны, а не на её букву или подпись
+                    onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      if (engineOk) acceptFile(e.dataTransfer.files[0]);
+                    }}
+                  >
+                    {/* «clipzy» из вырезанных букв: падают при открытии, привстают, когда несут файл */}
+                    <BigWordmark intro="mount" lift={dragOver} className="bw-upload" />
+                    <p className="mt-4 text-center text-[17px] font-semibold leading-snug">{t.dropVideo}</p>
+                    <p className="mt-1 text-center font-mono text-xs text-faint">
+                      {SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}
+                    </p>
+                    {minutesLeft && <p className="mt-1 text-center font-mono text-xs text-dim">{minutesLeft}</p>}
+                    <button type="button" disabled={!engineOk} onClick={() => inputRef.current?.click()} className="up-pick mt-5">
+                      <Upload className="h-4 w-4" aria-hidden="true" /> {t.chooseFile}
                     </button>
                   </div>
-                </div>
+                )}
+
+                {engineOk && (
+                  <form onSubmit={acceptLink} className="mt-6">
+                    <div className="up-or">{t.orPasteLink}</div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <label htmlFor="video-link" className="sr-only">
+                        {t.linkLabel}
+                      </label>
+                      <div className="up-field">
+                        <Link2 className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
+                        <input
+                          id="video-link"
+                          type="url"
+                          inputMode="url"
+                          value={link}
+                          onChange={(e) => setLink(e.target.value)}
+                          placeholder={t.linkPlaceholder}
+                          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint sm:text-[15px]"
+                        />
+                      </div>
+                      <button disabled={!link.trim()} className="up-go">
+                        {t.linkSubmit}
+                      </button>
+                    </div>
+                    <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-dim">
+                      <input
+                        type="checkbox"
+                        checked={linkRights}
+                        onChange={(e) => setLinkRights(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#17140f]"
+                      />
+                      {t.linkRights}
+                    </label>
+                  </form>
+                )}
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={!engineOk}
-                onClick={() => inputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                // Ушли с зоны, а не на её иконку или подпись (внутренности и так не ловят мышь — буквы не дёргаются)
-                onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  if (engineOk) acceptFile(e.dataTransfer.files[0]);
-                }}
-                className={`mt-8 flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-14 transition-colors disabled:cursor-wait disabled:opacity-60 [&_*]:pointer-events-none [@media(max-height:760px)]:py-10 ${
-                  dragOver ? "border-signal bg-signal/5" : "border-line-strong bg-panel hover:border-dim"
-                }`}
-              >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full border border-line-strong bg-raised">
-                  <Upload className="h-5 w-5 text-fg" aria-hidden="true" />
-                </span>
-                <span className="mt-4 font-medium">{t.dropVideo}</span>
-                <span className="mt-1 font-mono text-xs text-faint">{SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}</span>
-                {minutesLeft && <span className="mt-1 font-mono text-xs text-dim">{minutesLeft}</span>}
-              </button>
-            )}
-            {engineOk && (
-              <form onSubmit={acceptLink} className="mt-5">
-                <div className="flex items-center gap-3 text-xs text-faint">
-                  <span className="h-px flex-1 bg-line" />
-                  {t.orPasteLink}
-                  <span className="h-px flex-1 bg-line" />
-                </div>
-                <div className="mt-4 flex gap-2">
-                  <label htmlFor="video-link" className="sr-only">
-                    {t.linkLabel}
-                  </label>
-                  <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-panel px-3 focus-within:border-dim">
-                    <Link2 className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
-                    <input
-                      id="video-link"
-                      type="url"
-                      inputMode="url"
-                      value={link}
-                      onChange={(e) => setLink(e.target.value)}
-                      placeholder={t.linkPlaceholder}
-                      className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint sm:text-[15px]"
-                    />
-                  </div>
-                  <button
-                    disabled={!link.trim()}
-                    className="h-11 shrink-0 cursor-pointer rounded-lg bg-signal px-4 text-sm font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {t.linkSubmit}
-                  </button>
-                </div>
-                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-dim">
-                  <input
-                    type="checkbox"
-                    checked={linkRights}
-                    onChange={(e) => setLinkRights(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#f9dc0c]"
-                  />
-                  {t.linkRights}
-                </label>
-              </form>
-            )}
-            <p className="mt-3 text-xs leading-relaxed text-faint">
+
+              <div className="pg-pass-stub" aria-hidden="true">
+                {t.requestStub}
+                <small>{t.requestStubSmall}</small>
+                <svg viewBox="0 0 16 18" className="pg-pass-punch" fill="none">
+                  <path d="M2.2 1.6 L14.6 9 L2.2 16.4 Z" fill="rgba(60,40,10,0.16)" />
+                  <path d="M2.4 2.6 L13.4 9" stroke="rgba(60,40,10,0.35)" strokeWidth={1.2} strokeLinecap="round" />
+                </svg>
+              </div>
+            </div>
+
+            <p className="mt-5 text-xs leading-relaxed text-faint">
               {t.uploadConsent[0]}
               <a href="/privacy" target="_blank" className="underline hover:text-fg">
                 {t.uploadConsent[1]}
@@ -2399,48 +2417,48 @@ export default function Editor() {
             </p>
 
             {SANDBOX && engineOk && wake?.state === "asleep" && recent.length === 0 && (
-              <button
-                onClick={wakeForRecent}
-                className="mt-8 flex h-9 cursor-pointer items-center gap-2 rounded-md border border-line-strong px-3 text-sm text-dim transition-colors hover:bg-raised hover:text-fg"
-              >
+              <button onClick={wakeForRecent} className="up-ghost mt-6">
                 <Clock className="h-4 w-4" aria-hidden="true" /> {t.showRecent}
               </button>
             )}
-            {engineOk && recent.length > 0 && (
-              <div className="mt-8">
-                <h2 className="mb-3 font-mono text-[11px] uppercase tracking-wider text-faint">{t.recentProjects}</h2>
-                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
-                  {recent.map((r) => (
-                    <li key={r.id} className="group flex items-center transition-colors hover:bg-panel">
-                      <button
-                        onClick={() => openRecent(r)}
-                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 text-left"
-                      >
-                        <Film className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate text-[15px]">{r.name}</span>
-                        <span className="shrink-0 font-mono text-[11px] text-faint">
-                          {formatTime(r.duration)} · {t.clipsCount(r.clips)}
-                        </span>
-                        <Clock className="hidden h-3.5 w-3.5 shrink-0 text-faint sm:block" aria-hidden="true" />
-                        <span className="hidden shrink-0 font-mono text-[11px] text-faint sm:inline">
-                          {new Date(r.created * 1000).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short" })}
-                        </span>
-                      </button>
-                      <button
-                        onClick={() => removeRecent(r)}
-                        aria-label={t.deleteProjectAria(r.name)}
-                        title={t.deleteProject}
-                        className="mx-2 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint opacity-60 transition hover:bg-raised hover:text-rec group-hover:opacity-100 focus-visible:opacity-100"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        </div>
+          </section>
+
+          {/* Мои проекты — картотека: карточка на проект, сверху дата, имя, длина и сколько клипов нашлось */}
+          {hasProjects && (
+            <section aria-labelledby="my-projects" className="min-w-0 lg:pt-2">
+              <h2 id="my-projects" className="text-[24px] font-extrabold tracking-[-0.025em]">
+                {t.myProjects}
+              </h2>
+              <ul className="up-cards mt-5">
+                {recent.map((r, i) => (
+                  <li key={r.id} className="up-card" style={{ rotate: `${[-0.7, 0.5, -0.3, 0.8, -0.5, 0.3][i % 6]}deg` }}>
+                    <button onClick={() => openRecent(r)} className="up-card-open">
+                      <span className="up-card-head">
+                        {t.projectHead(
+                          new Date(r.created * 1000).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short" }),
+                        )}
+                      </span>
+                      <span className="up-card-name">{r.name}</span>
+                      <span className="up-card-meta">
+                        <span>{formatTime(r.duration)}</span>
+                        <span className="up-card-clips">{t.clipsCount(r.clips)}</span>
+                      </span>
+                      <Note className="up-card-go">{t.openProject}</Note>
+                    </button>
+                    <button
+                      onClick={() => removeRecent(r)}
+                      aria-label={t.deleteProjectAria(r.name)}
+                      title={t.deleteProject}
+                      className="up-card-del"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </main>
         <LegalLinks className="px-5 pb-6" />
       </div>
     );
@@ -2456,56 +2474,64 @@ export default function Editor() {
     const firstP = fromLink ? (job?.stage === "download" ? (job?.progress ?? 0) : 0) : uploadP;
     const overall = first ? firstP * 0.1 : 0.1 + (job?.progress ?? 0) * 0.9;
     return (
-      <div className="flex min-h-dvh flex-col">
+      <div className="paper flex min-h-dvh flex-col">
         <TopBar user={user} />
-        <div className="flex flex-1 items-center justify-center px-5">
+        <main className="flex flex-1 items-center justify-center px-5 py-10">
           <div className="w-full max-w-sm">
-            <LogoSting variant="wide" className="mb-7 aspect-video w-full rounded-xl border border-line-strong" />
-            <p className="font-mono text-xs text-faint">{t.processing(Math.round(overall * 100))}</p>
-            <h2 className="mt-2 truncate text-xl font-medium">{fileName}</h2>
-            {first && firstP === 0 && (wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
-            <ol className="mt-8 space-y-4">
-              {stages.map((key, i) => {
-                const done = i < current;
-                const now = i === current;
-                const pct =
-                  now && (key === "upload" || key === "download")
-                    ? firstP
-                    : now && key === "transcribe"
-                      ? Math.max(0, ((job?.progress ?? 0) - 0.08) / 0.8)
-                      : null;
-                return (
-                  <li key={key} className="flex items-center gap-3 text-[15px]">
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-full border ${
-                        done ? "border-signal bg-signal text-ink" : "border-line-strong text-faint"
-                      }`}
-                    >
-                      {done ? (
-                        <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
-                      ) : now ? (
-                        <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
-                      ) : null}
-                    </span>
-                    <span className={done || now ? "text-fg" : "text-faint"}>{t.stages[key]}</span>
-                    {pct !== null && (
-                      <span className="ml-auto font-mono text-xs tabular-nums text-dim">{Math.round(pct * 100)}%</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            <div className="mt-8 h-0.5 overflow-hidden bg-line">
-              <div className="h-full bg-signal transition-[width] duration-500" style={{ width: `${overall * 100}%` }} />
+            {/* Заставка — фото на столе под скотчем; ниже монтажный лист: этапы отмечаются красной ручкой */}
+            <figure className="photo relative -rotate-[1.2deg] rounded-[18px]">
+              <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
+              <LogoSting variant="wide" className="aspect-video w-full rounded-[11px]" />
+            </figure>
+            <div className="up-sheet mt-9">
+              <div className="up-sheet-head">
+                <span>{t.sheetHead}</span>
+                <span className="tabular-nums text-[#5c5549]">{t.processing(Math.round(overall * 100))}</span>
+              </div>
+              <h2 className="mt-3 truncate text-xl font-bold tracking-[-0.02em]">{fileName}</h2>
+              {first && firstP === 0 && (wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
+              <ol className="mt-5 space-y-3">
+                {stages.map((key, i) => {
+                  const done = i < current;
+                  const now = i === current;
+                  const pct =
+                    now && (key === "upload" || key === "download")
+                      ? firstP
+                      : now && key === "transcribe"
+                        ? Math.max(0, ((job?.progress ?? 0) - 0.08) / 0.8)
+                        : null;
+                  return (
+                    <li key={key} className="flex items-center gap-3 text-[15px]">
+                      <span className={`up-box ${done ? "is-done" : now ? "is-now" : ""}`}>
+                        {done ? (
+                          <HandCheck draw className="h-6 w-6 text-rec" />
+                        ) : now ? (
+                          <LoaderCircle className="h-3.5 w-3.5 animate-spin text-pen" aria-hidden="true" />
+                        ) : null}
+                      </span>
+                      <span className={done ? "text-dim line-through decoration-[rgba(184,54,26,0.55)]" : now ? "font-semibold text-fg" : "text-faint"}>
+                        {t.stages[key]}
+                      </span>
+                      {pct !== null && (
+                        <span className="ml-auto font-mono text-xs tabular-nums text-dim">{Math.round(pct * 100)}%</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+              {/* Сколько сделано — полоса жёлтым маркером */}
+              <div className="up-progress mt-6" aria-hidden="true">
+                <span style={{ width: `${overall * 100}%` }} />
+              </div>
             </div>
             {slowHint && (
-              <p className="mt-5 flex gap-2 text-sm leading-relaxed text-dim">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
+              <p className="postit relative mt-8 flex rotate-[1deg] gap-2 px-5 pb-4 pt-5 text-sm leading-relaxed">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {SANDBOX ? t.slowHintCpu : t.slowHint}
               </p>
             )}
           </div>
-        </div>
+        </main>
       </div>
     );
   }
@@ -3489,10 +3515,10 @@ function EngineBadge({ ok, wake }: { ok: boolean | null; wake?: WakeState | null
   const down = wake?.state === "failed" || wake?.state === "quota" || wake?.state === "unavailable";
   const online = ok && !down;
   return (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 font-mono text-[11px] text-dim">
+    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-panel px-2.5 py-1 font-mono text-[11px] text-dim">
       <span
         className={`h-1.5 w-1.5 rounded-full ${
-          ok === null || waiting ? "animate-pulse bg-faint" : asleep ? "bg-faint" : online ? "bg-[#34d399]" : "bg-rec"
+          ok === null || waiting ? "animate-pulse bg-faint" : asleep ? "bg-faint" : online ? "bg-[#3f9a3a]" : "bg-rec"
         }`}
         aria-hidden="true"
       />
@@ -3505,10 +3531,11 @@ function EngineBadge({ ok, wake }: { ok: boolean | null; wake?: WakeState | null
 function TopBar({ user }: { user: EngineUser | null }) {
   const t = editor[useLocale()];
   return (
-    <header className="flex h-14 items-center justify-between border-b border-line px-5">
-      <Link href="/" aria-label={t.home} className="logo-hover flex items-center gap-2.5 text-sm text-dim transition-colors hover:text-fg">
+    // Шапка экранов загрузки и обработки — на бумаге: логотип наклейкой, как на главной и в профиле
+    <header className="flex h-16 items-center justify-between px-5">
+      <Link href="/" aria-label={t.home} className="logo-hover flex items-center gap-2 text-dim transition-colors hover:text-fg">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <Wordmark className="h-5" />
+        <Sticker className="h-8 transition-transform hover:-rotate-2" />
       </Link>
       <div className="flex items-center gap-3">
         {user && (

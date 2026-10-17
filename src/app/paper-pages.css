@@ -1016,3 +1016,323 @@ li:nth-child(3) > .pg-ticket {
     transform: scale(1.35) rotate(-12deg);
   }
 }
+
+/* ═══════════ Редактор: стартовый экран — заявка на монтаж и картотека проектов ═══════════
+   Экран загрузки — тоже вещь на столе: карточка-пропуск (.pg-pass, как на входе и в профиле) с зоной вклейки,
+   в которой лежит «clipzy» из вырезанных букв (BigWordmark). Несут файл — карточка приподнимается, зона
+   подсвечивается маркером, буквы привстают. Проекты — карточки картотеки: красная линия под шапкой, синие строки.
+   Обработка — фото-заставка под скотчем и монтажный лист, где этапы отмечает красная ручка */
+.up-pass {
+  transition:
+    translate 0.35s var(--ease-spring),
+    box-shadow 0.35s;
+}
+.up-pass.is-over {
+  translate: 0 -5px;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 14px 22px -12px rgba(60, 40, 10, 0.3),
+    0 40px 60px -30px rgba(60, 40, 10, 0.6);
+}
+.up-body {
+  padding: 22px 24px 24px;
+}
+@media (max-width: 379px) {
+  .up-body {
+    padding: 18px 16px 20px;
+  }
+}
+.up-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 14px 22px;
+  border: 2px dashed #c7bca8;
+  border-radius: 14px;
+  background: repeating-linear-gradient(-45deg, rgba(23, 20, 15, 0.022) 0 10px, transparent 10px 20px);
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.up-drop:hover {
+  border-color: #8f8574;
+}
+.up-drop.is-over {
+  border-color: #17140f;
+  background-color: rgba(249, 220, 12, 0.24);
+}
+.up-drop[aria-disabled] {
+  cursor: wait;
+  opacity: 0.6;
+}
+.up-drop .bw.bw-upload {
+  font-size: min(clamp(40px, 12.5vw, 84px), 10svh);
+  padding: 0.12em 0 0.1em;
+}
+/* «Выбрать видео» и «Нарезать» — чёрные кнопки, как призывы на главной */
+.up-pick,
+.up-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--color-fg);
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    rotate 0.2s,
+    opacity 0.2s;
+}
+.up-pick:hover,
+.up-go:hover {
+  rotate: -1deg;
+}
+.up-pick:disabled,
+.up-go:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+  rotate: none;
+}
+/* в строке с полем — справа; когда не помещаются (телефон), кнопка уходит под поле во всю ширину */
+.up-go {
+  flex: 1 0 auto;
+}
+/* «или вставьте ссылку» — моноширинным между пунктирами, как графа бланка */
+.up-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 600 10px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.up-or::before,
+.up-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1.5px dashed rgba(23, 20, 15, 0.18);
+}
+.up-field {
+  display: flex;
+  flex: 999 1 220px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid #c7bca8;
+  border-radius: 999px;
+  background: #fffdf8;
+  transition: border-color 0.2s;
+}
+.up-field:focus-within {
+  border-color: #17140f;
+}
+.up-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  border: 1.5px dashed rgba(184, 54, 26, 0.45);
+  border-radius: 12px;
+  background: rgba(184, 54, 26, 0.04);
+}
+.up-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1.5px solid #c7bca8;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--color-fg);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.up-ghost:hover {
+  border-color: #17140f;
+}
+
+/* Картотека проектов */
+.up-cards {
+  display: grid;
+  gap: 14px;
+}
+.up-card {
+  position: relative;
+  border-radius: 4px;
+  background:
+    linear-gradient(transparent 34px, rgba(184, 54, 26, 0.45) 34px 35.5px, transparent 35.5px),
+    repeating-linear-gradient(transparent 0 25px, rgba(43, 53, 118, 0.1) 25px 26px) 0 36px / 100% calc(100% - 36px) no-repeat,
+    #fffdf8;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 12px 20px -14px rgba(60, 40, 10, 0.5);
+  transition:
+    translate 0.25s var(--ease-spring),
+    box-shadow 0.25s;
+}
+.up-card:hover,
+.up-card:focus-within {
+  translate: 0 -3px;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 18px 26px -16px rgba(60, 40, 10, 0.55);
+}
+.up-card-open {
+  display: grid;
+  width: 100%;
+  padding: 0 46px 10px 16px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.up-card-open:focus-visible {
+  outline: 2px solid var(--color-electric);
+  outline-offset: 3px;
+}
+.up-card-head {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  font: 700 10px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.up-card-name {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.up-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12px/26px var(--font-jetbrains), ui-monospace, monospace;
+  color: #5c5549;
+}
+.up-card-clips {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(249, 220, 12, 0.85);
+  line-height: 20px;
+  color: #17140f;
+}
+/* «открыть →» — синей ручкой внизу справа, ярче при наведении */
+.up-card-go {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  rotate: -4deg;
+  font-size: 19px;
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+.up-card:hover .up-card-go,
+.up-card:focus-within .up-card-go {
+  opacity: 1;
+}
+.up-card-del {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: #6f675b;
+  opacity: 0.55;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    color 0.2s,
+    background-color 0.2s;
+}
+.up-card:hover .up-card-del,
+.up-card-del:focus-visible {
+  opacity: 1;
+}
+.up-card-del:hover {
+  color: var(--color-rec);
+  background: rgba(184, 54, 26, 0.08);
+}
+
+/* Обработка: монтажный лист с этапами */
+.up-sheet {
+  position: relative;
+  padding: 18px 22px 22px;
+  border-radius: 3px;
+  background:
+    var(--board-grain) 0 0 / 180px 180px,
+    linear-gradient(170deg, #fdfbf6 0%, #f7f2e7 100%);
+  rotate: 0.5deg;
+  box-shadow:
+    0 1px 1.5px rgba(60, 40, 10, 0.16),
+    0 24px 44px -28px rgba(60, 40, 10, 0.55);
+}
+.up-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid rgba(184, 54, 26, 0.5);
+  font: 700 10.5px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+/* клетка этапа: квадрат, как в бланке; сделано — красная галочка поверх, сейчас — синяя ручка крутится */
+.up-box {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #c7bca8;
+  border-radius: 3px;
+}
+.up-box.is-now {
+  border-color: #2b3576;
+}
+.up-box.is-done svg {
+  position: absolute;
+  left: -2px;
+  top: -8px;
+}
+.up-progress {
+  height: 12px;
+  border-bottom: 1.5px solid rgba(23, 20, 15, 0.16);
+}
+.up-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 0.5em 0.2em 0.6em 0.25em / 0.3em 0.55em 0.25em 0.6em;
+  background: var(--color-signal);
+  transform: skewX(-6deg);
+  transition: width 0.5s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .up-pass,
+  .up-card,
+  .up-progress > span {
+    transition: none;
+  }
+}
