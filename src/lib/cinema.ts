@@ -201,6 +201,20 @@ export function cinemaBrolls(
   return out;
 }
 
+/** Настоящее видео для вставки (Pexels, /api/stock): номер, файл и автор — для подписи в редакторе */
+export type StockClip = { id: number; url: string; width: number; height: number; page: string; user: string };
+/** Темы вставок без языка (money_rub — те же монеты): по ним ищем стоковые видео */
+export const STOCK_THEMES = ["money", "time", "growth", "work", "audience", "idea"] as const;
+export const stockTheme = (theme: string) => theme.replace(/_rub$/, "");
+
+/** Какой ролик из найденных взять для проекта: всегда один и тот же для этого видео и темы, у разных — разные */
+export function stockPick<T>(clips: T[], seed: string): T | null {
+  if (!clips.length) return null;
+  let h = 7;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) % 1_000_003;
+  return clips[h % clips.length];
+}
+
 /** Ролик вставки для превью (360×640; движку — 1080×1920 из brand/broll) */
 export const brollSrc = (theme: string) => `/broll/${theme}.mp4`;
 
@@ -217,6 +231,70 @@ export function cinemaFreeze(quote: Range | null, clipTime: (t: number) => numbe
   const b = clipTime(quote.end);
   const a = Math.max(clipTime(quote.start + 0.1) + 0.45, b - 4.0);
   return b - a >= 0.8 ? [Math.round(a * 1000) / 1000, Math.round(b * 1000) / 1000] : null;
+}
+
+/* ——— «Кино», часть 3: титр-концовка с главной мыслью и вспышки-переходы — как broll.py в движке ——— */
+
+export const ENDCARD_LEN = 2.0;
+const ENDCARD_MIN_CLIP = 10.0;
+const ENDCARD_MAX_WORDS = 12;
+export const FLASH_PEAK = 0.45;
+const FLASH_IN = 0.05;
+const FLASH_OUT = 0.22;
+
+const cleanWord = (w: string) => w.trim().replace(/^[«"'(]+|[,.;:!?…»"')]+$/g, "");
+
+/** Главная мысль клипа для титра-концовки: слова сильной цитаты из субтитров (2–12 слов), иначе хук.
+ *  quote — окно cinemaQuote (на 0.1 с раньше фразы и на 0.35 с дольше); null — клип короткий или сказать нечего */
+export function cinemaEndcard(
+  quote: Range | null,
+  phrases: { words: { text: string; start: number; end: number; filler?: boolean; manual?: boolean }[] }[],
+  start: number,
+  end: number,
+  cuts: Range[],
+  removeFillers: boolean,
+  hook: string | null,
+  total: number,
+): string | null {
+  if (total < ENDCARD_MIN_CLIP) return null;
+  if (quote) {
+    const q0 = quote.start + 0.1;
+    const q1 = quote.end - 0.35;
+    const words = phrases
+      .flatMap((p) => p.words)
+      .filter(
+        (w) =>
+          w.end > start &&
+          w.start < end &&
+          !(removeFillers && w.filler && !w.manual) &&
+          !cuts.some((c) => c.start <= w.start && w.end <= c.end) &&
+          w.start >= q0 - 0.05 &&
+          w.end <= q1 + 0.05,
+      )
+      .map((w) => cleanWord(w.text))
+      .filter(Boolean);
+    if (words.length >= 2 && words.length <= ENDCARD_MAX_WORDS) return words.join(" ");
+  }
+  const text = (hook ?? "")
+    .split(/\s+/)
+    .map(cleanWord)
+    .filter(Boolean)
+    .join(" ");
+  return text || null;
+}
+
+/** Вспышки-переходы (время клипа): вход и выход каждой вставки и смены говорящего; ближе 0.6 с — одна */
+export function flashTimes(brolls: { at: number }[], speakerCuts: number[], total: number): number[] {
+  const ts = [...brolls.map((b) => b.at), ...brolls.map((b) => b.at + BROLL_LEN), ...speakerCuts].sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const t of ts) if (t > 0.3 && t < total - 0.4 && (!out.length || t - out[out.length - 1] >= 0.6)) out.push(t);
+  return out;
+}
+
+/** Яркость вспышки через dt секунд от её момента (как fade по альфе в движке): 0.05 с разгорается, 0.22 с гаснет */
+export function flashAlpha(dt: number) {
+  if (dt <= -FLASH_IN || dt >= FLASH_OUT) return 0;
+  return dt < 0 ? FLASH_PEAK * (1 + dt / FLASH_IN) : FLASH_PEAK * (1 - dt / FLASH_OUT);
 }
 
 /** Наезд стоп-кадра через t секунд из len — плавно от 1 до 1 + FREEZE_PUSH (как freeze_zoom в движке) */

@@ -1303,6 +1303,12 @@ class Overlay(BaseModel):
     color: str | None = None
 
 
+class StockClip(BaseModel):
+    """Стоковая вставка «Кино», которую выбрал сайт (и показал в превью): номер ролика Pexels и ссылка на файл."""
+    id: int = Field(ge=1)
+    url: str = Field(max_length=600)
+
+
 class RenderRequest(BaseModel):
     start: float = Field(ge=0, le=86400)  # не длиннее суток: дальше ключ клипа не посчитать
     end: float = Field(ge=0, le=86400)
@@ -1348,6 +1354,8 @@ class RenderRequest(BaseModel):
     # Стиль монтажа: «Кино» — тёмный цвет с виньеткой и зерном, хук въезжает, крупные суммы золотом, чёрно-белая
     # цитата курсивом, затемнение в начале и в конце (render.py). Титры, музыку и хук сайт ставит вместе с ним
     look: Literal["cinema"] | None = None
+    # «Кино»: настоящие видео для вставок вместо рисованных — тема → ролик Pexels (выбирает сайт, /api/stock)
+    brollStock: dict[str, StockClip] = Field({}, max_length=8)
     name: str | None = Field(None, max_length=2000)  # название клипа на сайте — имя файла в архиве «Скачать все»
 
 

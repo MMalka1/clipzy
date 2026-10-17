@@ -102,13 +102,17 @@ def broll_path(theme: str) -> str:
     return os.path.join(BROLL_DIR, f"{theme}.mp4")
 
 
-def broll_filters(inp: str, out: str, k: int, ow: int, oh: int, at: float) -> list[str]:
-    """Фильтры вставки: вход inp (ролик 1080×1920, уже обрезан до BROLL_LEN) → out, кадр ow×oh в момент at
-    собранного ролика, с плавным входом и уходом (по прозрачности). Вертикаль — как есть; квадрат — середина по
-    высоте; горизонталь — вставка целиком по высоте, по бокам её размытая копия (как размытый фон у клипа)."""
+def broll_filters(inp: str, out: str, k: int, ow: int, oh: int, at: float, grade: str | None = None) -> list[str]:
+    """Фильтры вставки: вход inp (уже обрезан до BROLL_LEN) → out, кадр ow×oh в момент at собранного ролика,
+    с плавным входом и уходом (по прозрачности). Рисованная (1080×1920): вертикаль — как есть; квадрат — середина
+    по высоте; горизонталь — целиком по высоте, по бокам размытая копия. Стоковая (grade — цвет «Кино»): любой
+    размер и частота кадров — заполнить кадр и обрезать по центру, покрасить как клип."""
     tail = (f"format=rgba,fade=t=in:st=0:d={BROLL_FADE_IN}:alpha=1,"
             f"fade=t=out:st={BROLL_LEN - BROLL_FADE_OUT:.3f}:d={BROLL_FADE_OUT}:alpha=1,"
             f"setpts=PTS-STARTPTS+{at:.3f}/TB[{out}]")
+    if grade is not None:
+        return [f"[{inp}]fps=30,scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=lanczos,crop={ow}:{oh},"
+                f"setsar=1,{grade},{tail}"]
     if ow * 16 == oh * 9:
         return [f"[{inp}]scale={ow}:{oh}:flags=lanczos,{tail}"]
     if oh >= ow:
@@ -119,6 +123,44 @@ def broll_filters(inp: str, out: str, k: int, ow: int, oh: int, at: float) -> li
             f"boxblur=12:2,eq=brightness=-0.12,scale={ow}:{oh}[brbg{k}]",
             f"[brf{k}]scale={fg_w}:{oh}:flags=lanczos[brfg{k}]",
             f"[brbg{k}][brfg{k}]overlay=({ow}-w)/2:0,{tail}"]
+
+
+# ——— титр-концовка и вспышки-переходы ———
+ENDCARD_LEN = 2.0  # титр на последних 2 с клипа (субтитры в это время не показываем)
+ENDCARD_MIN_CLIP = 10.0  # в коротком клипе концовке не место
+ENDCARD_MAX_WORDS = 12
+FLASH_COLOR, FLASH_PEAK = "0xFFE2B0", 0.45  # тёплая вспышка, как засветка плёнки
+FLASH_IN, FLASH_OUT = 0.05, 0.22
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"^[«\"'(]+|[,.;:!?…»\"')]+$", "", text.strip())
+
+
+def cinema_endcard(quote: dict | None, phrases: list[dict], hook: str | None, total: float) -> str | None:
+    """Главная мысль клипа для титра-концовки: сильная цитата (её слова из субтитров, 2–12 слов), иначе хук.
+    None — клип короче ENDCARD_MIN_CLIP или сказать нечего. То же — cinemaEndcard в src/lib/cinema.ts."""
+    if total < ENDCARD_MIN_CLIP:
+        return None
+    if quote:
+        words = [_clean(w["text"]) for ph in phrases for w in ph["words"]
+                 if w["start"] >= quote["start"] - 0.05 and w["end"] <= quote["end"] + 0.05]
+        words = [w for w in words if w]
+        if 2 <= len(words) <= ENDCARD_MAX_WORDS:
+            return " ".join(words)
+    text = " ".join(_clean(w) for w in (hook or "").split() if _clean(w))
+    return text or None
+
+
+def flash_times(brolls: list[dict], speaker_cuts: list[float], total: float) -> list[float]:
+    """Вспышки-переходы (время клипа): на входе и выходе каждой вставки и на смене говорящего.
+    Ближе 0.6 с друг к другу — одна; у самого края клипа — нет."""
+    ts = sorted([b["at"] for b in brolls] + [b["at"] + BROLL_LEN for b in brolls] + list(speaker_cuts))
+    out: list[float] = []
+    for t in ts:
+        if 0.3 < t < total - 0.4 and (not out or t - out[-1] >= 0.6):
+            out.append(round(t, 3))
+    return out
 
 
 # ——— стоп-кадр на цитате ———

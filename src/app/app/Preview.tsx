@@ -1,10 +1,20 @@
 "use client";
 
-import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import type { Panel, Phrase } from "@/lib/engine";
 import { wordState } from "@/lib/captions";
-import { CINEMA_FILTER, brollOpacity, brollSrc, calloutCenter, calloutFrame, freezeZoom, goldWord } from "@/lib/cinema";
+import {
+  CINEMA_FILTER,
+  type StockClip,
+  brollOpacity,
+  brollSrc,
+  calloutCenter,
+  calloutFrame,
+  freezeZoom,
+  goldWord,
+  stockTheme,
+} from "@/lib/cinema";
 import { useLocale } from "@/i18n/client";
 import inspector from "@/i18n/dict/inspector";
 
@@ -78,9 +88,12 @@ export default function Preview({
   bw = false,
   callout = null,
   brolls = [],
+  brollStock = {},
   broll = null,
   freeze = null,
   rate = 1,
+  endcard = null,
+  flash = 0,
   fade = 0,
   children,
 }: {
@@ -124,12 +137,18 @@ export default function Preview({
   callout?: { label: string; t: number } | null;
   /** «Кино»: темы вставок B-roll этого клипа — их ролики грузятся заранее, чтобы вставка не мигала чёрным */
   brolls?: string[];
+  /** «Кино»: настоящие видео для вставок (тема без языка → ролик Pexels); темы, которых нет, — рисованные */
+  brollStock?: Record<string, StockClip>;
   /** «Кино»: вставка на экране; t — сколько секунд она уже идёт (время клипа) */
   broll?: { theme: string; t: number } | null;
   /** «Кино»: стоп-кадр на цитате; t — сколько он уже стоит из len (наезд — по нему) */
   freeze?: { t: number; len: number } | null;
   /** Скорость ролика — с ней идёт и вставка */
   rate?: number;
+  /** «Кино»: титр-концовка; t — сколько секунд он уже на экране (въезд строк — по нему) */
+  endcard?: { text: string; t: number } | null;
+  /** «Кино»: яркость вспышки-перехода сейчас, 0..1 */
+  flash?: number;
   /** «Кино»: затемнение в начале и в конце клипа, 0..1 */
   fade?: number;
   /** Поверх всего кадра (вспышка «Холодного начала») */
@@ -261,7 +280,15 @@ export default function Preview({
       {/* «Кино»: вставки B-roll — поверх видео (в своей палитре, без цвета клипа), под титрами */}
       {cinema &&
         brolls.map((th) => (
-          <BrollLayer key={th} theme={th} t={broll?.theme === th ? broll.t : null} playing={playing} rate={rate} canvas={canvas} />
+          <BrollLayer
+            key={th + (brollStock[stockTheme(th)]?.id ?? "")}
+            theme={th}
+            stock={brollStock[stockTheme(th)] ?? null}
+            t={broll?.theme === th ? broll.t : null}
+            playing={playing}
+            rate={rate}
+            canvas={canvas}
+          />
         ))}
 
       {/* Все оверлеи — в масштабе движка */}
@@ -359,6 +386,10 @@ export default function Preview({
           </div>
         )}
 
+        {flash > 0.002 && (
+          <div className="absolute inset-0 bg-[#FFE2B0]" style={{ opacity: flash }} aria-hidden="true" />
+        )}
+
         {progress !== null && (
           <div className="absolute inset-x-0 bottom-0 bg-transparent" style={{ height: 14 * K }}>
             <div className="h-full bg-[#ffd60a]/95" style={{ width: `${Math.min(progress, 1) * 100}%` }} />
@@ -368,6 +399,9 @@ export default function Preview({
 
       {/* «Кино»: из темноты в начале и в темноту в конце — под водяным знаком, как в движке */}
       {fade > 0 && <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: fade }} aria-hidden="true" />}
+
+      {/* «Кино»: титр-концовка — поверх затемнения: видео уходит в темноту, главная мысль остаётся (как в движке) */}
+      {endcard && <Endcard key={endcard.text} text={endcard.text} t={endcard.t} canvas={canvas} scale={scale} />}
 
       {/* Водяной знак — поверх всего, и вспышки тизера тоже (как в итоговом видео) */}
       {watermark && <Watermark canvas={canvas} />}
@@ -387,18 +421,77 @@ export default function Preview({
 }
 
 /**
+ * Титр-концовка «Кино» — как render_endcard_frames в движке: кадр темнеет (плотнее к центру), строки крупного
+ * узкого капса въезжают снизу по очереди, последнее слово и числа — золотом. Ширина строки — кадр без 100 px с боков
+ */
+function Endcard({ text, t, canvas, scale }: { text: string; t: number; canvas: { w: number; h: number }; scale: number }) {
+  const words = text.toUpperCase().split(/\s+/).filter(Boolean);
+  // Строки переносит сам браузер: та же ширина (кадр без 100 px с боков) и тот же шрифт, что меряет движок.
+  // Больше четырёх строк — шрифт меньше на 8 px, как endcard_lines в движке (новый текст — новый компонент: key)
+  const [px, setPx] = useState(124);
+  const box = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const lines = Math.round(el.offsetHeight / (px * K * 1.02));
+    if (lines > 4 && px > 80) setPx(px - 8);
+  }, [px]);
+  const e = 1 - (1 - Math.min(Math.max(t / 0.4, 0), 1)) ** 3;
+  return (
+    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: Math.min(1, t / 0.35),
+          background: "linear-gradient(180deg, rgba(0,0,0,.24) 0%, rgba(0,0,0,.82) 45%, rgba(0,0,0,.3) 95%)",
+        }}
+      />
+      <div
+        className="absolute left-0 top-0 origin-top-left"
+        style={{ width: canvas.w * K, height: canvas.h * K, transform: `scale(${scale})` }}
+      >
+        <p
+          ref={box}
+          className="cin-hook text-center"
+          // .cin-hook ставит блок серединой по горизонтали; здесь — ещё и по вертикали
+          style={{
+            top: canvas.h * 0.45 * K,
+            width: (canvas.w - 200) * K,
+            fontSize: px * K,
+            lineHeight: 1.02,
+            translate: "-50% -50%",
+            opacity: e,
+            transform: `translateY(${(1 - e) * 40 * K}px)`,
+          }}
+        >
+          {words.map((w, i) => (
+            <Fragment key={i}>
+              {i > 0 && " "}
+              <span className={goldWord(w, i, words.length) ? "cin-gold" : undefined}>{w}</span>
+            </Fragment>
+          ))}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Вставка B-roll: ролик темы во весь кадр, идёт со временем клипа (на паузе — тот же кадр, что в видео).
  * Как broll_filters в движке: вертикаль — во весь кадр, квадрат — середина по высоте, горизонталь — целиком
  * по высоте и размытая копия по бокам. t = null — вставки сейчас нет: ролик ждёт на первом кадре, невидимый
  */
 function BrollLayer({
   theme,
+  stock,
   t,
   playing,
   rate,
   canvas,
 }: {
   theme: string;
+  /** Настоящее видео (Pexels): во весь кадр с обрезкой, цвет «Кино»; движок пропускает первые 0.4 с — и мы */
+  stock: StockClip | null;
   t: number | null;
   playing: boolean;
   rate: number;
@@ -411,17 +504,17 @@ function BrollLayer({
     for (const v of [fg.current, bg.current]) {
       if (!v) continue;
       v.playbackRate = rate;
-      const want = t ?? 0;
+      const want = (t ?? 0) + (stock ? 0.4 : 0);
       if (Math.abs(v.currentTime - want) > 0.15) v.currentTime = want;
       if (t != null && playing) {
         if (v.paused) v.play().catch(() => {});
       } else if (!v.paused) v.pause();
     }
   });
-  const src = brollSrc(theme);
+  const src = stock?.url ?? brollSrc(theme);
   return (
     <div className="pointer-events-none absolute inset-0" style={{ opacity: t == null ? 0 : brollOpacity(t) }} aria-hidden="true">
-      {side && (
+      {side && !stock && (
         <video
           ref={bg}
           src={src}
@@ -437,9 +530,15 @@ function BrollLayer({
         muted
         playsInline
         preload="auto"
-        className={`absolute inset-0 h-full w-full ${side ? "object-contain" : "object-cover"}`}
-        style={canvas.w === canvas.h ? { objectPosition: "50% 53%" } : undefined}
+        className={`absolute inset-0 h-full w-full ${side && !stock ? "object-contain" : "object-cover"}`}
+        style={stock ? { filter: CINEMA_FILTER } : canvas.w === canvas.h ? { objectPosition: "50% 53%" } : undefined}
       />
+      {/* Подпись автора — только в редакторе (в готовом видео её нет: лицензия Pexels её не требует) */}
+      {stock && t != null && (
+        <span className="absolute bottom-2 left-2 rounded bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/80">
+          {stock.user ? `${stock.user} · ` : ""}Pexels
+        </span>
+      )}
     </div>
   );
 }

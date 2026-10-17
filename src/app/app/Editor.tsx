@@ -44,8 +44,15 @@ import {
   BROLL_LEN,
   cinemaBrolls,
   cinemaCallouts,
+  cinemaEndcard,
   cinemaFreeze,
   cinemaQuote,
+  ENDCARD_LEN,
+  STOCK_THEMES,
+  type StockClip,
+  stockPick,
+  flashAlpha,
+  flashTimes,
   localizeLabel,
 } from "@/lib/cinema";
 import {
@@ -1208,9 +1215,52 @@ export default function Editor() {
     [cinema, split, cinemaQ, intervals],
   );
   const brollThemes = useMemo(() => [...new Set(cinemaBr.map((b) => b.theme))], [cinemaBr]);
+  // Настоящие видео для вставок (Pexels через /api/stock): все темы сразу — ответы в кэше CDN, и «Скачать все»
+  // получит ролики и для других клипов. Ключа на сервере нет — списки пустые, вставки рисованные
+  const [stock, setStock] = useState<Record<string, StockClip[]>>({});
+  const stockAsked = useRef(new Set<string>());
+  const orient = s.aspect === "16:9" ? "landscape" : "portrait";
+  useEffect(() => {
+    if (!cinema) return;
+    for (const th of STOCK_THEMES) {
+      const key = `${orient}:${th}`;
+      if (stockAsked.current.has(key)) continue;
+      stockAsked.current.add(key);
+      fetch(`/api/stock?theme=${th}&orient=${orient}`)
+        .then((r) => (r.ok ? r.json() : { clips: [] }))
+        .then((d: { clips?: StockClip[] }) => setStock((m) => ({ ...m, [key]: d.clips ?? [] })))
+        .catch(() => setStock((m) => ({ ...m, [key]: [] })));
+    }
+  }, [cinema, orient]);
+  /** Тема → ролик этого проекта (тот же уйдёт в рендер) */
+  const stockFor = useMemo(() => {
+    const out: Record<string, StockClip> = {};
+    for (const th of STOCK_THEMES) {
+      const pick = stockPick(stock[`${orient}:${th}`] ?? [], `${job?.id ?? ""}:${th}`);
+      if (pick) out[th] = pick;
+    }
+    return out;
+  }, [stock, orient, job?.id]);
+  // «Кино», часть 3: титр-концовка с главной мыслью и вспышки на входе/выходе вставок и смене говорящего
+  const cinemaEnd = useMemo(
+    () =>
+      cinema
+        ? cinemaEndcard(cinemaQ, captionPhrases, range.start, range.end, clipCuts, s.removeFillers, hookOn ? hookText.trim() : null, outTotal)
+        : null,
+    [cinema, cinemaQ, captionPhrases, range.start, range.end, clipCuts, s.removeFillers, hookOn, hookText, outTotal],
+  );
   // Звуки клипа: что и когда происходит в кадре готового рилса — тот же контекст, что собирает render.clip_sfx,
   // и тот же выбор (clipSfx3 = sfx_logic.clip_sfx), поэтому превью звучит как готовое видео
   const track = job?.track;
+  const cinemaFlashes = useMemo(() => {
+    if (!cinema) return [];
+    const m = (t: number) => mapTime(t, intervals);
+    const spk =
+      follow && track?.mode === "speaker" && !split
+        ? (track.shots ?? []).slice(1).filter(([t]) => range.start < t && t < range.end).map(([t]) => m(t))
+        : [];
+    return flashTimes(cinemaBr, spk, outTotal);
+  }, [cinema, cinemaBr, follow, track, split, range.start, range.end, intervals, outTotal]);
   const planCues = job?.plan?.cues;
   const voiceDb = job?.voiceDb ?? null;
   const sfxEvents = useMemo<ClipSfx3[]>(() => {
@@ -1820,6 +1870,8 @@ export default function Editor() {
       // Надписи, которые видны в этом клипе (время исходника), — не больше 20, как принимает движок
       overlays: overlays.filter((o) => o.end > start && o.start < end).slice(0, 20),
       look: s.look ?? null,
+      brollStock:
+        s.look === "cinema" ? Object.fromEntries(Object.entries(stockFor).map(([k, c]) => [k, { id: c.id, url: c.url }])) : undefined,
     };
   }
 
@@ -2565,6 +2617,10 @@ export default function Editor() {
       ? { theme: brollHit.theme, t: outNow - brollHit.at }
       : null;
   const freezeNow = cinemaFz && outNow >= cinemaFz[0] && outNow < cinemaFz[1] ? { t: outNow - cinemaFz[0], len: cinemaFz[1] - cinemaFz[0] } : null;
+  // Титр-концовка — последние ENDCARD_LEN с клипа (в тизере его нет: тизер не доходит до конца клипа)
+  const endcardNow =
+    cinemaEnd && !teaserNow && outNow >= outTotal - ENDCARD_LEN ? { text: cinemaEnd, t: outNow - (outTotal - ENDCARD_LEN) } : null;
+  const flashNow = teaserNow ? 0 : cinemaFlashes.reduce((a, ft) => Math.max(a, flashAlpha(outNow - ft)), 0);
   // Что в левой панели. На «Стиле» (телефон) она скрыта; на широком экране такой вкладки нет — там клипы
   const side = tab === "style" ? "clips" : tab;
 
@@ -2907,7 +2963,8 @@ export default function Editor() {
                   if (videoRef.current && clip) videoRef.current.currentTime = range.start;
                 }}
                 onTime={(t) => !playing && setTime(t)}
-                phrase={active}
+                // в титре-концовке «Кино» субтитров нет — как в движке
+                phrase={endcardNow ? undefined : active}
                 activeWord={activeWord}
                 zoom={split ? 1 : zoom}
                 focus={focus}
@@ -2938,9 +2995,12 @@ export default function Editor() {
                   cinemaNow ? { label: localizeLabel(cinemaNow.label, capsRu), t: time - (cinemaNow.at - CALLOUT_LEAD) } : null
                 }
                 brolls={brollThemes}
+                brollStock={stockFor}
                 broll={brollNow}
                 freeze={freezeNow}
                 rate={speed}
+                endcard={endcardNow}
+                flash={flashNow}
                 fade={
                   // Время всего ролика до ускорения: из темноты в начале тизера (если он есть), в темноту в конце —
                   // как fade в движке. На паузе кадр не прячем в темноту

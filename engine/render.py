@@ -18,9 +18,10 @@ import face_track
 import overlays_render
 import sfx_kit
 import sfx_logic
+import stock
 from emoji_map import phrase_emoji
 from captions_render import (H, W, callout_center, canvas_of, region_h, region_top, render_callout_frames,
-                             render_caption, render_hook, render_hook_cinema_frames)
+                             render_caption, render_endcard_frames, render_hook, render_hook_cinema_frames)
 
 
 BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
@@ -349,9 +350,11 @@ def concat_length(src: str, parts, audio: bool) -> float | None:
 
 # ——— субтитры ———
 def build_caption_track(phrases, intervals, opts, workdir,
-                        replay: tuple[float, float] | None = None) -> tuple[str, list[tuple[float, float]]]:
+                        replay: tuple[float, float] | None = None,
+                        until: float | None = None) -> tuple[str, list[tuple[float, float]]]:
     """PNG на каждое состояние субтитра + ffconcat-файл с длительностями. Возвращает путь и окна фраз (в шкале клипа).
-    replay = (d, tc) — перед клипом тизер длиной tc: в нём те же субтитры, что в клипе с момента d."""
+    replay = (d, tc) — перед клипом тизер длиной tc: в нём те же субтитры, что в клипе с момента d.
+    until — после этого момента клипа субтитров нет (там титр-концовка «Кино»)."""
     states = []  # (t0, t1, words, active)
     phrase_windows = []
     total = sum(b - a for a, b in intervals)
@@ -372,6 +375,8 @@ def build_caption_track(phrases, intervals, opts, workdir,
             states.append([s, max(nxt, s + 0.04), texts, i, emo, style])
 
     states.sort(key=lambda s: s[0])
+    if until is not None:
+        states = [[s0, min(s1, until), *rest] for s0, s1, *rest in states if s0 < until - 0.04]
     # Короткие дыры между фразами не показываем пустыми — иначе субтитр мигает
     for cur, nxt in zip(states, states[1:]):
         if 0 < nxt[0] - cur[1] < 0.35:
@@ -816,7 +821,10 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         "text_color": req.get("textColor"),
         "emoji": req.get("emoji", False),
     }
-    concat_path, windows = build_caption_track(phrases, intervals, opts, workdir, replay)
+    # «Кино»: титр-концовка с главной мыслью — на последних секундах; субтитры там не показываем
+    endcard = broll.cinema_endcard(quote, phrases, req.get("hook"), total) if cinema else None
+    concat_path, windows = build_caption_track(phrases, intervals, opts, workdir, replay,
+                                               until=total - broll.ENDCARD_LEN if endcard else None)
 
     # Кадр: окно исходника между «заполнить кадр» (k=1) и «целиком» (k=0); остаток — размытый фон
     sw, sh = meta["width"], meta["height"]
@@ -886,7 +894,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         hook_idx, idx = idx, idx + 1
     # «Кино»: крупные суммы — кадры с «выскакиванием» (1.5 с), каждая своим входом со своим временем
     callouts = []
-    brolls: list[tuple[int, float]] = []  # (вход, момент собранного ролика)
+    brolls: list[tuple[int, float, bool]] = []  # (вход, момент собранного ролика, стоковое ли видео)
+    chosen_brolls: list[dict] = []
     if cinema:
         face_c = None
         if req.get("faceY") is not None and not split:
@@ -896,14 +905,22 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         ru_caps = any(re.search(r"[а-яё]", w["text"].lower()) for ph in phrases for w in ph["words"])
         chosen = cinema_callouts(plan, start, end, cuts, bool(req.get("hook")), lambda t: map_time(t, intervals))
         # Вставки B-roll: на словах по теме, каждая — своим входом (в тизере — если целиком в его куске)
-        for b_ in broll.cinema_brolls(phrases, start, end, cuts, bool(req.get("hook")), quote, chosen,
-                                      lambda t: map_time(t, intervals), total, ru_caps):
+        chosen_brolls = broll.cinema_brolls(phrases, start, end, cuts, bool(req.get("hook")), quote, chosen,
+                                            lambda t: map_time(t, intervals), total, ru_caps)
+        # Настоящее видео для вставки (Pexels), если сайт его выбрал и оно скачалось; иначе — рисованная
+        stock_map = req.get("brollStock") or {}
+        for b_ in chosen_brolls:
+            entry = stock_map.get(b_["theme"]) or stock_map.get(b_["theme"].removesuffix("_rub"))
+            real = stock.fetch(entry)
             starts = [b_["at"] + tc]
             if replay and replay[0] <= b_["at"] and b_["at"] + broll.BROLL_LEN <= replay[0] + replay[1]:
                 starts.append(b_["at"] - replay[0])
             for at in starts:
-                inputs += ["-t", f"{broll.BROLL_LEN:.3f}", "-i", broll.broll_path(b_["theme"])]
-                brolls.append((idx, at))
+                if real:
+                    inputs += ["-ss", f"{stock.SKIP:.2f}", "-t", f"{broll.BROLL_LEN:.3f}", "-i", real]
+                else:
+                    inputs += ["-t", f"{broll.BROLL_LEN:.3f}", "-i", broll.broll_path(b_["theme"])]
+                brolls.append((idx, at, bool(real)))
                 idx += 1
         for k, a in enumerate(chosen):
             pattern = os.path.join(workdir, f"callout{k}_%03d.png")
@@ -918,6 +935,11 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                 inputs += ["-framerate", "30", "-i", pattern]
                 callouts.append((idx, max(at, 0.0), y0))
                 idx += 1
+    endcard_idx = endcard_frames = None
+    if endcard:
+        endcard_frames = render_endcard_frames(endcard, (OW, OH), os.path.join(workdir, "endcard_%03d.png"))
+        inputs += ["-framerate", "30", "-i", os.path.join(workdir, "endcard_%03d.png")]
+        endcard_idx, idx = idx, idx + 1
     # Водяной знак: во Free всегда, на платных — если сами добавили (кнопка в редакторе)
     if req.get("watermark", True) or req.get("badge"):
         inputs += ["-i", WM_MARK]
@@ -1068,8 +1090,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                 grade += ",hue=s=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in wins) + "'"
         f.append(f"[{last}]{grade}[vgd]")
         last = "vgd"
-        for k, (bi, at) in enumerate(brolls):
-            f += broll.broll_filters(f"{bi}:v", f"br{k}", k, OW, OH, at)
+        for k, (bi, at, real) in enumerate(brolls):
+            f += broll.broll_filters(f"{bi}:v", f"br{k}", k, OW, OH, at, CINEMA_GRADE if real else None)
             f.append(f"[{last}][br{k}]overlay=0:0:eof_action=pass[vbr{k}]")
             last = f"vbr{k}"
         f.append(f"[{last}]{CINEMA_GRAIN}[vgr]")
@@ -1102,6 +1124,18 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                  f"setpts=PTS+{flash_at - FLASH_IN:.4f}/TB[flash]")
         f.append(f"[{last}][flash]overlay=0:0:eof_action=pass[vfl]")
         last = "vfl"
+    if cinema:
+        # Переходы «Кино»: тёплая вспышка на входе и выходе вставок и на смене говорящего (в клипе, не в тизере)
+        spk = []
+        if follow and track and track.get("mode") == "speaker" and not split:
+            spk = [map_time(t, intervals) for t, _ in (track.get("shots") or [])[1:] if start < t < end]
+        for k, ft_ in enumerate(broll.flash_times(chosen_brolls, spk, total)):
+            f.append(f"color=c={broll.FLASH_COLOR}@{broll.FLASH_PEAK}:s={OW}x{OH}:r=30:"
+                     f"d={broll.FLASH_IN + broll.FLASH_OUT + 1 / 30:.4f},format=rgba,"
+                     f"fade=t=in:st=0:d={broll.FLASH_IN}:alpha=1,fade=t=out:st={broll.FLASH_IN}:d={broll.FLASH_OUT}:alpha=1,"
+                     f"setpts=PTS+{ft_ + tc - broll.FLASH_IN:.4f}/TB[tfl{k}]")
+            f.append(f"[{last}][tfl{k}]overlay=0:0:eof_action=pass[vtf{k}]")
+            last = f"vtf{k}"
     if req.get("progressBar"):
         # Полоса прогресса — жёлтая лента во всю ширину, которая выезжает слева: x = −W, пока клип не начался,
         # и 0 к его концу (как progress в превью). Не drawbox: у него t в выражениях — толщина рамки, а времени нет,
@@ -1116,6 +1150,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         f.append(f"[{last}]fade=t=in:st=0:d={CINEMA_FADE_IN},"
                  f"fade=t=out:st={max(whole - CINEMA_FADE_OUT, 0):.3f}:d={CINEMA_FADE_OUT}[vfd]")
         last = "vfd"
+        if endcard_idx is not None:
+            # Титр-концовка — поверх затемнения: видео уходит в темноту, главная мысль остаётся на чёрном
+            hold = max(broll.ENDCARD_LEN - endcard_frames / 30, 0.0)
+            f.append(f"[{endcard_idx}:v]format=rgba,tpad=stop_mode=clone:stop_duration={hold:.3f},"
+                     f"setpts=PTS+{whole - broll.ENDCARD_LEN:.3f}/TB[ecd]")
+            f.append(f"[{last}][ecd]overlay=0:0:eof_action=pass[vec]")
+            last = "vec"
     # Ускорение — уже собранному ролику: кадры с метками PTS/speed (в мелкой шкале времени, чтобы метки
     # не слиплись при округлении) и снова 30 кадров в секунду
     if wm_idx is None:

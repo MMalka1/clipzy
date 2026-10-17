@@ -773,6 +773,61 @@ def render_hook_cinema_frames(title: str, face_y: float | None, caption_y: float
     return CINEMA_HOOK_FRAMES
 
 
+ENDCARD_PX = 124
+ENDCARD_FRAMES = 18  # строки въезжают за 0.6 с, дальше кадр стоит (tpad в render.py)
+
+
+def endcard_lines(text: str, cw: int) -> tuple[list[list[str]], int]:
+    """Строки титра-концовки и размер шрифта: крупно, но не больше четырёх строк в ширину кадра без полей."""
+    px = ENDCARD_PX
+    while True:
+        fnt = font("oswald", 700, px)
+        lines: list[list[str]] = [[]]
+        for w in text.upper().split():
+            if lines[-1] and fnt.getlength(" ".join(lines[-1] + [w])) > cw - 200:
+                lines.append([w])
+            else:
+                lines[-1].append(w)
+        lines = [ln for ln in lines if ln]
+        if len(lines) <= 4 or px <= 80:
+            return lines, px
+        px -= 8
+
+
+def render_endcard_frames(text: str, canvas: tuple[int, int], pattern: str) -> int:
+    """Титр-концовка «Кино»: главная мысль клипа крупным капсом по центру, последнее слово — золотом,
+    кадр под ним темнеет. Строки въезжают снизу по очереди (кадры в pattern). Возвращает число кадров."""
+    CW, CH = canvas
+    lines, px = endcard_lines(text, CW)
+    fnt = font("oswald", 700, px)
+    n = sum(len(ln) for ln in lines)
+    tiles, k = [], 0
+    for line in lines:
+        tiles.append(_text_layer([(w, gold_word(w, k + j, n)) for j, w in enumerate(line)], fnt, px))
+        k += len(line)
+    lh = px * 1.02
+    top = CH * 0.45 - lh * len(lines) / 2
+    m = int(px * 0.4)
+    # затемнение: к центру плотнее, по краям кадра сходит на нет
+    shade = Image.new("L", (CW, CH), 0)
+    col = Image.new("L", (1, CH))
+    col.putdata([int(150 * max(0.0, 1 - abs(y - CH * 0.45) / (CH * 0.5)) ** 0.8 + 60) for y in range(CH)])
+    shade.paste(col.resize((CW, CH)))
+    dark = Image.new("RGBA", (CW, CH), (0, 0, 0, 255))
+    dark.putalpha(shade)
+    for f in range(ENDCARD_FRAMES):
+        t = f / 30
+        img = _fade(dark, min(1.0, t / 0.35))
+        for i, tile in enumerate(tiles):
+            p = min(max((t - 0.09 * i) / 0.4, 0.0), 1.0)
+            e = 1 - (1 - p) ** 3
+            if e <= 0:
+                continue
+            img.alpha_composite(_fade(tile, e), (int((CW - tile.width) / 2), int(top + i * lh - m + (1 - e) * 40)))
+        img.save(pattern % f)
+    return ENDCARD_FRAMES
+
+
 def callout_center(face_y: float | None, caption_y: float) -> float:
     """Где по высоте крупная сумма (доля кадра): под лицом и над субтитрами (то же — в превью)."""
     y = 0.5 if face_y is None else face_y + 0.2
