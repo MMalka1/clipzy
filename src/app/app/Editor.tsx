@@ -385,6 +385,8 @@ export default function Editor() {
   // Вкладки слева. «Стиль» — только на телефоне: там настройки из правой колонки тоже прячутся во вкладку,
   // чтобы под монтажом была одна панель, а не длинная лента
   const [tab, setTab] = useState<"clips" | "text" | "overlays" | "style">("clips");
+  // Телефон: «Монтаж» на весь экран — превью, кнопки резки и таймлайн без прокрутки, остальное спрятано
+  const [phoneEdit, setPhoneEdit] = useState(false);
   // Окно стало широким — «Стиля» среди вкладок больше нет (настройки всегда справа): возвращаемся к клипам
   useEffect(() => {
     const wide = matchMedia("(min-width: 64rem)");
@@ -2567,10 +2569,28 @@ export default function Editor() {
   const side = tab === "style" ? "clips" : tab;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible">
+    <div
+      className={`flex h-dvh flex-col overflow-hidden ${phoneEdit ? "" : "max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"}`}
+    >
+      {/* «Монтаж» на телефоне: вместо шапки — «Готово» и какой клип открыт */}
+      {phoneEdit && (
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 lg:hidden">
+          <button
+            onClick={() => setPhoneEdit(false)}
+            className="flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[14px] font-semibold text-ink"
+          >
+            <Check className="h-4 w-4" aria-hidden="true" /> {t.focusDone}
+          </button>
+          <span className="min-w-0 truncate text-[13px] text-dim">
+            {clip
+              ? `${String(clipIndex + 1).padStart(2, "0")} · ${hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title}`
+              : t.wholeVideo}
+          </span>
+        </div>
+      )}
       {/* На телефоне шапка — логотип и действия: имя файла и подписи кнопок уходят, иначе правая группа
           выталкивала страницу вбок. Действия остаются все, у кнопок-значков — имена для экранного диктора */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4">
+      <header className={`flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4 ${phoneEdit ? "max-lg:hidden" : ""}`}>
         <Link href="/" aria-label={t.home} className="logo-hover shrink-0 transition-opacity hover:opacity-85">
           <Wordmark className="h-4 sm:h-[18px]" />
         </Link>
@@ -2645,7 +2665,7 @@ export default function Editor() {
       </header>
       {/* Проект изменили в другой вкладке или на другом устройстве: не перетираем молча — выбирает человек */}
       {conflict && conflict.id === job?.id && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-signal/40 bg-signal/10 px-3 py-2 text-[13px] sm:px-4">
+        <div role="alert" className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-signal/40 bg-signal/10 px-3 py-2 text-[13px] sm:px-4 ${phoneEdit ? "max-lg:hidden" : ""}`}>
           <TriangleAlert className="h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
           <span className="min-w-0 flex-1">{t.conflict}</span>
           <button onClick={takeTheirs} className="h-7 cursor-pointer rounded-md border border-line-strong px-2.5 transition-colors hover:bg-raised">
@@ -2662,7 +2682,7 @@ export default function Editor() {
           role="status"
           className={`flex items-start gap-3 border-b px-4 py-3 text-sm ${
             job.speech === "unclear" ? "border-line bg-panel" : "border-signal/30 bg-signal/[0.07]"
-          }`}
+          } ${phoneEdit ? "max-lg:hidden" : ""}`}
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
           <p className="text-dim">
@@ -2678,7 +2698,10 @@ export default function Editor() {
           Порядок задают order-* у колонок и у блока монтажа */}
       <div className="grid min-h-0 flex-1 grid-cols-1 max-lg:contents lg:grid-cols-[320px_1fr_300px]">
         {/* Клипы и текст */}
-        <section aria-label={t.clipsAndText} className="order-3 flex min-h-0 flex-col border-line lg:order-1 lg:border-r">
+        <section
+          aria-label={t.clipsAndText}
+          className={`order-3 flex min-h-0 flex-col border-line lg:order-1 lg:border-r ${phoneEdit ? "max-lg:hidden" : ""}`}
+        >
           <div role="tablist" className="flex h-11 shrink-0 border-b border-line max-lg:border-t">
             {(
               [
@@ -2837,18 +2860,23 @@ export default function Editor() {
             (высота экрана минус шапка и монтаж, но не меньше 280 px — иначе в лежачем телефоне кадр не разглядеть) */}
         <section
           aria-label={t.preview}
-          className="order-1 flex min-h-0 flex-col items-center justify-center gap-3 bg-[#080808] p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2"
+          className={`order-1 flex min-h-0 flex-col items-center justify-center gap-3 bg-[#080808] p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2 ${
+            phoneEdit ? "max-lg:flex-1" : ""
+          }`}
         >
-          {/* Какой клип открыт и сколько их всего: видно, что из видео вышло несколько рилсов, и их можно листать */}
+          {/* Какой клип открыт и сколько их всего: видно, что из видео вышло несколько рилсов, и их можно листать.
+              В «Монтаже» на телефоне это уже написано сверху — место отдаём кадру (обёртка — только ради max-lg:hidden) */}
           {highlights.length > 1 && (
-            <ClipSwitcher
-              index={clipIndex + 1}
-              total={highlights.length}
-              title={clip ? hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title : ""}
-              onPrev={() => clipIndex > 0 && selectClip(highlights[clipIndex - 1].id)}
-              onNext={() => clipIndex < highlights.length - 1 && selectClip(highlights[clipIndex + 1].id)}
-              onAll={() => setFound(true)}
-            />
+            <div className={`flex w-full justify-center ${phoneEdit ? "max-lg:hidden" : ""}`}>
+              <ClipSwitcher
+                index={clipIndex + 1}
+                total={highlights.length}
+                title={clip ? hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title : ""}
+                onPrev={() => clipIndex > 0 && selectClip(highlights[clipIndex - 1].id)}
+                onNext={() => clipIndex < highlights.length - 1 && selectClip(highlights[clipIndex + 1].id)}
+                onAll={() => setFound(true)}
+              />
+            </div>
           )}
           <div
             ref={previewBox}
@@ -2857,7 +2885,9 @@ export default function Editor() {
                 ? "relative aspect-video w-full max-w-[880px] max-lg:max-w-[calc(clamp(280px,100dvh_-_400px,440px)*16/9)]"
                 : s.aspect === "1:1"
                   ? "relative aspect-square h-full max-h-[620px] min-h-[360px] max-lg:h-auto max-lg:min-h-0 max-lg:w-[min(100%,clamp(280px,100dvh_-_400px,440px))]"
-                  : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[clamp(280px,100dvh_-_400px,560px)] max-lg:min-h-0 max-lg:max-w-full"
+                  : phoneEdit
+                    ? "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:min-h-0 max-lg:max-w-full"
+                    : "relative aspect-[9/16] h-full max-h-[680px] min-h-[420px] max-lg:h-[clamp(280px,100dvh_-_400px,560px)] max-lg:min-h-0 max-lg:max-w-full"
             }
           >
             {videoUrl && (
@@ -2946,7 +2976,7 @@ export default function Editor() {
         {/* Настройки. На телефоне — под вкладками, когда выбран «Стиль» */}
         <aside
           aria-label={t.settings}
-          className={`relative order-4 overflow-y-auto border-line lg:order-3 lg:border-l ${tab === "style" ? "" : "max-lg:hidden"}`}
+          className={`relative order-4 overflow-y-auto border-line lg:order-3 lg:border-l ${tab === "style" && !phoneEdit ? "" : "max-lg:hidden"}`}
         >
           <Inspector
             s={s}
@@ -3009,9 +3039,39 @@ export default function Editor() {
               <Play className="h-4 w-4 fill-fg" aria-hidden="true" />
             )}
           </button>
+          {/* Телефон, «Монтаж»: шаг по 0,1 с — точно поставить курсор под разрез пальцем трудно */}
+          {phoneEdit && (
+            <div className="flex items-center gap-1 lg:hidden">
+              {([-0.1, 0.1] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    const to = Math.min(Math.max((videoRef.current?.currentTime ?? time) + d, 0), duration);
+                    seek(to);
+                    tlZoom.reveal(to);
+                  }}
+                  aria-label={d < 0 ? t.stepBack : t.stepFwd}
+                  className="flex h-10 min-w-11 cursor-pointer items-center justify-center rounded-md border border-line-strong px-2 font-mono text-[12px] text-dim active:bg-raised"
+                >
+                  {d < 0 ? "−0,1" : "+0,1"}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="font-mono text-xs tabular-nums">
             {formatTime(reelNow, true)} <span className="text-faint">/ {formatTime(reelTotal)}</span>
           </span>
+          {!phoneEdit && (
+            <button
+              type="button"
+              onClick={() => setPhoneEdit(true)}
+              title={t.focusEnterHint}
+              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-signal/60 px-2.5 text-[13px] font-semibold text-fg lg:hidden"
+            >
+              <Scissors className="h-4 w-4" aria-hidden="true" /> {t.focusEnter}
+            </button>
+          )}
           {teaserNow && (
             <span className="rounded bg-electric px-1.5 py-0.5 font-mono text-[10px] uppercase text-white">{ta.cold.badge}</span>
           )}

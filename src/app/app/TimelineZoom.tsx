@@ -296,8 +296,9 @@ export function ZoomOverview({ zoom, duration, clip }: { zoom: TimelineZoom; dur
 /** Кнопки зума: «−» «+» и «Клип / Весь ролик» */
 export function ZoomControls({ zoom, hasClip }: { zoom: TimelineZoom; hasClip: boolean }) {
   const t = montage[useLocale()];
+  // На сенсорном экране «−» «+» не нужны — там щипок, а место в строке дорого
   const btn =
-    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-dim transition-colors hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9";
+    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-dim transition-colors hover:bg-raised hover:text-fg pointer-coarse:hidden";
   return (
     <div className="flex items-center gap-1">
       <button type="button" onClick={() => zoom.zoomBy(1 / 1.6)} aria-label={t.zoomOut} title={t.zoomOut} className={btn}>
@@ -319,7 +320,14 @@ export function ZoomControls({ zoom, hasClip }: { zoom: TimelineZoom; hasClip: b
                 zoom.pref === p ? "bg-raised text-fg" : "text-faint hover:text-dim"
               }`}
             >
-              {p === "clip" ? t.zoomClip : t.zoomAll}
+              {p === "clip" ? (
+                t.zoomClip
+              ) : (
+                <>
+                  <span className="sm:hidden">{t.zoomAllShort}</span>
+                  <span className="max-sm:hidden">{t.zoomAll}</span>
+                </>
+              )}
             </button>
           ))}
         </div>

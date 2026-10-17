@@ -157,6 +157,12 @@ const ru = {
   play: "Воспроизвести",
   cutBadge: (sec: string) => `вырезано −${sec} с`,
   spaceHint: "Пробел — play/pause",
+  // Телефон: монтаж на весь экран — превью, таймлайн и кнопки всегда на виду
+  focusEnter: "Монтаж",
+  focusEnterHint: "Монтаж на весь экран: превью, таймлайн и кнопки всегда на виду",
+  focusDone: "Готово",
+  stepBack: "Назад на 0,1 с",
+  stepFwd: "Вперёд на 0,1 с",
   playhead: "Позиция воспроизведения",
 
   // Экспорт
@@ -366,6 +372,11 @@ const en: typeof ru = {
   play: "Play",
   cutBadge: (sec: string) => `cut −${sec} s`,
   spaceHint: "Space — play/pause",
+  focusEnter: "Edit",
+  focusEnterHint: "Full-screen editing: preview, timeline and buttons always in view",
+  focusDone: "Done",
+  stepBack: "Back 0.1 s",
+  stepFwd: "Forward 0.1 s",
   playhead: "Playback position",
 
   exportTitle: "Export",
