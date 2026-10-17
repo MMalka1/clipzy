@@ -160,7 +160,7 @@ def detect_track(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p:
 
 
 # Версия логики участников: поменяли её — старые проекты не предлагают «экран пополам» по устаревшим данным
-PEOPLE_VERSION = 4
+PEOPLE_VERSION = 5
 TOGETHER_MIN = 0.3  # двое должны быть в кадре вместе хотя бы в 30% моментов, когда виден более редкий из них
 SIZE_RATIO_MAX = 2.2  # и лица сопоставимого размера (не человек и его отражение на мониторе за спиной)
 PERSON_DX, PERSON_DY = 0.07, 0.09  # насколько далеко от своего места может оказаться лицо того же человека
@@ -226,6 +226,40 @@ def _people(frames: list[list[list[float]]]) -> list[dict]:
     for p in people:
         p.pop("_seen", None)
     return sorted(people, key=lambda p: p["x"])
+
+
+def together_windows(frames: list, people: list[dict], cuts: list | None, min_len: float = 1.0) -> list[list[float]]:
+    """Когда двое участников («экран пополам» — первые два) в кадре вместе: окна [начало, конец] времени исходника.
+    В монтаже из общего плана и крупных «пополам» — только на общем плане: на крупном по их местам в кадре
+    шкаф и полголовы. Пропуски детектора до 0.6 с закрываем (но не через склейку), края — к склейкам рядом."""
+    if len(people) < 2:
+        return []
+    a, b = people[0], people[1]
+    near = lambda f, p: abs(f[0] - p["x"]) < PERSON_DX and abs(f[1] - p["y"]) < PERSON_DY  # noqa: E731
+    flags = [any(near(f, a) for f in fr) and any(near(f, b) for f in fr) for fr in frames]
+    cut_times = sorted(float(t) for t, _ in (cuts or []))
+    runs: list[list[float]] = []
+    i, n = 0, len(flags)
+    while i < n:
+        if not flags[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and flags[j + 1]:
+            j += 1
+        t0, t1 = i / FPS, (j + 1) / FPS
+        if runs and t0 - runs[-1][1] <= 0.6 + 1e-6 and not any(runs[-1][1] - 0.1 < c < t0 + 0.1 for c in cut_times):
+            runs[-1][1] = t1
+        else:
+            runs.append([t0, t1])
+        i = j + 1
+
+    def snap(t: float) -> float:
+        c = min(cut_times, key=lambda c: abs(c - t), default=None)
+        return c if c is not None and abs(c - t) <= 0.4 else t
+
+    out = [[round(snap(x), 3), round(snap(y), 3)] for x, y in runs]
+    return [w for w in out if w[1] - w[0] >= min_len]
 
 
 def panel_rect(person: dict, sw: int, sh: int, aspect: float) -> dict:
@@ -522,7 +556,7 @@ def pick_speaker(frames: list, words: list[dict], cuts: list | None) -> tuple[li
 
 
 # Версия пути камеры: поменяли логику — app.py пересчитывает путь старых проектов (детектор заново не гоняем)
-TRACK_VERSION = 3
+TRACK_VERSION = 4
 HOLD_ZONE = 0.15  # лицо гуляет ±15% ширины кадра от центра — камера стоит намертво
 SAFE_ZONE = 0.3  # дальше лицо уже уходит за край — едем сразу, не дожидаясь паузы
 SUSTAIN = 1.0  # лицо вне зоны дольше 1 с — значит, сместилось; короче — жест, поворот головы, сбой детектора

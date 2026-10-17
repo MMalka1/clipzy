@@ -89,6 +89,8 @@ export type Job = {
   track?: { points: [number, number][]; fy: number; mode?: "speaker"; shots?: [number, number][] } | null;
   /** Постоянные участники (двое и больше) — для «экрана пополам» */
   speakers?: Speaker[];
+  /** Когда двое участников в кадре вместе (время исходника): «экран пополам» — только там, остальное — обычный кадр */
+  together?: [number, number][];
   /** Free: сколько клипов из видео можно скачать (null — без ограничения) и какие уже скачаны ("начало-конец" в десятых секунды) */
   exportLimit?: number | null;
   exported?: string[];

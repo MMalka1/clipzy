@@ -754,7 +754,8 @@ def watermark_still(canvas: tuple[int, int]):
 
 def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str, out_path: str, on_progress,
                 plan: dict | None = None, music_path: str | None = None, track: dict | None = None,
-                speakers: list[dict] | None = None, voice_db: float | None = None, sound: list | None = None):
+                speakers: list[dict] | None = None, voice_db: float | None = None, sound: list | None = None,
+                together: list | None = None):
     os.makedirs(workdir, exist_ok=True)
     start, end = float(req["start"]), float(req["end"])
 
@@ -869,6 +870,16 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     # «Экран пополам»: двое участников — друг над другом (вертикаль, квадрат) или рядом (горизонталь)
     split = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
     side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH) if split else (False, (0, 0), [])
+    # «Пополам» — только пока двое в кадре вместе (together — окна времени исходника от движка; у старых проектов
+    # их нет — тогда весь клип). Остальное время — обычный кадр. mixed — в клипе есть и то и другое
+    split_wins: list[tuple[float, float]] = []
+    if split and together is not None:
+        for a_, b_ in together:
+            split_wins += overlay_windows({"start": a_, "end": b_}, start, end, intervals, replay)
+        covered = sum(b_ - a_ for a_, b_ in split_wins)
+        if not split_wins:
+            split = False  # вместе в кадре их в этом клипе нет — «пополам» не из чего
+    mixed = split and together is not None and covered < tc + total - 0.05
 
     inputs = ["-ss", f"{offset:.3f}", "-t", f"{end - offset + 0.5:.3f}", "-i", src,
               "-f", "concat", "-safe", "0", "-i", concat_path]
@@ -1033,25 +1044,28 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     f.append(f"{pairs}concat=n={n}:v=1:a={1 if audio else 0}[vc]" + ("[ac]" if audio else ""))
     freeze = broll.freeze_chain(freeze_wins, broll.loop_shift(tool("ffmpeg"))) if freeze_wins and not split else ""
     if split:
-        f.append("[vc]fps=30,setsar=1,split[s0][s1]")
+        # «пополам» целиком — из [vc]; вперемешку с обычным кадром — его ветка рядом, потом выбор по времени
+        f.append("[vc]fps=30,setsar=1" + (",split[vcs][vcm];[vcs]split[s0][s1]" if mixed else ",split[s0][s1]"))
         for k, p in enumerate(panels):
             pw, ph = int(p["w"] * sw) // 2 * 2, int(p["h"] * sh) // 2 * 2
             px, py = int(p["x"] * sw), int(p["y"] * sh)
             f.append(f"[s{k}]crop={pw}:{ph}:{px}:{py},scale={pw_o}:{ph_o}:flags=lanczos,setsar=1[p{k}]")
+        vs = "vbs" if mixed else "vb"
         if side:
-            f.append(f"[p0][p1]hstack=2,drawbox=x={OW // 2 - 3}:y=0:w=6:h={OH}:color=black@0.85:t=fill[vb]")
+            f.append(f"[p0][p1]hstack=2,drawbox=x={OW // 2 - 3}:y=0:w=6:h={OH}:color=black@0.85:t=fill[{vs}]")
         else:
-            f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={OH // 2 - 3}:w={OW}:h=6:color=black@0.85:t=fill[vb]")
-    else:
-        f.append(f"[vc]fps=30,setsar=1" + ("[vsrc];[vsrc]split[vfg0][vbg0]" if blur_bg else "[vfg0]"))
+            f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={OH // 2 - 3}:w={OW}:h=6:color=black@0.85:t=fill[{vs}]")
+    if not split or mixed:
+        src = "[vcm]null" if mixed else "[vc]fps=30,setsar=1"
+        f.append(src + ("[vsrc];[vsrc]split[vfg0][vbg0]" if blur_bg else "[vfg0]"))
         f.append(f"[vfg0]{fg_chain}" + (f",{freeze}" if freeze else "") + "[vfg]")
         if blur_bg and freeze:
             f.append(f"[vbg0]{freeze}[vbg1]")
     fg = "vfg"
 
-    if split:
+    if split and not mixed:
         pass
-    elif (req.get("zoom") and (plan["shots"] or plan["accents"])) or freeze:
+    elif (req.get("zoom") and not split and (plan["shots"] or plan["accents"])) or freeze:
         # Монтажный ритм: планы (джамп-кат), медленный наезд и плавные наезды на акцентах — к лицу.
         # Кадр увеличиваем в z раз (zoom_size) и вырезаем окно по zoom_window (zoom_crop); кроп без округления
         # до чётного (exact) — лицо встаёт в свою точку с точностью до пикселя
@@ -1068,7 +1082,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         )
         fg = "vfgz"
 
-    if split:
+    vm = "vbm" if mixed else "vb"
+    if split and not mixed:
         pass
     elif blur_bg:
         # Размытая копия видео на фоне: уменьшаем, размываем, увеличиваем — быстро и мягко
@@ -1076,9 +1091,12 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
             f"[{'vbg1' if freeze else 'vbg0'}]scale={OW // 4}:{OH // 4}:force_original_aspect_ratio=increase,crop={OW // 4}:{OH // 4},"
             f"boxblur=12:2,eq=brightness=-0.12:saturation=1.15,scale={OW}:{OH}[vbg]"
         )
-        f.append(f"[vbg][{fg}]overlay=({OW}-w)/2:({OH}-h)/2[vb]")
+        f.append(f"[vbg][{fg}]overlay=({OW}-w)/2:({OH}-h)/2[{vm}]")
     else:
-        f.append(f"[{fg}]null[vb]")
+        f.append(f"[{fg}]null[{vm}]")
+    if mixed:
+        # «пополам» — в окнах, где двое вместе; между ними — обычный кадр
+        f.append(f"[vbm][vbs]overlay=0:0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in split_wins) + "'[vb]")
     last = "vb"
     if cinema:
         # Цвет «Кино» — только видео (до субтитров); цитата — чёрно-белая, со сдвигом на тизер

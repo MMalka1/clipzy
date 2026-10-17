@@ -795,6 +795,8 @@ def _apply_track(job: dict, frames: list, cuts: list, words: list[dict] | None) 
     sp = face_track.speaker_path(frames, words or [], meta, frac)
     if sp:
         job["speakers"] = sp["speakers"]  # для «экрана пополам»
+        # …и когда они в кадре вместе: «пополам» только там (на крупных планах — обычный кадр)
+        job["together"] = face_track.together_windows(frames, sp["speakers"], cuts)
 
 
 def track_for(job: dict, on_progress=lambda p: None, words: list[dict] | None = None) -> dict | None:
@@ -1203,7 +1205,7 @@ def create_job_from_url(req: LinkRequest, request: Request, user: dict = Depends
 
 PUBLIC_JOB = ("id", "name", "status", "stage", "progress", "error", "duration", "width", "height",
               "language", "device", "phrases", "highlights", "faceX", "faceY", "plan", "peaks", "track", "speech", "speakers",
-              "voiceDb", "sound")
+              "voiceDb", "sound", "together")
 
 
 @app.get("/jobs")
@@ -1408,6 +1410,7 @@ def run_render(rid: str):
             on_progress=lambda p: update(renders, rid, progress=round(p, 3)),
             plan=job.get("plan"), music_path=music_path(r["request"].get("music")), track=job.get("track"),
             speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None,
+            together=job.get("together"),
             voice_db=job.get("voiceDb"), sound=job.get("sound"),
         )
         update(renders, rid, status="done", progress=1.0, duration=result["duration"])

@@ -2616,6 +2616,9 @@ export default function Editor() {
     brollHit && (!teaserNow || (brollHit.at >= teaserFrom && brollHit.at + BROLL_LEN <= teaserFrom + teaserLen))
       ? { theme: brollHit.theme, t: outNow - brollHit.at }
       : null;
+  // «Пополам» — только пока двое в кадре вместе (на крупных планах — обычный кадр), как в движке; у старых
+  // проектов окон нет — весь клип
+  const splitNow = split && (!job?.together || job.together.some(([a, b]) => time >= a && time < b)) ? split : null;
   const freezeNow = cinemaFz && outNow >= cinemaFz[0] && outNow < cinemaFz[1] ? { t: outNow - cinemaFz[0], len: cinemaFz[1] - cinemaFz[0] } : null;
   // Титр-концовка — последние ENDCARD_LEN с клипа (в тизере его нет: тизер не доходит до конца клипа)
   const endcardNow =
@@ -2969,8 +2972,8 @@ export default function Editor() {
                 zoom={split ? 1 : zoom}
                 focus={focus}
                 frame={frame}
-                faceY={split ? (canvas.w > canvas.h ? 0.52 : 0.26) : faceOut}
-                split={split}
+                faceY={splitNow ? (canvas.w > canvas.h ? 0.52 : 0.26) : faceOut}
+                split={splitNow}
                 canvas={canvas}
                 style={
                   // «Кино»: фраза цитаты — курсивом, как в движке (середина фразы внутри окна цитаты)
