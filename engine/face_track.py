@@ -8,11 +8,14 @@
    лицо снова по центру, и опять стоим. Ни ползания, ни мелкой дрожи.
 4. Склейка в исходнике — кадр перескакивает вместе с ней, без проезда.
 5. Если в кадре двое и больше (подкаст), камера режет на того, кто говорит: говорящего видно по губам.
+   Решаем по коротким кускам речи внутри каждого плана исходника (pick_speaker): монтаж с несколькими
+   камерами (общий план + крупные) — на общем плане камера за говорящим, на крупном — за тем, кто в кадре.
 
 Результат — точки [время исходника, p], где p — положение кадра 0..1 (как object-position на сайте).
 Между точками и FFmpeg, и превью ведут кадр по прямой: проезд — несколько точек по косинусу.
 """
 
+import bisect
 import math
 import os
 import re
@@ -157,10 +160,11 @@ def detect_track(video_path: str, meta: dict, ffmpeg: str, on_progress=lambda p:
 
 
 # Версия логики участников: поменяли её — старые проекты не предлагают «экран пополам» по устаревшим данным
-PEOPLE_VERSION = 3
+PEOPLE_VERSION = 4
 TOGETHER_MIN = 0.3  # двое должны быть в кадре вместе хотя бы в 30% моментов, когда виден более редкий из них
 SIZE_RATIO_MAX = 2.2  # и лица сопоставимого размера (не человек и его отражение на мониторе за спиной)
 PERSON_DX, PERSON_DY = 0.07, 0.09  # насколько далеко от своего места может оказаться лицо того же человека
+STILL_MAX = 0.6  # лицо стоит пиксель в пиксель дольше этой доли кадров — картинка, а не человек
 
 
 def _people(frames: list[list[list[float]]]) -> list[dict]:
@@ -201,10 +205,11 @@ def _people(frames: list[list[list[float]]]) -> list[dict]:
         size = float(np.median(arr[:, 3]))
         if arr[:, 1].std() > 0.05 or arr[:, 2].std() > 0.06 or arr[:, 3].std() > 0.35 * size:
             continue  # скачет или меняет размер — разные лица на одном месте (превью, нарезка)
-        # Живое лицо между кадрами всегда чуть сдвигается (дыхание, камера, дрожание детектора) —
-        # неподвижным оно бывает в 1–25% кадров. Картинка, аватарка, превью стоят пиксель в пиксель
+        # Живое лицо между кадрами чуть сдвигается (дыхание, камера, дрожание детектора). Картинка, аватарка,
+        # превью стоят пиксель в пиксель почти всегда. Мелкое лицо на общем плане 4K (детектор видит его
+        # в 20 px) у спокойно сидящего человека стоит на месте в 30–40% кадров — это ещё человек
         steps = np.abs(np.diff(arr[:, 1])) + np.abs(np.diff(arr[:, 2]))
-        if len(steps) and float(np.mean(steps < 0.0005)) > 0.33:
+        if len(steps) and float(np.mean(steps < 0.0005)) > STILL_MAX:
             continue
         people.append({"x": float(np.median(arr[:, 1])), "y": float(np.median(arr[:, 2])), "size": size,
                        "_seen": set(arr[:, 0].astype(int).tolist())})
@@ -393,8 +398,131 @@ def thin(points: list[list[float]], limit: int = 300) -> list[list[float]]:
     return points
 
 
+# ——— Камера за говорящим ———
+SEAT_MIN = 8  # «место» в кадре — лицо было там хотя бы в 8 сэмплах, когда в кадре двое и больше
+WIN_GAP, WIN_MAX = 0.3, 3.0  # кусок речи для решения: до паузы 0.3 с, конца предложения или 3 с
+SPEAK_MARGIN = 1.15  # губы говорящего двигаются заметно больше, чем у соседа, — иначе не уверены, камеру не трогаем
+SPEAK_LEAD = 0.12  # склейка на говорящего — чуть раньше его первого слова, как на монтаже
+
+
+def _seats(frames: list) -> list[dict]:
+    """Места, где сидят люди, когда в кадре двое и больше (общие планы): лица группируем по месту.
+    У каждого места — своя мера «обычного» движения губ (медиана): мелкое лицо и привычка шевелить губами
+    у всех разные, сравниваем каждого с самим собой."""
+    seats: list[dict] = []
+    for fr in frames:
+        if len(fr) < 2:
+            continue
+        for f in fr:
+            cx, cy, m = f[0], f[1], f[4]
+            best = min(seats, key=lambda s: abs(cx - s["x"]) + abs(cy - s["y"]), default=None)
+            if best is None or abs(cx - best["x"]) >= PERSON_DX or abs(cy - best["y"]) >= PERSON_DY:
+                seats.append({"x": cx, "y": cy, "n": 1, "m": [m] if m >= 0 else []})
+                continue
+            best["n"] += 1
+            best["x"] += (cx - best["x"]) / best["n"]
+            best["y"] += (cy - best["y"]) / best["n"]
+            if m >= 0:
+                best["m"].append(m)
+    out = [s for s in seats if s["n"] >= SEAT_MIN and len(s["m"]) >= SEAT_MIN // 2]
+    for s in out:
+        s["norm"] = float(np.median(s["m"])) or 1.0
+    return out
+
+
+def _seat_of(f: list, seats: list[dict], slack: float = 1.0) -> int:
+    """Чьё это лицо: номер места или -1."""
+    best, idx = None, -1
+    for j, s in enumerate(seats):
+        dx, dy = abs(f[0] - s["x"]), abs(f[1] - s["y"])
+        if dx < PERSON_DX * slack and dy < PERSON_DY * slack and (best is None or dx + dy < best):
+            best, idx = dx + dy, j
+    return idx
+
+
+def _speech_windows(words: list[dict], cut_times: list[float]) -> list[tuple[float, float]]:
+    """Короткие куски речи, по которым решаем, кто говорит: до паузы, конца предложения или WIN_MAX секунд
+    и не через склейку исходника. Реплики идут без пауз — длинная «фраза» захватила бы двоих сразу."""
+    ws = sorted((w for w in words if w["end"] > w["start"]), key=lambda w: w["start"])
+    out: list[tuple[float, float]] = []
+    a = last = None
+    for w in ws:
+        if a is not None and (w["start"] - last > WIN_GAP or w["start"] - a >= WIN_MAX):
+            out.append((a, last))
+            a = None
+        if a is None:
+            a = w["start"]
+        last = w["end"]
+        if re.search(r"[.!?…]\s*$", w["text"]):
+            out.append((a, last))
+            a = None
+    if a is not None:
+        out.append((a, last))
+    res = []
+    for a, b in out:
+        edges = [a] + [c for c in cut_times if a < c < b] + [b]
+        res += [(x, y) for x, y in zip(edges, edges[1:]) if y - x >= 0.4]
+    return res
+
+
+def pick_speaker(frames: list, words: list[dict], cuts: list | None) -> tuple[list, list[list], list[list]]:
+    """Лицо на сэмпл, как pick_track, но когда в кадре двое и больше — того, кто сейчас говорит.
+    Кто говорит — по губам в каждом коротком куске речи; решения внутри плана исходника успокаиваем
+    (calm_shots: без «угу»-вставок и пинг-понга). Возвращает (сэмплы, смены говорящего [время, место],
+    все планы говорящих [начало, место] — пусто, если выбирать по губам не пришлось ни разу).
+    Время смены — начало его фразы: его передаём оператору склейкой, кадр режет точно туда."""
+    base = pick_track(frames)
+    seats = _seats(frames)
+    if len(seats) < 2 or not words:
+        return base, [], []
+    n = len(frames)
+    cut_times = sorted(float(t) for t, _ in (cuts or []))
+    decisions: list[list] = []
+    for a, b in _speech_windows(words, cut_times):
+        i0, i1 = math.ceil(a * FPS), min(n - 1, math.floor(b * FPS))
+        if i1 < i0:
+            continue
+        vals: dict[int, list[float]] = {}
+        for i in range(i0, i1 + 1):
+            if len(frames[i]) < 2:
+                continue  # один в кадре — выбирать не из кого
+            for f in frames[i]:
+                j = _seat_of(f, seats)
+                if j >= 0 and f[4] >= 0:
+                    vals.setdefault(j, []).append(f[4] / seats[j]["norm"])
+        need = max(2, 0.4 * (i1 - i0 + 1))
+        cand = sorted(((float(np.mean(v)), j) for j, v in vals.items() if len(v) >= need), reverse=True)
+        if len(cand) < 2 or cand[0][0] < cand[1][0] * SPEAK_MARGIN:
+            continue  # неясно, кто говорит, — не дёргаем камеру
+        decisions.append([a, cand[0][1]])
+    if not decisions:
+        return base, [], []
+    bounds = [0.0] + cut_times + [n / FPS]
+    calm: list[list] = []
+    for s0, s1 in zip(bounds, bounds[1:]):
+        ds = [[max(t - SPEAK_LEAD, s0) - s0, j] for t, j in decisions if s0 <= t < s1]
+        if ds:
+            calm += [[round(t + s0, 3), j] for t, j in calm_shots(ds, s1 - s0)]
+    out = list(base)
+    for i in range(n):
+        t = i / FPS
+        k = bisect.bisect_right(bounds, t) - 1
+        cur = [j for tt, j in calm if bounds[k] <= tt <= t + 1e-6]
+        if not cur:
+            continue  # в этом плане решений нет — как раньше
+        seat = seats[cur[-1]]
+        near = [f for f in frames[i] if _seat_of(f, [seat], 1.5) == 0]
+        if near:
+            f = min(near, key=lambda f: abs(f[0] - seat["x"]) + abs(f[1] - seat["y"]))
+            out[i] = [t, f[0], f[1], f[2]]
+    # Смены говорящего внутри плана (на склейке исходника кадр и так переставится)
+    switches = [[t, j] for k, (t, j) in enumerate(calm)
+                if k > 0 and calm[k - 1][1] != j and not any(abs(t - c) < 0.05 for c in cut_times)]
+    return out, switches, calm
+
+
 # Версия пути камеры: поменяли логику — app.py пересчитывает путь старых проектов (детектор заново не гоняем)
-TRACK_VERSION = 2
+TRACK_VERSION = 3
 HOLD_ZONE = 0.15  # лицо гуляет ±15% ширины кадра от центра — камера стоит намертво
 SAFE_ZONE = 0.3  # дальше лицо уже уходит за край — едем сразу, не дожидаясь паузы
 SUSTAIN = 1.0  # лицо вне зоны дольше 1 с — значит, сместилось; короче — жест, поворот головы, сбой детектора

@@ -778,15 +778,17 @@ def _apply_track(job: dict, frames: list, cuts: list, words: list[dict] | None) 
     meta = job["meta"]
     frac = face_track.track_frac(meta["width"], meta["height"])
     job["people_v"] = face_track.PEOPLE_VERSION  # участников считали нынешней логикой
-    samples = face_track.pick_track(frames)
-    job["track"] = face_track.camera_path(samples, frac, cuts)
+    # Лицо на каждый момент: если в кадре двое и больше — того, кто говорит. Смены говорящего оператор
+    # получает как склейки: кадр режет на него точно в начале фразы, а не плавно едет
+    samples, switches, spoken = face_track.pick_speaker(frames, words or [], cuts)
+    job["track"] = face_track.camera_path(samples, frac, list(cuts) + [[t, 99.0] for t, _ in switches])
     job["faces"] = [s for s in samples if s]
+    if job["track"] and spoken:
+        # «Камера за говорящим»: подпись в редакторе и звук на смене говорящего (shots[1:] — смены внутри плана)
+        job["track"].update(mode="speaker", shots=[[0.0, spoken[0][1]]] + [[round(t, 2), j] for t, j in switches])
     sp = face_track.speaker_path(frames, words or [], meta, frac)
     if sp:
         job["speakers"] = sp["speakers"]  # для «экрана пополам»
-        if sp.get("points") and job["track"]:
-            job["track"] = {"points": sp["points"], "fy": sp["fy"], "mode": "speaker", "shots": sp["shots"],
-                            "v": face_track.TRACK_VERSION}
 
 
 def track_for(job: dict, on_progress=lambda p: None, words: list[dict] | None = None) -> dict | None:
