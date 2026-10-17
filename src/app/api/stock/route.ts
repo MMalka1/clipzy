@@ -110,9 +110,11 @@ async function pixabay(key: string, query: string, portrait: boolean): Promise<C
         },
       ];
     });
-  // Ориентации в поиске видео у Pixabay нет: свои (вертикальные для 9:16) — первыми, остальные кадрируем
+  // Ориентации в поиске видео у Pixabay нет: свои (вертикальные для 9:16) — первыми, остальные кадрируем.
+  // Кадр после обрезки должен быть не уже 600 px (вертикаль из 1280×720 — полоска 405 px, в 1080p мутная)
   const own = (c: Clip) => (c.height > c.width) === portrait;
-  return [...clips.filter(own), ...clips.filter((c) => !own(c))];
+  const sharp = (c: Clip) => (portrait ? Math.min(c.width, (c.height * 9) / 16) : Math.min(c.height, (c.width * 9) / 16)) >= 600;
+  return [...clips.filter(own), ...clips.filter((c) => !own(c))].filter(sharp);
 }
 
 export async function GET(request: Request) {
