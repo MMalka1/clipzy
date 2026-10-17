@@ -316,6 +316,11 @@ def annotate(job: dict) -> bool:
         job["sound"] = audio_fx.sound_gaps(wav, [w for p in job["phrases"] for w in p["words"]])
         job["soundV"] = audio_fx.SOUND_VERSION
         sounded = True
+    # Огибающая для таймлайна — подробнее, чем была (зум на клип): у старых проектов досчитываем только её
+    if job.get("peaksV") != audio_fx.PEAKS_VERSION and os.path.exists(wav):
+        job["peaks"] = audio_fx.compute_peaks(wav, audio_fx.peaks_count(float(job.get("duration") or 0)))
+        job["peaksV"] = audio_fx.PEAKS_VERSION
+        sounded = True
     if (job.get("annotated") == ANNOTATED and (job.get("plan") or {}).get("v") == edit_plan.PLAN_VERSION) or not job.get("phrases"):
         return sounded
     words = [w for p in job["phrases"] for w in p["words"]]
@@ -338,7 +343,8 @@ def annotate(job: dict) -> bool:
         if clip:
             h["title"] = topic_title(clip, all_sentences)
     if not job.get("peaks") and os.path.exists(wav):
-        job["peaks"] = audio_fx.compute_peaks(wav)
+        job["peaks"] = audio_fx.compute_peaks(wav, audio_fx.peaks_count(float(job.get("duration") or 0)))
+        job["peaksV"] = audio_fx.PEAKS_VERSION
     if os.path.exists(wav):
         job["voiceDb"] = audio_fx.voice_level(wav, [w for w, f in zip(words, flags) if not f])
     job["annotated"] = ANNOTATED

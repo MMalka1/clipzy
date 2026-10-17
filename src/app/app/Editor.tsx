@@ -34,7 +34,7 @@ import { HandCheck, Note } from "@/components/Hand";
 import { LogoIcon, Sticker, Wordmark } from "@/components/Logo";
 import Marked from "@/components/Marked";
 import UserMenu from "@/components/UserMenu";
-import Waveform, { fakePeaks } from "@/components/Waveform";
+import { fakePeaks } from "@/components/Waveform";
 import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
 import {
   CALLOUT_LEAD,
@@ -124,6 +124,7 @@ import MontagePanel, {
   WAVE_H,
 } from "./MontagePanel";
 import Preview, { previewWidth } from "./Preview";
+import { WaveCanvas, ZoomControls, ZoomOverview, useTimelineZoom, useZoomGestures } from "./TimelineZoom";
 import PhraseList, { useSubtitleEdits } from "./PhraseList";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel, { OverlayTabLabel, primeOverlays, useOverlays } from "./OverlayPanel";
@@ -873,6 +874,17 @@ export default function Editor() {
     exportLimit != null && exported.length >= exportLimit && !exported.includes(clipKey(a, b));
   const lockedNow = lockedFor(range.start, range.end);
   const outNow = mapTime(time, intervals);
+  // Зум таймлайна: окно по клипу (или весь ролик), щипок и Ctrl + колесо — свой зум (TimelineZoom.tsx)
+  const tlZoom = useTimelineZoom(duration, clip ? range : null, cutKey, time, playing);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const pinching = useZoomGestures(viewportRef, tlZoom, duration);
+  // Клип на волне подсвечен без вырезанных кусков — они поверх волны штриховкой
+  const waveLit = useMemo(
+    (): [number, number][] =>
+      clip && duration ? subtractCuts([range], clipCuts).map((r): [number, number] => [r.start / duration, r.end / duration]) : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- range меняется только вместе с краями
+    [clip, duration, range.start, range.end, clipCuts],
+  );
 
   // Фразы субтитров: оригинал или перевод; вырезки паузы/паразитов всегда считаются по оригиналу
   const captionPhrases = useMemo(() => {
@@ -3011,10 +3023,23 @@ export default function Editor() {
               {t.cutBadge((range.end - range.start - outTotal).toFixed(1))}
             </span>
           )}
-          <span className="ml-auto hidden font-mono text-[11px] text-faint sm:inline">{t.spaceHint}</span>
+          <div className="ml-auto flex items-center gap-3">
+            <span className="hidden font-mono text-[11px] text-faint xl:inline">{t.spaceHint}</span>
+            <ZoomControls zoom={tlZoom} hasClip={Boolean(clip)} />
+          </div>
         </div>
+        {/* Окно таймлайна: волна видимого куска — холстом, дорожка внутри растянута под зум и сдвинута */}
+        <div ref={viewportRef} className="relative overflow-hidden">
+        <WaveCanvas
+          peaks={peaks}
+          duration={duration}
+          view={tlZoom.view}
+          highlight={waveLit}
+          className={`pointer-events-none absolute inset-x-0 top-0 ${WAVE_H} w-full text-line-strong`}
+        />
         <div
           ref={timelineRef}
+          id="timeline"
           role="slider"
           tabIndex={0}
           aria-label={t.playhead}
@@ -3029,30 +3054,33 @@ export default function Editor() {
               : "")
           }
           onPointerDown={(e) => {
+            if (pinching.current) return; // второй палец — это зум, а не перемотка
             // Выбирают фразу для тизера — щелчок выбирает фразу, а не перематывает
             if (coldPick) return coldPickAt(e.clientX);
             e.currentTarget.setPointerCapture(e.pointerId);
             seekFromPointer(e.clientX);
           }}
-          onPointerMove={(e) => e.buttons === 1 && !coldPick && seekFromPointer(e.clientX)}
+          onPointerMove={(e) => e.buttons === 1 && !coldPick && !pinching.current && seekFromPointer(e.clientX)}
           onKeyDown={(e) => {
             const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
             if (!d) return;
             e.preventDefault();
-            seek((videoRef.current?.currentTime ?? time) + d * (e.shiftKey ? 1 : 0.1));
+            const to = (videoRef.current?.currentTime ?? time) + d * (e.shiftKey ? 1 : 0.1);
+            seek(to);
+            tlZoom.reveal(to);
           }}
           className={`relative touch-none select-none ${coldPick ? "cursor-crosshair" : "cursor-pointer"}`}
+          style={
+            duration
+              ? {
+                  width: `${(duration / (tlZoom.view.v1 - tlZoom.view.v0)) * 100}%`,
+                  marginLeft: `${(-tlZoom.view.v0 / (tlZoom.view.v1 - tlZoom.view.v0)) * 100}%`,
+                }
+              : undefined
+          }
         >
-          <Waveform
-            peaks={peaks}
-            // Клип подсвечен без вырезанных кусков — они поверх волны штриховкой
-            highlight={
-              clip && duration
-                ? subtractCuts([range], clipCuts).map((r): [number, number] => [r.start / duration, r.end / duration])
-                : undefined
-            }
-            className={`${WAVE_H} w-full text-line-strong`}
-          />
+          {/* место под волну: её рисует холст окна */}
+          <div className={WAVE_H} aria-hidden="true" />
           <SpeechLane duration={duration} spans={speechSpans} />
           <CutOverlay duration={duration} cuts={clipCuts} splits={clipSplits} active={pieces.length > 1 ? curPiece : null} />
           <ColdOverlay duration={duration} range={coldRange} phrases={coldPhrases} />
@@ -3063,7 +3091,10 @@ export default function Editor() {
               start={coldRange.start}
               end={coldRange.end}
               onAdjust={coldAdjust}
-              onGrab={() => videoRef.current?.pause()}
+              onGrab={() => {
+                videoRef.current?.pause();
+                tlZoom.set(tlZoom.view); // пока тянут, окно стоит
+              }}
               onTap={seekFromPointer}
             />
           )}
@@ -3096,14 +3127,22 @@ export default function Editor() {
               duration={duration}
               start={range.start}
               end={range.end}
-              onTrim={onTrim}
-              onGrab={() => videoRef.current?.pause()}
+              onTrim={(edge, at, snap) => {
+                onTrim(edge, at, snap);
+                tlZoom.reveal(at); // дотянули до края окна — окно едет следом
+              }}
+              onGrab={() => {
+                videoRef.current?.pause();
+                tlZoom.set(tlZoom.view); // пока тянут, окно стоит (а не подстраивается под новые края)
+              }}
             />
           )}
           <div className="pointer-events-none absolute -top-1 bottom-0 w-px bg-fg" style={{ left: `${playhead * 100}%` }}>
             <div className="absolute -left-[4px] -top-0.5 h-2 w-[9px] rounded-sm bg-fg" />
           </div>
         </div>
+        </div>
+        <ZoomOverview zoom={tlZoom} duration={duration} clip={clip ? range : null} />
       </div>
 
       {s.music && <audio ref={musicRef} src={musicUrl(s.music)} loop preload="auto" hidden />}

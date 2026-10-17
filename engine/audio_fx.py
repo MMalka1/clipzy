@@ -58,6 +58,15 @@ def strip_fillers(text: str) -> str:
     return re.sub(r"\s+,", ",", cleaned)
 
 
+PEAKS_VERSION = 2  # огибающая подробная — на таймлайне есть зум
+
+
+def peaks_count(duration: float) -> int:
+    """Сколько точек огибающей: 8 на секунду (при зуме на клип видно слова и паузы), но не меньше 600
+    и не больше 12000 (часовое видео — ~70 КБ в ответе движка)."""
+    return int(min(max(duration * 8, 600), 12000))
+
+
 def compute_peaks(wav_path: str, count: int = 600) -> list[float]:
     """Огибающая громкости для таймлайна редактора (0..1)."""
     with wave.open(wav_path, "rb") as w:
