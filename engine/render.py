@@ -12,6 +12,7 @@ from functools import lru_cache
 import numpy as np
 
 import audio_fx
+import broll
 import edit_plan
 import face_track
 import overlays_render
@@ -793,6 +794,18 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
             mid = (ph["words"][0]["start"] + ph["words"][-1]["end"]) / 2
             if q0 <= mid <= q1:
                 ph["style"] = "quote"
+    # Стоп-кадр на цитате (не в «пополам»): окна в шкале собранного ролика — в клипе и, если цитата попала в тизер,
+    # в тизере. Кадр стоит, наезжает, голос и субтитры идут дальше (broll.freeze_chain, broll.freeze_zoom)
+    freeze_wins: list[tuple[float, float]] = []
+    split_req = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+    fz = broll.cinema_freeze(quote, lambda t: map_time(t, intervals)) if quote and not split_req else None
+    if fz:
+        if replay:
+            d, tlen = replay
+            a, b = max(fz[0], d) - d, min(fz[1], d + tlen) - d
+            if b - a >= 0.3:
+                freeze_wins.append((a, b))
+        freeze_wins.append((fz[0] + tc, fz[1] + tc))
     OW, OH = canvas_of(req.get("aspect"))  # формат готового видео
     opts = {
         "canvas": (OW, OH),
@@ -873,6 +886,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         hook_idx, idx = idx, idx + 1
     # «Кино»: крупные суммы — кадры с «выскакиванием» (1.5 с), каждая своим входом со своим временем
     callouts = []
+    brolls: list[tuple[int, float]] = []  # (вход, момент собранного ролика)
     if cinema:
         face_c = None
         if req.get("faceY") is not None and not split:
@@ -881,6 +895,16 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         # Подпись — на языке субтитров (экспорт перевода: «1,5 МЛН ₽» → «1.5M ₽»)
         ru_caps = any(re.search(r"[а-яё]", w["text"].lower()) for ph in phrases for w in ph["words"])
         chosen = cinema_callouts(plan, start, end, cuts, bool(req.get("hook")), lambda t: map_time(t, intervals))
+        # Вставки B-roll: на словах по теме, каждая — своим входом (в тизере — если целиком в его куске)
+        for b_ in broll.cinema_brolls(phrases, start, end, cuts, bool(req.get("hook")), quote, chosen,
+                                      lambda t: map_time(t, intervals), total, ru_caps):
+            starts = [b_["at"] + tc]
+            if replay and replay[0] <= b_["at"] and b_["at"] + broll.BROLL_LEN <= replay[0] + replay[1]:
+                starts.append(b_["at"] - replay[0])
+            for at in starts:
+                inputs += ["-t", f"{broll.BROLL_LEN:.3f}", "-i", broll.broll_path(b_["theme"])]
+                brolls.append((idx, at))
+                idx += 1
         for k, a in enumerate(chosen):
             pattern = os.path.join(workdir, f"callout{k}_%03d.png")
             n_fr, strip_h = render_callout_frames(edit_plan.localize_label(a["label"], ru_caps), (OW, OH), pattern)
@@ -985,6 +1009,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     pairs = "".join(f"[tv{k}][ta{k}]" if audio else f"[tv{k}]" for k in range(len(cold)))
     pairs += "".join(f"[v{k}][a{k}]" if audio else f"[v{k}]" for k in range(len(local)))
     f.append(f"{pairs}concat=n={n}:v=1:a={1 if audio else 0}[vc]" + ("[ac]" if audio else ""))
+    freeze = broll.freeze_chain(freeze_wins, broll.loop_shift(tool("ffmpeg"))) if freeze_wins and not split else ""
     if split:
         f.append("[vc]fps=30,setsar=1,split[s0][s1]")
         for k, p in enumerate(panels):
@@ -997,17 +1022,23 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
             f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={OH // 2 - 3}:w={OW}:h=6:color=black@0.85:t=fill[vb]")
     else:
         f.append(f"[vc]fps=30,setsar=1" + ("[vsrc];[vsrc]split[vfg0][vbg0]" if blur_bg else "[vfg0]"))
-        f.append(f"[vfg0]{fg_chain}[vfg]")
+        f.append(f"[vfg0]{fg_chain}" + (f",{freeze}" if freeze else "") + "[vfg]")
+        if blur_bg and freeze:
+            f.append(f"[vbg0]{freeze}[vbg1]")
     fg = "vfg"
 
     if split:
         pass
-    elif req.get("zoom") and (plan["shots"] or plan["accents"]):
+    elif (req.get("zoom") and (plan["shots"] or plan["accents"])) or freeze:
         # Монтажный ритм: планы (джамп-кат), медленный наезд и плавные наезды на акцентах — к лицу.
         # Кадр увеличиваем в z раз (zoom_size) и вырезаем окно по zoom_window (zoom_crop); кроп без округления
         # до чётного (exact) — лицо встаёт в свою точку с точностью до пикселя
-        z = edit_plan.zoom_expr(to_out(plan["shots"], start, end, intervals), to_out(plan["accents"], start, end, intervals))
-        z = replay_expr(z, replay)  # в тизере — тот же наезд, что в клипе в этот момент
+        z = "1"
+        if req.get("zoom") and (plan["shots"] or plan["accents"]):
+            z = edit_plan.zoom_expr(to_out(plan["shots"], start, end, intervals), to_out(plan["accents"], start, end, intervals))
+            z = replay_expr(z, replay)  # в тизере — тот же наезд, что в клипе в этот момент
+        if freeze:  # стоп-кадр медленно наезжает (окна уже в шкале собранного ролика — без replay_expr)
+            z = f"({broll.freeze_zoom(freeze_wins)})*({z})"
         zw, zh = zoom_size(z, fg_w, fg_h)
         f.append(
             f"[{fg}]scale=w='{zw}':h='trunc(ow*{fg_h}/{fg_w}/2)*2':eval=frame:flags=bicubic,"
@@ -1020,7 +1051,7 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     elif blur_bg:
         # Размытая копия видео на фоне: уменьшаем, размываем, увеличиваем — быстро и мягко
         f.append(
-            f"[vbg0]scale={OW // 4}:{OH // 4}:force_original_aspect_ratio=increase,crop={OW // 4}:{OH // 4},"
+            f"[{'vbg1' if freeze else 'vbg0'}]scale={OW // 4}:{OH // 4}:force_original_aspect_ratio=increase,crop={OW // 4}:{OH // 4},"
             f"boxblur=12:2,eq=brightness=-0.12:saturation=1.15,scale={OW}:{OH}[vbg]"
         )
         f.append(f"[vbg][{fg}]overlay=({OW}-w)/2:({OH}-h)/2[vb]")
@@ -1035,7 +1066,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
                                    tuple(intervals), replay)
             if wins:
                 grade += ",hue=s=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in wins) + "'"
-        f.append(f"[{last}]{grade},{CINEMA_GRAIN}[vgr]")
+        f.append(f"[{last}]{grade}[vgd]")
+        last = "vgd"
+        for k, (bi, at) in enumerate(brolls):
+            f += broll.broll_filters(f"{bi}:v", f"br{k}", k, OW, OH, at)
+            f.append(f"[{last}][br{k}]overlay=0:0:eof_action=pass[vbr{k}]")
+            last = f"vbr{k}"
+        f.append(f"[{last}]{CINEMA_GRAIN}[vgr]")
         last = "vgr"
 
     f.append(f"[{last}][1:v]overlay=0:{region_top(opts['center_y'], OH)}:eof_action=pass[vcap]")

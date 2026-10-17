@@ -4,7 +4,7 @@ import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect
 import { Play } from "lucide-react";
 import type { Panel, Phrase } from "@/lib/engine";
 import { wordState } from "@/lib/captions";
-import { CINEMA_FILTER, calloutCenter, calloutFrame, goldWord } from "@/lib/cinema";
+import { CINEMA_FILTER, brollOpacity, brollSrc, calloutCenter, calloutFrame, freezeZoom, goldWord } from "@/lib/cinema";
 import { useLocale } from "@/i18n/client";
 import inspector from "@/i18n/dict/inspector";
 
@@ -77,6 +77,10 @@ export default function Preview({
   look = null,
   bw = false,
   callout = null,
+  brolls = [],
+  broll = null,
+  freeze = null,
+  rate = 1,
   fade = 0,
   children,
 }: {
@@ -118,6 +122,14 @@ export default function Preview({
   bw?: boolean;
   /** «Кино»: крупная сумма на экране; t — сколько секунд она уже на экране (кадр «выскакивания» — по нему) */
   callout?: { label: string; t: number } | null;
+  /** «Кино»: темы вставок B-roll этого клипа — их ролики грузятся заранее, чтобы вставка не мигала чёрным */
+  brolls?: string[];
+  /** «Кино»: вставка на экране; t — сколько секунд она уже идёт (время клипа) */
+  broll?: { theme: string; t: number } | null;
+  /** «Кино»: стоп-кадр на цитате; t — сколько он уже стоит из len (наезд — по нему) */
+  freeze?: { t: number; len: number } | null;
+  /** Скорость ролика — с ней идёт и вставка */
+  rate?: number;
   /** «Кино»: затемнение в начале и в конце клипа, 0..1 */
   fade?: number;
   /** Поверх всего кадра (вспышка «Холодного начала») */
@@ -125,6 +137,17 @@ export default function Preview({
 }) {
   const t = inspector[useLocale()].preview;
   const bgRef = useRef<HTMLVideoElement>(null);
+  // Стоп-кадр: кадр видео на момент, когда он начался, — на холсте поверх видео, с тем же кадрированием и наездом
+  const freezeRef = useRef<HTMLCanvasElement>(null);
+  const freezeOn = Boolean(freeze);
+  useEffect(() => {
+    const c = freezeRef.current;
+    const v = videoRef.current;
+    if (!freezeOn || !c || !v || !v.videoWidth) return;
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext("2d")?.drawImage(v, 0, 0);
+  }, [freezeOn, videoRef]);
   // Высота плашки хука в пикселях кадра — от неё зависит, влезет ли хук над головой
   const hookRef = useRef<HTMLParagraphElement>(null);
   const [hookH, setHookH] = useState(0);
@@ -212,6 +235,19 @@ export default function Preview({
           className="h-full w-full cursor-pointer object-cover will-change-transform"
           style={split ? panelStyle(split[0]) : { objectPosition, transform: `scale(${zoom})`, transformOrigin: focus }}
         />
+        {!split && (
+          <canvas
+            ref={freezeRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+            style={{
+              display: freeze ? "block" : "none",
+              objectPosition,
+              transform: `scale(${zoom * (freeze ? freezeZoom(freeze.t, freeze.len) : 1)})`,
+              transformOrigin: focus,
+            }}
+          />
+        )}
       </div>
       {split && (
         <div
@@ -221,6 +257,12 @@ export default function Preview({
       )}
 
       {cinema && <div className="cin-vignette" aria-hidden="true" />}
+
+      {/* «Кино»: вставки B-roll — поверх видео (в своей палитре, без цвета клипа), под титрами */}
+      {cinema &&
+        brolls.map((th) => (
+          <BrollLayer key={th} theme={th} t={broll?.theme === th ? broll.t : null} playing={playing} rate={rate} canvas={canvas} />
+        ))}
 
       {/* Все оверлеи — в масштабе движка */}
       <div
@@ -340,6 +382,64 @@ export default function Preview({
         </button>
       )}
       {children}
+    </div>
+  );
+}
+
+/**
+ * Вставка B-roll: ролик темы во весь кадр, идёт со временем клипа (на паузе — тот же кадр, что в видео).
+ * Как broll_filters в движке: вертикаль — во весь кадр, квадрат — середина по высоте, горизонталь — целиком
+ * по высоте и размытая копия по бокам. t = null — вставки сейчас нет: ролик ждёт на первом кадре, невидимый
+ */
+function BrollLayer({
+  theme,
+  t,
+  playing,
+  rate,
+  canvas,
+}: {
+  theme: string;
+  t: number | null;
+  playing: boolean;
+  rate: number;
+  canvas: { w: number; h: number };
+}) {
+  const fg = useRef<HTMLVideoElement>(null);
+  const bg = useRef<HTMLVideoElement>(null);
+  const side = canvas.w > canvas.h;
+  useEffect(() => {
+    for (const v of [fg.current, bg.current]) {
+      if (!v) continue;
+      v.playbackRate = rate;
+      const want = t ?? 0;
+      if (Math.abs(v.currentTime - want) > 0.15) v.currentTime = want;
+      if (t != null && playing) {
+        if (v.paused) v.play().catch(() => {});
+      } else if (!v.paused) v.pause();
+    }
+  });
+  const src = brollSrc(theme);
+  return (
+    <div className="pointer-events-none absolute inset-0" style={{ opacity: t == null ? 0 : brollOpacity(t) }} aria-hidden="true">
+      {side && (
+        <video
+          ref={bg}
+          src={src}
+          muted
+          playsInline
+          preload="auto"
+          className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl brightness-[0.88]"
+        />
+      )}
+      <video
+        ref={fg}
+        src={src}
+        muted
+        playsInline
+        preload="auto"
+        className={`absolute inset-0 h-full w-full ${side ? "object-contain" : "object-cover"}`}
+        style={canvas.w === canvas.h ? { objectPosition: "50% 53%" } : undefined}
+      />
     </div>
   );
 }

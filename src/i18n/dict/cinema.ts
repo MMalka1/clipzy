@@ -17,7 +17,7 @@ const ru = {
   steps: [
     { title: "Хук", text: "Заголовок въезжает крупным узким капсом, главное слово — золотом", start: 0, end: 3.6, at: 0.9 },
     { title: "Цифры", text: "Суммы и числа из речи всплывают объёмным золотом", start: 3.6, end: 6.25, at: 4.35 },
-    { title: "Цитата", text: "Сильная фраза — чёрно-белым кадром и курсивом", start: 6.25, end: 9.2, at: 6.9 },
+    { title: "Цитата", text: "Сильная фраза — чёрно-белым стоп-кадром и курсивом", start: 6.25, end: 9.2, at: 6.9 },
     { title: "Финал", text: "Уход в темноту под свою музыку — без проблем с правами", start: 9.2, end: 10, at: 9.25 },
   ],
   editor: "Монтажёр: Clipzy",
@@ -46,7 +46,7 @@ const en: typeof ru = {
   steps: [
     { title: "Hook", text: "The title slides in, tall caps with the key word in gold", start: 0, end: 3.6, at: 0.9 },
     { title: "Numbers", text: "Money and numbers from the speech pop up in 3D gold", start: 3.6, end: 6.25, at: 4.35 },
-    { title: "Quote", text: "The strongest line goes black-and-white, in italics", start: 6.25, end: 9.2, at: 6.9 },
+    { title: "Quote", text: "The strongest line becomes a black-and-white freeze-frame, in italics", start: 6.25, end: 9.2, at: 6.9 },
     { title: "Ending", text: "A fade to black over its own score — no rights trouble", start: 9.2, end: 10, at: 9.25 },
   ],
   editor: "Editor: Clipzy",

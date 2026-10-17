@@ -39,7 +39,10 @@ import {
   CALLOUT_LEN,
   CINEMA_FADE_IN,
   CINEMA_FADE_OUT,
+  BROLL_LEN,
+  cinemaBrolls,
   cinemaCallouts,
+  cinemaFreeze,
   cinemaQuote,
   localizeLabel,
 } from "@/lib/cinema";
@@ -1175,6 +1178,20 @@ export default function Editor() {
     const aspect = side ? canvas.w / 2 / canvas.h : canvas.w / (canvas.h / 2);
     return [panelRect(speakers[0], sw, sh, aspect), panelRect(speakers[1], sw, sh, aspect)];
   }, [s.layout, speakers, canvas, job?.width, job?.height]);
+  // «Кино»: вставки B-roll на словах по теме и стоп-кадр на цитате (время клипа) — как broll.py в движке.
+  // Стоп-кадр — не в «пополам»
+  const cinemaBr = useMemo(
+    () =>
+      cinema
+        ? cinemaBrolls(captionPhrases, range.start, range.end, clipCuts, s.removeFillers, hookOn, cinemaQ, cinemaCo, (t) => mapTime(t, intervals), outTotal, capsRu)
+        : [],
+    [cinema, captionPhrases, range.start, range.end, clipCuts, s.removeFillers, hookOn, cinemaQ, cinemaCo, intervals, outTotal, capsRu],
+  );
+  const cinemaFz = useMemo(
+    () => (cinema && !split ? cinemaFreeze(cinemaQ, (t) => mapTime(t, intervals)) : null),
+    [cinema, split, cinemaQ, intervals],
+  );
+  const brollThemes = useMemo(() => [...new Set(cinemaBr.map((b) => b.theme))], [cinemaBr]);
   // Звуки клипа: что и когда происходит в кадре готового рилса — тот же контекст, что собирает render.clip_sfx,
   // и тот же выбор (clipSfx3 = sfx_logic.clip_sfx), поэтому превью звучит как готовое видео
   const track = job?.track;
@@ -2500,6 +2517,14 @@ export default function Editor() {
   const atTop = teaser.length > 0 && !playing && time <= (intervals[0]?.start ?? 0) + 0.25;
   const reelNow = (teaserNow ? mapTime(time, teaser) : atTop ? 0 : teaserLen + outNow) / speed;
   const reelTotal = (teaserLen + outTotal) / speed;
+  // Вставка, что сейчас на экране; в тизере — только целиком в его куске (как в движке)
+  const brollHit = cinemaBr.find((b) => outNow >= b.at && outNow < b.at + BROLL_LEN);
+  const teaserFrom = teaser.length ? mapTime(teaser[0].start, intervals) : 0;
+  const brollNow =
+    brollHit && (!teaserNow || (brollHit.at >= teaserFrom && brollHit.at + BROLL_LEN <= teaserFrom + teaserLen))
+      ? { theme: brollHit.theme, t: outNow - brollHit.at }
+      : null;
+  const freezeNow = cinemaFz && outNow >= cinemaFz[0] && outNow < cinemaFz[1] ? { t: outNow - cinemaFz[0], len: cinemaFz[1] - cinemaFz[0] } : null;
   // Что в левой панели. На «Стиле» (телефон) она скрыта; на широком экране такой вкладки нет — там клипы
   const side = tab === "style" ? "clips" : tab;
 
@@ -2844,6 +2869,10 @@ export default function Editor() {
                 callout={
                   cinemaNow ? { label: localizeLabel(cinemaNow.label, capsRu), t: time - (cinemaNow.at - CALLOUT_LEAD) } : null
                 }
+                brolls={brollThemes}
+                broll={brollNow}
+                freeze={freezeNow}
+                rate={speed}
                 fade={
                   // Время всего ролика до ускорения: из темноты в начале тизера (если он есть), в темноту в конце —
                   // как fade в движке. На паузе кадр не прячем в темноту

@@ -12,7 +12,7 @@ const ru = {
   cinema: {
     title: "Кино",
     new: "Новое",
-    text: "Киношный цвет, крупные титры с золотом, суммы на весь экран, чёрно-белая цитата и своя музыка — одной кнопкой.",
+    text: "Киношный цвет, крупные титры с золотом, суммы на весь экран, вставки по смыслу, стоп-кадр на сильной фразе и своя музыка — одной кнопкой.",
     on: "Включено",
     off: "Включить",
   },
@@ -115,7 +115,7 @@ const en: typeof ru = {
   cinema: {
     title: "Cinema",
     new: "New",
-    text: "Film-like color, bold gold titles, big on-screen numbers, a black-and-white quote and its own score — in one tap.",
+    text: "Film-like color, bold gold titles, big on-screen numbers, cutaways that match the words, a freeze-frame on the strongest line and its own score — in one tap.",
     on: "On",
     off: "Turn on",
   },
