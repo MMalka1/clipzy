@@ -100,7 +100,7 @@ export default function BeforeAfter({ t }: { t: BeforeAfterText }) {
         >
           {/* До: широкий кадр как есть */}
           {/* eslint-disable-next-line @next/next/no-img-element -- статичный кадр из public, размер задан рамкой */}
-          <img src="/demo/source.jpg" alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+          <img src="/demo/source.jpg" alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
           {/* подписи — наклейки с этикет-пистолета; наклон и место — у обёртки, у .dymo своё position */}
           <span className="ba-tag absolute left-2 top-2 -rotate-2 sm:left-3 sm:top-3">
             <span className="dymo">{t.before}</span>

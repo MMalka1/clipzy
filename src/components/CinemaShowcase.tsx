@@ -10,6 +10,7 @@ import CtaIcon from "./CtaIcon";
 import { HandArrow, HandCheck, Note, PaperClip } from "./Hand";
 import Marked from "./Marked";
 import { saveData } from "./saveData";
+import { useNear } from "./useNear";
 
 const HALF_W = 576; // ширина каждой половины в ролике «рядом» (как снято | «Кино»), высота — 1024
 const HALF_H = 1024;
@@ -46,6 +47,8 @@ export default function CinemaShowcase() {
   const poster = useRef<HTMLImageElement | null>(null);
   const fade = useRef<{ from: Mode; to: Mode; at: number }>({ from: "film", to: "film", at: 0 });
   const motionOk = !useReducedMotion();
+  // Блок ниже первого экрана: обложка и миниатюры листа грузятся, когда до него докрутили
+  const near = useNear(box);
 
   /** Кадр на холст: половина ролика целиком; во время переключения — вторая поверх первой с растущей прозрачностью */
   const draw = () => {
@@ -70,13 +73,14 @@ export default function CinemaShowcase() {
     drawRef.current = draw;
   });
 
-  // Обложка — сразу на холст (и навсегда — без движения или при экономии трафика)
+  // Обложка — на холст, как только блок близко (и навсегда — без движения или при экономии трафика)
   useEffect(() => {
+    if (!near) return;
     const img = new Image();
     img.src = t.poster;
     poster.current = img;
     img.onload = () => drawRef.current();
-  }, [t.poster]);
+  }, [t.poster, near]);
 
   // Переключили вид — перетекаем; на паузе докручиваем перетекание своими кадрами
   useEffect(() => {
@@ -224,7 +228,7 @@ export default function CinemaShowcase() {
                       <span className="cshow-shot" style={{ rotate: `${TILT[i]}deg` }}>
                         <span
                           className="cshow-thumb"
-                          style={{ backgroundImage: `url(${t.shots})`, backgroundPosition: `${(i * 100) / 3}% 0` }}
+                          style={{ backgroundImage: near ? `url(${t.shots})` : undefined, backgroundPosition: `${(i * 100) / 3}% 0` }}
                         />
                         {on && (
                           <svg viewBox="0 0 100 70" preserveAspectRatio="none" className="cshow-ring" aria-hidden="true">

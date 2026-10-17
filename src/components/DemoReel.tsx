@@ -2,11 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { saveData } from "./saveData";
+import { useNear } from "./useNear";
 
 /**
  * Вертикальный ролик в белой «фото»-рамке. Играет без звука, только пока виден на экране.
  * children — слой поверх видео (например, живые субтитры). slate — подпись снизу, как на полароиде.
  * onTime — текущее время ролика каждый кадр, пока он играет (для сцен, привязанных к видео).
+ * lazy — ролик ниже первого экрана: ролик и обложка грузятся, только когда до него докрутили (useNear).
  */
 export default function DemoReel({
   src,
@@ -15,6 +17,7 @@ export default function DemoReel({
   className = "",
   slate,
   onTime,
+  lazy = false,
   children,
 }: {
   src: string;
@@ -23,9 +26,11 @@ export default function DemoReel({
   className?: string;
   slate?: string;
   onTime?: (t: number) => void;
+  lazy?: boolean;
   children?: React.ReactNode;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const near = useNear(ref, lazy);
 
   useEffect(() => {
     const v = ref.current;
@@ -41,7 +46,7 @@ export default function DemoReel({
     );
     io.observe(v);
     return () => io.disconnect();
-  }, [src]); // сменили язык — новый ролик, наблюдаем заново
+  }, [src, near]); // сменили язык или ролик только что получил адрес — наблюдаем заново
 
   useEffect(() => {
     const v = ref.current;
@@ -75,12 +80,12 @@ export default function DemoReel({
       <div className="relative overflow-hidden rounded-[15px] bg-black">
         <video
           ref={ref}
-          src={src}
-          poster={poster}
+          src={near ? src : undefined}
+          poster={near ? poster : undefined}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload={near ? "metadata" : "none"}
           aria-label={label}
           className="block aspect-[9/16] w-full object-cover"
         />

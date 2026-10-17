@@ -87,7 +87,7 @@ export default function StylePlayground() {
           экране (телефон боком) ролик уже, чтобы целиком помещался под шапкой */}
       <div className="relative mx-auto w-[190px] -rotate-[1.5deg] sm:w-[230px] md:sticky md:top-24 md:w-[min(100%,calc((100dvh_-_8rem)*9/16_+_1rem))]">
         <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
-        <DemoReel src="/demo/loop.mp4" poster="/demo/loop.jpg" label={t.videoLabel}>
+        <DemoReel src="/demo/loop.mp4" poster="/demo/loop.jpg" lazy label={t.videoLabel}>
           <div
             key={shown + (accent ?? "")}
             className={`cap cap-${shown} cap-enter pointer-events-none absolute inset-x-3 top-[68%] -translate-y-1/2 text-[23px] lg:text-[26px]`}

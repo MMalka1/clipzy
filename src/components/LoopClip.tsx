@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { saveData } from "./saveData";
+import { useNear } from "./useNear";
 
 /**
  * Фон карточки-демо: живой ролик без звука, играет только на экране. Стоп-кадр говорящего человека
@@ -10,6 +11,7 @@ import { saveData } from "./saveData";
  */
 export default function LoopClip({ className = "" }: { className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const near = useNear(ref); // ниже первого экрана — грузим, когда докрутили
 
   useEffect(() => {
     const v = ref.current;
@@ -24,13 +26,13 @@ export default function LoopClip({ className = "" }: { className?: string }) {
     );
     io.observe(v);
     return () => io.disconnect();
-  }, []);
+  }, [near]);
 
   return (
     <video
       ref={ref}
-      src="/demo/loop.mp4"
-      poster="/demo/loop-still.jpg"
+      src={near ? "/demo/loop.mp4" : undefined}
+      poster={near ? "/demo/loop-still.jpg" : undefined}
       muted
       loop
       playsInline

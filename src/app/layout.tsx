@@ -14,10 +14,14 @@ const onest = Onest({
 });
 
 // Акцентный шрифт: логотип, бегущая строка, отдельные стили субтитров
+// Предзагружаем только то, что видно на первом экране главной: основной шрифт и рукописные пометки. Остальные
+// грузятся, когда встретятся на странице, — на медленном интернете их предзагрузка отнимала канал у стилей
+// и откладывала первую отрисовку на секунды
 const unbounded = Unbounded({
   variable: "--font-unbounded",
   subsets: ["latin", "cyrillic"],
   weight: ["800"],
+  preload: false,
 });
 
 // Рукописные пометки на сайте
@@ -32,6 +36,7 @@ const oswald = Oswald({
   variable: "--font-oswald",
   subsets: ["latin", "cyrillic"],
   weight: ["700"],
+  preload: false,
 });
 
 const playfair = Playfair_Display({
@@ -39,12 +44,14 @@ const playfair = Playfair_Display({
   subsets: ["latin", "cyrillic"],
   weight: ["500"],
   style: ["italic"],
+  preload: false,
 });
 
 const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin", "cyrillic"],
   weight: ["400", "500"],
+  preload: false,
 });
 
 const META = {

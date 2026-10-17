@@ -97,7 +97,7 @@ export default function ExampleCut({
             <Staple className="right-[15%] rotate-[3deg]" delay="110ms" />
             <div className="excut-frame">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/demo/source.jpg" alt={t.sourceAlt} className="aspect-video w-full object-cover" />
+              <img src="/demo/source.jpg" alt={t.sourceAlt} loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
               <div className="excut-crop" aria-hidden="true">
                 <b className="dymo">{t.cropTag}</b>
                 {live && cuts > 0 && <i key={cuts} className="excut-flash" />}
@@ -140,7 +140,7 @@ export default function ExampleCut({
         </div>
 
         <figure className="excut-reel mx-auto w-full max-w-[250px] rotate-2">
-          <DemoReel {...reel} label={t.reelLabel} onTime={motionOk ? onTime : undefined} />
+          <DemoReel {...reel} lazy label={t.reelLabel} onTime={motionOk ? onTime : undefined} />
           <figcaption className="mt-4 text-center">
             <span className="dymo rotate-1">{t.after}</span>
           </figcaption>

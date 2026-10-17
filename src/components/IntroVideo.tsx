@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { saveData } from "./saveData";
+import { useNear } from "./useNear";
 
 // Фотоуголки из крафта — по одному на каждый угол снимка (paper-example.css)
 const CORNERS = ["tl", "tr", "br", "bl"] as const;
@@ -13,6 +14,8 @@ const CORNERS = ["tl", "tr", "br", "bl"] as const;
  */
 export default function IntroVideo({ label }: { label: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // Ниже первого экрана: ролик и обложка грузятся, когда до них докрутили
+  const near = useNear(ref);
 
   useEffect(() => {
     const v = ref.current;
@@ -29,18 +32,18 @@ export default function IntroVideo({ label }: { label: string }) {
     );
     io.observe(v);
     return () => io.disconnect();
-  }, []);
+  }, [near]);
 
   return (
     <>
       <video
         ref={ref}
-        src="/demo/clipzy-intro.mp4"
-        poster="/demo/clipzy-intro.jpg"
+        src={near ? "/demo/clipzy-intro.mp4" : undefined}
+        poster={near ? "/demo/clipzy-intro.jpg" : undefined}
         muted
         loop
         playsInline
-        preload="metadata"
+        preload={near ? "metadata" : "none"}
         aria-label={label}
         className="block aspect-[1280/946] w-full bg-[#efe9dc] object-cover"
       />
