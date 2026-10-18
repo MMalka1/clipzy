@@ -8,6 +8,15 @@ export const SRC_COOKIE = "cz_src";
 export const PROMO_COOKIE = "cz_promo";
 /** Браузер: промокод из ссылки только что запомнили или забыли — баннер перечитывает cookie. */
 export const PROMO_EVENT = "cz:promo";
+/** Код приглашения друга из ссылки /i/<код> (ставит сервер, читают хук регистрации и баннер). */
+export const INVITE_COOKIE = "cz_invite";
+
+/** Код приглашения: 7 знаков из букв и цифр без похожих (0/o, 1/l/i). Иначе null. */
+export function normalizeInvite(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const code = v.trim().toLowerCase();
+  return /^[a-z2-9]{7}$/.test(code) ? code : null;
+}
 
 type Src = { s?: string; m?: string; c?: string; ref?: string; promo?: string };
 

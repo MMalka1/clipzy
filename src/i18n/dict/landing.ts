@@ -197,7 +197,7 @@ const ru = {
         name: "Pro",
         price: "990\u00a0₽",
         per: "/ 30\u00a0дней",
-        note: "без водяного знака, видео до 30 минут, 300 минут в месяц, до 8 видео в день, все клипы",
+        note: "без водяного знака, видео до 30 минут, 300 минут в месяц, до 7 видео в день, все клипы",
         status: "можно купить",
         now: true,
         featured: true,
@@ -240,7 +240,7 @@ const ru = {
       ],
       [
         "Сколько видео можно нарезать?",
-        "Без регистрации — одно, на пробу. Во Free — 1 видео в день, из каждого можно скачать 2 клипа, а из первого — все. В Pro — до 8 видео в день и 300 минут видео в месяц, в Studio — 600 минут в месяц, дневного лимита нет. Минуты считаются по длине загруженного видео; если обработать его не удалось, они вернутся. Месячный лимит обновляется 1-го числа по московскому времени.",
+        "Без регистрации — одно, на пробу. Во Free — 1 видео в день, из каждого можно скачать 2 клипа, а из первого — все. В Pro — до 7 видео в день и 300 минут видео в месяц, в Studio — 600 минут в месяц, дневного лимита нет. Минуты считаются по длине загруженного видео; если обработать его не удалось, они вернутся. Месячный лимит обновляется 1-го числа по московскому времени.",
       ],
       [
         "Чем отличается от Opus Clip?",
@@ -494,7 +494,7 @@ const en: typeof ru = {
         name: "Pro",
         price: "990\u00a0₽",
         per: "/ 30\u00a0days",
-        note: "no watermark, videos up to 30 minutes, 300 minutes a month, up to 8 videos a day, every clip",
+        note: "no watermark, videos up to 30 minutes, 300 minutes a month, up to 7 videos a day, every clip",
         status: "available now",
         now: true,
         featured: true,
@@ -536,7 +536,7 @@ const en: typeof ru = {
       ],
       [
         "How many videos can I clip?",
-        "One to try without an account. On Free, 1 video a day, and you can download 2 clips from each, or every clip from your first one. Pro gives you up to 8 videos a day and 300 minutes of video a month; Studio gives you 600 minutes a month with no daily cap. Minutes count by the length of the uploaded video; if we couldn't process it, you get them back. The monthly allowance resets on the 1st, Moscow time.",
+        "One to try without an account. On Free, 1 video a day, and you can download 2 clips from each, or every clip from your first one. Pro gives you up to 7 videos a day and 300 minutes of video a month; Studio gives you 600 minutes a month with no daily cap. Minutes count by the length of the uploaded video; if we couldn't process it, you get them back. The monthly allowance resets on the 1st, Moscow time.",
       ],
       [
         "How is it different from Opus Clip?",

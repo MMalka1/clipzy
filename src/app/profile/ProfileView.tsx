@@ -15,6 +15,7 @@ import profile from "@/i18n/dict/profile";
 import { authClient } from "@/lib/auth-client";
 import { effectivePlan } from "@/lib/plan";
 import type { UsageSummary } from "@/lib/usage";
+import InviteCard from "./InviteCard";
 import PlanLimits from "./PlanLimits";
 
 type SessionUser = {
@@ -330,6 +331,9 @@ function SignedIn({
               </form>
             )}
           </PlanLimits>
+
+          {/* Приведи друга: личная ссылка, за друга — день Pro обоим */}
+          <InviteCard />
 
           {/* Данные аккаунта */}
           <section aria-labelledby="account-title" className="rounded-sm bg-panel px-6 py-7 shadow-[0_20px_50px_-34px_rgba(60,40,10,0.5)]">

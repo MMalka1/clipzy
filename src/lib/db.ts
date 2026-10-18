@@ -601,3 +601,98 @@ export async function changePlan(userId: string, change: (cur: PlanTerm) => Plan
   }
   return next;
 }
+
+/* ——— «Приведи друга»: личный код приглашения и кто кого привёл ———
+ * invite_codes — код каждого зарегистрированного (выдаётся при первом открытии профиля);
+ * invite_rewards — один друг = одна строка (friend_id уникален): повторно за того же друга дней не будет.
+ * paid — пригласившему день начислен (сверх лимита друзей в месяц друг день получает, пригласивший — нет) */
+const INVITES = {
+  pg: [
+    `create table if not exists invite_codes (user_id text primary key, code text not null unique,
+      created_at timestamptz not null default now())`,
+    `create table if not exists invite_rewards (friend_id text primary key, referrer_id text not null,
+      paid boolean not null default false, created_at timestamptz not null default now())`,
+    "create index if not exists invite_rewards_referrer on invite_rewards (referrer_id, created_at)",
+  ],
+  sqlite: [
+    `create table if not exists invite_codes (user_id text primary key, code text not null unique, created_at text not null)`,
+    `create table if not exists invite_rewards (friend_id text primary key, referrer_id text not null,
+      paid integer not null default 0, created_at text not null)`,
+    "create index if not exists invite_rewards_referrer on invite_rewards (referrer_id, created_at)",
+  ],
+};
+
+/** Код приглашения человека; нет — создаём (make даёт случайный, при совпадении пробуем ещё раз). */
+export async function inviteCodeFor(userId: string, make: () => string): Promise<string> {
+  await ensureTables("invites", INVITES);
+  for (let i = 0; i < 5; i++) {
+    if (pg) {
+      const got = await pg.query("select code from invite_codes where user_id = $1", [userId]);
+      if (got.rows[0]) return String(got.rows[0].code);
+      const ins = await pg.query("insert into invite_codes (user_id, code) values ($1, $2) on conflict do nothing returning code", [userId, make()]);
+      if (ins.rows[0]) return String(ins.rows[0].code);
+    } else {
+      const db = localDb();
+      const got = db.prepare("select code from invite_codes where user_id = ?").get(userId) as { code: string } | undefined;
+      if (got) return got.code;
+      const ins = db
+        .prepare("insert or ignore into invite_codes (user_id, code, created_at) values (?, ?, ?)")
+        .run(userId, make(), new Date().toISOString());
+      if (Number(ins.changes)) continue; // вставили — прочитаем на следующем круге
+    }
+  }
+  throw new Error("invite code: не удалось выдать код");
+}
+
+/** Кто пригласил по коду: только зарегистрированный (не гость). */
+export async function inviterByCode(code: string): Promise<{ id: string; name: string } | null> {
+  await ensureTables("invites", INVITES);
+  const q = `select u.id, u.name from invite_codes c join "user" u on u.id = c.user_id
+    where c.code = %1 and coalesce(u."isAnonymous", %2) = %2`;
+  const row = pg
+    ? (await pg.query(q.replace(/%1/g, "$1").replace(/%2/g, "false"), [code])).rows[0]
+    : (localDb().prepare(q.replace(/%1/g, "?").replace(/%2/g, "0")).get(code) as Record<string, unknown> | undefined);
+  return row ? { id: String(row.id), name: String(row.name ?? "") } : null;
+}
+
+/** Записать друга. false — за этого друга уже записано (повторно не награждаем). */
+export async function addInviteReward(friendId: string, referrerId: string): Promise<boolean> {
+  await ensureTables("invites", INVITES);
+  if (pg) {
+    const r = await pg.query("insert into invite_rewards (friend_id, referrer_id) values ($1, $2) on conflict do nothing", [friendId, referrerId]);
+    return (r.rowCount ?? 0) > 0;
+  }
+  const r = localDb()
+    .prepare("insert or ignore into invite_rewards (friend_id, referrer_id, created_at) values (?, ?, ?)")
+    .run(friendId, referrerId, new Date().toISOString());
+  return Number(r.changes) > 0;
+}
+
+/** Пригласившему начислен день за этого друга. */
+export async function markInvitePaid(friendId: string) {
+  if (pg) await pg.query("update invite_rewards set paid = true where friend_id = $1", [friendId]);
+  else localDb().prepare("update invite_rewards set paid = 1 where friend_id = ?").run(friendId);
+}
+
+/** Сколько дней пригласивший получил с момента since (для лимита в месяц). */
+export async function paidInvitesSince(referrerId: string, since: Date): Promise<number> {
+  await ensureTables("invites", INVITES);
+  if (pg) {
+    const r = await pg.query("select count(*) as n from invite_rewards where referrer_id = $1 and paid and created_at > $2", [referrerId, since]);
+    return Number(r.rows[0].n);
+  }
+  const r = localDb()
+    .prepare("select count(*) as n from invite_rewards where referrer_id = ? and paid = 1 and created_at > ?")
+    .get(referrerId, since.toISOString()) as { n: number };
+  return Number(r.n);
+}
+
+/** Для профиля: сколько друзей пришло и сколько дней за них начислено. */
+export async function inviteStats(referrerId: string): Promise<{ friends: number; days: number }> {
+  await ensureTables("invites", INVITES);
+  const q = "select count(*) as friends, sum(case when paid then 1 else 0 end) as days from invite_rewards where referrer_id = %1";
+  const row = pg
+    ? (await pg.query(q.replace("%1", "$1"), [referrerId])).rows[0]
+    : (localDb().prepare(q.replace("%1", "?").replace("when paid then", "when paid = 1 then")).get(referrerId) as Record<string, unknown>);
+  return { friends: Number(row?.friends ?? 0), days: Number(row?.days ?? 0) };
+}

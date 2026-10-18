@@ -1336,3 +1336,110 @@ li:nth-child(3) > .pg-ticket {
     transition: none;
   }
 }
+
+/* ═══════════ Профиль: «Приведи друга» — пригласительный на двоих ═══════════
+   Слева — ваша половина (ссылка и кнопки), справа — жёлтый корешок «+1 Pro» для друга. Между ними — линия отрыва:
+   пунктир и полукруглые выемки (маской на слое бумаги). Тень — drop-shadow, повторяет выемки.
+   На телефоне корешок уходит вниз, линия отрыва — горизонтальная */
+.pf-invite {
+  --stub: 132px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--stub);
+  rotate: -0.35deg;
+  filter: drop-shadow(0 1px 1px rgba(60, 40, 10, 0.18)) drop-shadow(0 16px 22px rgba(60, 40, 10, 0.13));
+}
+.pf-invite::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent calc(100% - var(--stub)), #f9dc0c calc(100% - var(--stub))),
+    linear-gradient(168deg, #fffdf8 0%, #f6f1e6 100%);
+  -webkit-mask:
+    radial-gradient(circle 9px at calc(100% - var(--stub)) 0, transparent 8.5px, #000 9px),
+    radial-gradient(circle 9px at calc(100% - var(--stub)) 100%, transparent 8.5px, #000 9px);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle 9px at calc(100% - var(--stub)) 0, transparent 8.5px, #000 9px),
+    radial-gradient(circle 9px at calc(100% - var(--stub)) 100%, transparent 8.5px, #000 9px);
+  mask-composite: intersect;
+}
+.pf-invite-main {
+  min-width: 0;
+  padding: 24px 24px 22px;
+}
+.pf-invite-kicker {
+  padding-bottom: 9px;
+  border-bottom: 1.5px solid rgba(184, 54, 26, 0.45);
+  font: 700 10.5px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6f675b;
+}
+.pf-invite-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 20px 10px;
+  border-left: 1.5px dashed rgba(23, 20, 15, 0.32);
+  color: #17140f;
+  text-align: center;
+}
+.pf-invite-plus {
+  font: 800 54px/1 var(--font-unbounded), var(--font-onest), sans-serif;
+  letter-spacing: -0.04em;
+}
+.pf-invite-pro {
+  font: 700 12px/1.2 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.pf-invite-note {
+  margin-top: 8px;
+  rotate: -4deg;
+  font-size: 19px;
+  line-height: 1.05;
+}
+@media (max-width: 639px) {
+  .pf-invite {
+    --stub-h: 92px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pf-invite::before {
+    background:
+      linear-gradient(180deg, transparent calc(100% - var(--stub-h)), #f9dc0c calc(100% - var(--stub-h))),
+      linear-gradient(168deg, #fffdf8 0%, #f6f1e6 100%);
+    -webkit-mask:
+      radial-gradient(circle 9px at 0 calc(100% - var(--stub-h)), transparent 8.5px, #000 9px),
+      radial-gradient(circle 9px at 100% calc(100% - var(--stub-h)), transparent 8.5px, #000 9px);
+    -webkit-mask-composite: source-in;
+    mask:
+      radial-gradient(circle 9px at 0 calc(100% - var(--stub-h)), transparent 8.5px, #000 9px),
+      radial-gradient(circle 9px at 100% calc(100% - var(--stub-h)), transparent 8.5px, #000 9px);
+    mask-composite: intersect;
+  }
+  .pf-invite-main {
+    padding: 22px 20px 20px;
+  }
+  .pf-invite-stub {
+    height: var(--stub-h);
+    flex-direction: row;
+    gap: 10px;
+    padding: 0 20px;
+    border-left: 0;
+    border-top: 1.5px dashed rgba(23, 20, 15, 0.32);
+  }
+  .pf-invite-plus {
+    font-size: 40px;
+  }
+  .pf-invite-note {
+    margin: 0 0 0 auto;
+  }
+}

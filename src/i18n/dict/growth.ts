@@ -76,6 +76,13 @@ const ru = {
       failed: "Не получилось включить промокод. Попробуйте ещё раз.",
     } as Record<string, string>,
   },
+  /** Пришли по ссылке друга (/i/<код>) */
+  invite: {
+    banner: (name: string) => (name ? `${name} зовёт вас в Clipzy` : "Вас пригласили в Clipzy"),
+    tail: "зарегистрируйтесь, и у вас обоих будет день Pro",
+    signUp: "Зарегистрироваться",
+    hide: "Скрыть",
+  },
   cookies: {
     label: "Cookie",
     text: "Мы используем cookie и Яндекс Метрику, чтобы понимать, как работает сайт.",
@@ -301,6 +308,12 @@ const en: typeof ru = {
       tooMany: "Too many attempts. Try again in an hour.",
       failed: "Couldn't apply the promo code. Please try again.",
     },
+  },
+  invite: {
+    banner: (name: string) => (name ? `${name} invited you to Clipzy` : "You're invited to Clipzy"),
+    tail: "sign up and you both get a day of Pro",
+    signUp: "Sign up",
+    hide: "Hide",
   },
   cookies: {
     label: "Cookies",

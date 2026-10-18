@@ -18,7 +18,7 @@ const PAID_VIDEO = Number(process.env.CLIPZY_PAID_MAX_MINUTES || "30") || null; 
 export const LIMITS = {
   guest: { perDay: 1, monthMinutes: null, videoMinutes: FREE_VIDEO }, // одно видео за всё время, а не в сутки
   free: { perDay: 1, monthMinutes: null, videoMinutes: FREE_VIDEO },
-  pro: { perDay: 8, monthMinutes: 300, videoMinutes: PAID_VIDEO },
+  pro: { perDay: 7, monthMinutes: 300, videoMinutes: PAID_VIDEO },
   studio: { perDay: null, monthMinutes: 600, videoMinutes: PAID_VIDEO },
   creator: { perDay: null, monthMinutes: null, videoMinutes: PAID_VIDEO },
 } as const satisfies Record<string, { perDay: number | null; monthMinutes: number | null; videoMinutes: number | null }>;

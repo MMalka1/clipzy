@@ -36,6 +36,26 @@ const ru = {
   promoApply: "Активировать",
   promoDone: (plan: string, date: string) => `Готово: ${plan} до ${date}`,
   promoFailed: "Не получилось активировать, попробуйте ещё раз",
+  /** «Приведи друга»: личная ссылка, за друга — день Pro обоим */
+  invite: {
+    kicker: "Пригласительный на двоих",
+    title: "Приведи друга",
+    stubPro: "день Pro",
+    lead: (days: number) =>
+      `Отправьте другу свою ссылку. Зарегистрируется по ней — у вас обоих ${days === 1 ? "день" : `${days} ${ruPlural(days, "день", "дня", "дней")}`} Pro. У кого уже Pro или Studio — день к сроку.`,
+    link: "Ваша ссылка",
+    copy: "Скопировать",
+    copied: "Скопировано",
+    share: "Отправить в Telegram",
+    shareText: "Режу эфиры и подкасты на рилсы в Clipzy — по моей ссылке день Pro в подарок",
+    stats: (friends: number, days: number) =>
+      friends
+        ? `Пришло ${friends} ${ruPlural(friends, "друг", "друга", "друзей")} · вам начислено ${days} ${ruPlural(days, "день", "дня", "дней")} Pro`
+        : "Пока никто не пришёл — ссылка ждёт",
+    limit: (n: number) => `Не больше ${n} дней за месяц — так приглашения не накручивают`,
+    note: "оторвите другу",
+    failed: "Не получилось загрузить ссылку. Обновите страницу.",
+  },
   language: "Язык сайта",
   projects: "Мои проекты",
   logOut: "Выйти",
@@ -145,6 +165,25 @@ const en: typeof ru = {
   promoApply: "Apply",
   promoDone: (plan: string, date: string) => `Done: ${plan} until ${date}`,
   promoFailed: "Couldn't apply it, please try again",
+  invite: {
+    kicker: "Invitation for two",
+    title: "Invite a friend",
+    stubPro: "day of Pro",
+    lead: (days: number) =>
+      `Send a friend your link. When they sign up with it, you both get ${days === 1 ? "a day" : `${days} days`} of Pro. Already on Pro or Studio? The day is added to your term.`,
+    link: "Your link",
+    copy: "Copy",
+    copied: "Copied",
+    share: "Send via Telegram",
+    shareText: "I cut streams and podcasts into reels with Clipzy — sign up with my link and get a day of Pro",
+    stats: (friends: number, days: number) =>
+      friends
+        ? `${friends} ${friends === 1 ? "friend" : "friends"} joined · you got ${days} ${days === 1 ? "day" : "days"} of Pro`
+        : "Nobody has joined yet — your link is waiting",
+    limit: (n: number) => `Up to ${n} days a month, so invites can't be gamed`,
+    note: "tear off for a friend",
+    failed: "Couldn't load your link. Refresh the page.",
+  },
   language: "Site language",
   projects: "My projects",
   logOut: "Log out",

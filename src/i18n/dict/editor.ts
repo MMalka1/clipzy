@@ -72,7 +72,7 @@ const ru = {
       : (plan === "free" ? `Во Free — ${cap} видео в сутки.` : `В ${planName(plan)} — до ${cap} видео в сутки.`) +
         (hours ? ` Следующее — через ${hours} ч.` : "") +
         (plan === "free"
-          ? " В Pro — до 8 видео в день, до 30 минут каждое и без водяного знака."
+          ? " В Pro — до 7 видео в день, до 30 минут каждое и без водяного знака."
           : plan === "pro"
             ? " Без дневного лимита — в Studio."
             : ""),
@@ -290,7 +290,7 @@ const en: typeof ru = {
           : `${planName(plan)} includes up to ${cap} videos per day.`) +
         (hours ? ` The next one in ${hours} h.` : "") +
         (plan === "free"
-          ? " Pro gives you up to 8 videos a day, up to 30 minutes each, with no watermark."
+          ? " Pro gives you up to 7 videos a day, up to 30 minutes each, with no watermark."
           : plan === "pro"
             ? " Studio has no daily limit."
             : ""),

@@ -8,7 +8,7 @@ import { avatarAllowed, parseUserImage } from "@/components/Avatar";
 import type { Locale } from "@/i18n/config";
 import authText from "@/i18n/dict/auth";
 import { getLocale } from "@/i18n/server";
-import { promoFromCookie, sourceFromCookie } from "./attribution";
+import { INVITE_COOKIE, promoFromCookie, readCookie, sourceFromCookie } from "./attribution";
 import { powCaptcha } from "./captcha";
 import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
 import { codesOn, sendMail } from "./mail";
@@ -16,6 +16,7 @@ import { engineInternal } from "./engine-token";
 import { loginCode } from "./login-code";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
 import { moveProjectStates } from "./project-state";
+import { redeemInvite } from "./invite";
 import { redeemPromo } from "./promo";
 import { telegramAuth } from "./telegram-auth";
 
@@ -183,17 +184,24 @@ const options = {
           }
           return { data };
         },
-        // Счётчик для /admin и промокод из ссылки: зарегистрировался — пробный Pro включается сам.
+        // Счётчик для /admin, промокод и приглашение друга из ссылки: зарегистрировался — пробный Pro включается сам.
+        // Better Auth зовёт этот хук уже после транзакции регистрации — запись о человеке в базе есть.
         // Ошибки здесь не должны мешать регистрации
         after: async (user, ctx) => {
           const u = user as typeof user & { isAnonymous?: boolean | null; source?: string | null; plan?: string };
           try {
             await recordEvent(u.isAnonymous ? "guest" : "signup", u.id, u.source ?? null);
             const code = u.isAnonymous ? null : promoFromCookie(ctx?.getHeader("cookie"));
+            const ip = clientIp(new Headers({ "x-forwarded-for": ctx?.getHeader("x-forwarded-for") ?? "", "x-real-ip": ctx?.getHeader("x-real-ip") ?? "" }));
             if (code) {
-              const ip = clientIp(new Headers({ "x-forwarded-for": ctx?.getHeader("x-forwarded-for") ?? "", "x-real-ip": ctx?.getHeader("x-real-ip") ?? "" }));
               const r = await redeemPromo({ ...u, planUntil: null }, code, ip);
               if (!r.ok) console.info(`[auth] промокод ${code} при регистрации не включён: ${r.error}`);
+            }
+            // Пришёл по ссылке друга (/i/<код>): обоим по дню Pro — после промокода, чтобы день лёг сверху
+            const invite = u.isAnonymous ? null : readCookie(ctx?.getHeader("cookie"), INVITE_COOKIE);
+            if (invite) {
+              const r = await redeemInvite(u, invite, ip);
+              if (r !== "ok") console.info(`[auth] приглашение при регистрации не засчитано: ${r}`);
             }
           } catch (e) {
             console.error("[auth] событие или промокод после регистрации:", e instanceof Error ? e.message : e);
