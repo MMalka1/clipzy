@@ -48,6 +48,44 @@ def tool(name: str) -> str:
     raise RuntimeError(f"{name} не найден — установите FFmpeg")
 
 
+# ——— Что пускаем в FFmpeg ———
+# FFmpeg определяет формат по содержимому, а не по имени. Файл «video.mp4», внутри которого плейлист HLS
+# («#EXTM3U» и пути), заставил бы его открыть чужие файлы на сервере («../другой_проект/source.mp4») или сходить
+# по ссылкам из плейлиста (SSRF). FFmpeg из Ubuntu узнаёт плейлист при любом расширении. Поэтому каждый чужой файл
+# (загрузка, видео по ссылке, своя музыка, стоковая вставка) до любой обработки проходит check_media: в начале
+# файла не текст, а сам ffprobe открывает его только разрешёнными контейнерами и только с диска
+VIDEO_DEMUXERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,asf,mpeg"
+AUDIO_DEMUXERS = "mp3,wav,aac,ogg,flac,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+_TEXT_HEADS = (b"#EXTM3U", b"#EXT", b"ffconcat", b"file ", b"<", b"#!", b"{", b"[")
+
+
+def check_media(path: str, kind: str = "video") -> None:
+    """Настоящее видео (kind="audio" — аудио) разрешённого контейнера, иначе ValueError."""
+    with open(path, "rb") as f:
+        head = f.read(256).lstrip(b"\xef\xbb\xbf \t\r\n")
+    if not head or head.startswith(_TEXT_HEADS):
+        raise ValueError("not a media file")
+    r = subprocess.run(
+        [tool("ffprobe"), "-v", "error", "-protocol_whitelist", "file",
+         "-format_whitelist", VIDEO_DEMUXERS if kind == "video" else AUDIO_DEMUXERS,
+         "-show_entries", "stream=codec_type", "-of", "json", path],
+        capture_output=True, text=True, timeout=120,
+    )
+    if r.returncode != 0:
+        raise ValueError("not a media file")
+    types = {s.get("codec_type") for s in json.loads(r.stdout or "{}").get("streams", [])}
+    if ("video" if kind == "video" else "audio") not in types:
+        raise ValueError("no " + kind + " stream")
+
+
+def media_ok(path: str, kind: str = "video") -> bool:
+    try:
+        check_media(path, kind)
+        return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def probe(path: str) -> dict:
     out = subprocess.run(
         [tool("ffprobe"), "-v", "error", "-show_entries",
@@ -923,6 +961,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         for b_ in chosen_brolls:
             entry = stock_map.get(b_["theme"]) or stock_map.get(b_["theme"].removesuffix("_rub"))
             real = stock.fetch(entry)
+            if real and not media_ok(real):
+                real = None  # со стока пришло не видео — рисованная вставка
             starts = [b_["at"] + tc]
             if replay and replay[0] <= b_["at"] and b_["at"] + broll.BROLL_LEN <= replay[0] + replay[1]:
                 starts.append(b_["at"] - replay[0])

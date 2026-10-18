@@ -92,6 +92,15 @@ class BodyTooBig(Exception):
     pass
 
 
+# Любой ответ движка — данные, а не страница: браузер не угадывает тип по содержимому (nosniff), а если файл
+# всё же открыть как документ, в нём не выполнится ни один скрипт (sandbox). <video> и fetch с сайта это не трогает
+SAFE_HEADERS = [
+    (b"x-content-type-options", b"nosniff"),
+    (b"content-security-policy", b"default-src 'none'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; sandbox"),
+    (b"referrer-policy", b"no-referrer"),
+]
+
+
 class Guard:
     """Считает запросы в работе и ограничивает размер тела ДО того, как FastAPI его прочитает:
     иначе он сперва сохранит весь файл на диск (или JSON в память) и только потом проверит вход.
@@ -138,6 +147,7 @@ class Guard:
             nonlocal started
             if msg["type"] == "http.response.start":
                 started = True
+                msg = {**msg, "headers": [*msg.get("headers", []), *SAFE_HEADERS]}
             await send(msg)
 
         inflight += 1
@@ -1023,9 +1033,9 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
     job_id = uuid.uuid4().hex[:12]
     d = os.path.join(DATA, job_id)
     os.makedirs(d)
-    ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
-    if not re.fullmatch(r"\.[a-z0-9]{2,5}", ext):
-        ext = ".mp4"
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in VIDEO_TYPES:
+        ext = ".mp4"  # имя файла — не повод верить: формат проверит check_media ниже
     src = os.path.join(d, "source" + ext)
     size = 0
     with open(src, "wb") as out:
@@ -1036,6 +1046,11 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
                 shutil.rmtree(d, ignore_errors=True)
                 raise HTTPException(413, upload_too_big_text())
             out.write(chunk)
+    try:
+        await run_in_threadpool(render.check_media, src, "video")
+    except Exception:
+        shutil.rmtree(d, ignore_errors=True)
+        raise HTTPException(400, NOT_VIDEO_TEXT)
     plan = plan_of(user)
     limit = max_minutes(plan)
     charged = None
@@ -1064,6 +1079,18 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
         raise
     gpu_queue.submit(process_job, job_id)
     return {"id": job_id}
+
+
+# Что отдаём браузеру как исходник и свою музыку: тип — по расширению из списка, остальное — просто файлом.
+# Загрузка с любым другим именем сохраняется как .mp4 (_create_job), содержимое проверяет render.check_media
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+               ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".ts": "video/mp2t", ".mts": "video/mp2t",
+               ".flv": "video/x-flv", ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
+               ".3gp": "video/3gpp"}
+AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac",
+               ".ogg": "audio/ogg", ".flac": "audio/flac"}
+NOT_VIDEO_TEXT = "Не удалось прочитать видео: файл повреждён или этот формат не поддерживается. Попробуйте MP4 или MOV."
+MUSIC_TYPES_TEXT = "Нужен аудиофайл: MP3, WAV, M4A, OGG или FLAC"
 
 
 # ——— Видео по ссылке (YouTube, VK Видео, Rutube) ———
@@ -1167,6 +1194,8 @@ def download_job(job_id: str, url: str):
         src = next((os.path.join(d, f) for f in os.listdir(d) if f.startswith("source.")), None)
         if not src or not os.path.getsize(src):
             raise LinkError("Не удалось скачать видео по ссылке. Попробуйте ещё раз или загрузите файл.")
+        if not render.media_ok(src):  # что бы ни скачалось — в обработку только настоящее видео
+            raise LinkError(NOT_VIDEO_TEXT)
         update(jobs, job_id, source=src, stage="queued", progress=0.0)
         save_snapshot(job_id)
         gpu_queue.submit(process_job, job_id)
@@ -1244,7 +1273,8 @@ def job_source(job_id: str, user: dict = Depends(current_user)):
     job = owned_job(job_id, user)
     if not os.path.exists(job.get("source", "")):
         raise HTTPException(404, "Исходник не найден")
-    return FileResponse(job["source"])
+    ext = os.path.splitext(job["source"])[1].lower()
+    return FileResponse(job["source"], media_type=VIDEO_TYPES.get(ext, "application/octet-stream"))
 
 
 @app.get("/jobs/{job_id}")
@@ -1471,8 +1501,8 @@ def get_asset(name: str):
 @app.post("/music")
 async def upload_music(file: UploadFile, user: dict = Depends(current_user)):
     ext = os.path.splitext(file.filename or "")[1].lower()
-    if ext not in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
-        raise HTTPException(400, "Нужен аудиофайл: MP3, WAV, M4A, OGG или FLAC")
+    if ext not in AUDIO_TYPES:
+        raise HTTPException(400, MUSIC_TYPES_TEXT)
     mine = [f for f in os.listdir(MUSIC_DIR) if f.endswith(".owner") and _music_owner(f[:-6]) == user["uid"]]
     if len(mine) >= MUSIC_PER_USER:
         raise HTTPException(429, f"Можно загрузить до {MUSIC_PER_USER} своих треков")
@@ -1487,6 +1517,9 @@ async def upload_music(file: UploadFile, user: dict = Depends(current_user)):
                 os.remove(path)
                 raise HTTPException(413, "Файл больше 100 МБ")
             out.write(chunk)
+    if not await run_in_threadpool(render.media_ok, path, "audio"):
+        os.remove(path)
+        raise HTTPException(400, MUSIC_TYPES_TEXT)
     with open(os.path.join(MUSIC_DIR, mid + ".owner"), "w", encoding="utf-8") as f:
         f.write(user["uid"])
     return {"id": mid, "name": file.filename}
@@ -1495,7 +1528,8 @@ async def upload_music(file: UploadFile, user: dict = Depends(current_user)):
 @app.get("/music/{mid}")
 def get_music(mid: str, user: dict = Depends(current_user)):
     try:
-        return FileResponse(music_path("custom:" + mid, user["uid"]))
+        path = music_path("custom:" + mid, user["uid"])
+        return FileResponse(path, media_type=AUDIO_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream"))
     except ValueError:
         raise HTTPException(404)
 
