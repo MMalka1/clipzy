@@ -10,6 +10,7 @@ import { getLocale } from "@/i18n/server";
 import { normalizeCode } from "@/lib/attribution";
 import { auth, authReady } from "@/lib/auth";
 import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPayments, listPromoCodes } from "@/lib/db";
+import { codesOn, sendMail } from "@/lib/mail";
 import { getCosts, parseCosts, revenueStats, saveCosts } from "@/lib/revenue";
 import { SITE_URL } from "@/lib/support";
 import CopyLink from "./CopyLink";
@@ -22,7 +23,9 @@ export async function generateMetadata(): Promise<Metadata> {
 async function requireCreator() {
   await authReady();
   const session = await auth.api.getSession({ headers: await headers() });
-  if ((session?.user as { plan?: string } | undefined)?.plan !== "creator") notFound();
+  const user = session?.user as { plan?: string; email?: string } | undefined;
+  if (user?.plan !== "creator") notFound();
+  return user;
 }
 
 const PLANS = ["pro", "studio"];
@@ -111,9 +114,27 @@ async function saveCostsAction(formData: FormData) {
   redirect("/admin?costs=saved#costs");
 }
 
+/** Проверка почты сайта: тестовое письмо на указанный адрес. Коды на почту (mail.ts) включаем, когда оно дошло */
+async function testMail(formData: FormData) {
+  "use server";
+  await requireCreator();
+  const to = String(formData.get("to") ?? "").trim().slice(0, 200);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) redirect("/admin?mail=bad#mail");
+  const t = growth[await getLocale()].admin.mail;
+  try {
+    await sendMail(to, t.subject, t.body, { title: t.subject, note: t.footer });
+  } catch (e) {
+    // Ответ почтового сервера (код и текст) — создателю на странице, чтобы было понятно, что не так с ящиком
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
+    console.error("[mail] тестовое письмо не ушло:", why);
+    redirect(`/admin?mail=fail&why=${encodeURIComponent(why)}#mail`);
+  }
+  redirect("/admin?mail=ok#mail");
+}
+
 /** Деньги, статистика рекламы и промокоды — только для создателя сервиса. Остальным страница «не найдена». */
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
-  await requireCreator();
+  const me = await requireCreator();
   const locale = await getLocale();
   const t = growth[locale].admin;
   const params = await searchParams;
@@ -136,6 +157,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   // Только свои ключи: ?error=constructor иначе достал бы метод объекта
   const error = typeof params.error === "string" && Object.hasOwn(t.errors, params.error) ? t.errors[params.error] : undefined;
   const costsNotice = typeof params.costs === "string" ? params.costs : undefined;
+  const mailState = params.mail === "ok" || params.mail === "fail" || params.mail === "bad" ? params.mail : null;
+  const mailWhy = typeof params.why === "string" ? params.why.slice(0, 200) : "";
   const field = "h-10 w-full rounded-lg border border-line-strong bg-ink px-3 text-[15px] outline-none focus:border-dim";
 
   return (
@@ -316,6 +339,34 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                 );
               })}
             </ul>
+          )}
+        </section>
+
+        {/* Почта сайта: куда настроена и проверка тестовым письмом */}
+        <section id="mail" className="mt-12 scroll-mt-6">
+          <h2 className="text-xl font-bold">{t.mail.title}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-dim">
+            {t.mail.status(process.env.SMTP_HOST ?? "", process.env.MAIL_FROM ?? "", codesOn())}
+          </p>
+          <form action={testMail} className="mt-4 flex max-w-xl flex-wrap gap-2">
+            <label htmlFor="mail-to" className="sr-only">
+              {t.mail.to}
+            </label>
+            <input
+              id="mail-to"
+              name="to"
+              type="email"
+              required
+              defaultValue={me?.email && !me.email.endsWith(".invalid") ? me.email : ""}
+              placeholder={t.mail.to}
+              className={`${field} min-w-0 flex-1 basis-60`}
+            />
+            <button className="h-10 shrink-0 cursor-pointer rounded-lg bg-fg px-4 text-sm font-semibold text-ink">{t.mail.send}</button>
+          </form>
+          {mailState && (
+            <p role="status" className={`mt-3 max-w-2xl text-sm ${mailState === "ok" ? "text-fg" : "text-rec"}`}>
+              {mailState === "ok" ? t.mail.ok : mailState === "bad" ? t.mail.bad : t.mail.fail(mailWhy)}
+            </p>
           )}
         </section>
       </div>

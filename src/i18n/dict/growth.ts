@@ -93,6 +93,21 @@ const ru = {
     admin: "Статистика, оплаты и промокоды",
   },
   admin: {
+    mail: {
+      title: "Почта сайта",
+      status: (host: string, from: string, codes: boolean) =>
+        host
+          ? `Отправка через ${host}, отправитель — ${from || "не задан (MAIL_FROM)"}. Коды на почту: ${codes ? "включены" : "выключены"}.`
+          : "Почта не настроена: в Vercel нет SMTP_HOST.",
+      to: "Куда отправить",
+      send: "Отправить тестовое письмо",
+      subject: "Clipzy: проверка почты",
+      body: "Если вы читаете это письмо, почта сайта работает: коды входа и сброса пароля будут доходить.",
+      footer: "Письмо отправлено со страницы статистики Clipzy.",
+      ok: "Письмо ушло. Проверьте ящик (и папку «Спам») — если оно там, почта работает.",
+      bad: "Нужен адрес почты.",
+      fail: (why: string) => `Письмо не ушло${why ? `: ${why}` : ""}.`,
+    },
     metaTitle: "Статистика — Clipzy",
     title: "Статистика",
     // Деньги: выручка, прибыль, подписчики (src/lib/revenue.ts)
@@ -325,6 +340,21 @@ const en: typeof ru = {
     admin: "Stats, payments and promo codes",
   },
   admin: {
+    mail: {
+      title: "Site email",
+      status: (host: string, from: string, codes: boolean) =>
+        host
+          ? `Sending via ${host}, from ${from || "not set (MAIL_FROM)"}. Email codes: ${codes ? "on" : "off"}.`
+          : "Email isn't set up: there's no SMTP_HOST in Vercel.",
+      to: "Send to",
+      send: "Send a test email",
+      subject: "Clipzy: email check",
+      body: "If you're reading this, the site's email works: sign-in and password reset codes will arrive.",
+      footer: "Sent from the Clipzy stats page.",
+      ok: "Sent. Check the inbox (and Spam) — if it's there, email works.",
+      bad: "Enter an email address.",
+      fail: (why: string) => `The email wasn't sent${why ? `: ${why}` : ""}.`,
+    },
     metaTitle: "Stats — Clipzy",
     title: "Stats",
     money: {
