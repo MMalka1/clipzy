@@ -834,3 +834,97 @@ export async function eventCounts(userId: string, names: readonly string[], sinc
   const rows = pg ? (await pg.query(q, args)).rows : (localDb().prepare(q).all(...(args as string[])) as Record<string, unknown>[]);
   return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.name), Number(r.n)]));
 }
+
+/* ——— Ссылки на клипы (/c/<id>): ролик и обложка лежат в Vercel Blob, здесь — кто, что и до какого числа ———
+ * status: pending — место под ссылку занято, файлы ещё грузятся; ready — страница открывается */
+const SHARES = {
+  pg: [
+    `create table if not exists share_links (id text primary key, user_id text not null, title text not null default '',
+      video_url text, poster_url text, width integer, height integer, status text not null default 'pending',
+      views integer not null default 0, created_at timestamptz not null default now(), expires_at timestamptz)`,
+    "create index if not exists share_links_user on share_links (user_id, created_at)",
+  ],
+  sqlite: [
+    `create table if not exists share_links (id text primary key, user_id text not null, title text not null default '',
+      video_url text, poster_url text, width integer, height integer, status text not null default 'pending',
+      views integer not null default 0, created_at text not null, expires_at text)`,
+    "create index if not exists share_links_user on share_links (user_id, created_at)",
+  ],
+};
+
+export type ShareLink = {
+  id: string;
+  userId: string;
+  title: string;
+  videoUrl: string | null;
+  posterUrl: string | null;
+  width: number | null;
+  height: number | null;
+  status: "pending" | "ready";
+  views: number;
+  createdAt: Date;
+  expiresAt: Date | null;
+};
+
+const asShare = (x: Record<string, unknown>): ShareLink => ({
+  id: String(x.id),
+  userId: String(x.user_id),
+  title: String(x.title ?? ""),
+  videoUrl: (x.video_url as string | null) ?? null,
+  posterUrl: (x.poster_url as string | null) ?? null,
+  width: x.width == null ? null : Number(x.width),
+  height: x.height == null ? null : Number(x.height),
+  status: x.status === "ready" ? "ready" : "pending",
+  views: Number(x.views ?? 0),
+  createdAt: new Date(x.created_at as string | Date),
+  expiresAt: x.expires_at ? new Date(x.expires_at as string | Date) : null,
+});
+
+export async function createShare(id: string, userId: string, title: string) {
+  await ensureTables("shares", SHARES);
+  if (pg) await pg.query("insert into share_links (id, user_id, title) values ($1, $2, $3)", [id, userId, title]);
+  else localDb().prepare("insert into share_links (id, user_id, title, created_at) values (?, ?, ?, ?)").run(id, userId, title, new Date().toISOString());
+}
+
+export async function getShare(id: string): Promise<ShareLink | null> {
+  await ensureTables("shares", SHARES);
+  const row = pg
+    ? (await pg.query("select * from share_links where id = $1", [id])).rows[0]
+    : (localDb().prepare("select * from share_links where id = ?").get(id) as Record<string, unknown> | undefined);
+  return row ? asShare(row) : null;
+}
+
+/** Файлы загружены — ссылка готова и живёт до expiresAt. */
+export async function readyShare(id: string, s: { videoUrl: string; posterUrl: string | null; width: number; height: number; expiresAt: Date }) {
+  if (pg) {
+    await pg.query(
+      `update share_links set video_url = $2, poster_url = $3, width = $4, height = $5, status = 'ready', expires_at = $6 where id = $1`,
+      [id, s.videoUrl, s.posterUrl, s.width, s.height, s.expiresAt],
+    );
+    return;
+  }
+  localDb()
+    .prepare(`update share_links set video_url = ?, poster_url = ?, width = ?, height = ?, status = 'ready', expires_at = ? where id = ?`)
+    .run(s.videoUrl, s.posterUrl, s.width, s.height, s.expiresAt.toISOString(), id);
+}
+
+export async function countShareView(id: string) {
+  if (pg) await pg.query("update share_links set views = views + 1 where id = $1", [id]);
+  else localDb().prepare("update share_links set views = views + 1 where id = ?").run(id);
+}
+
+/** Просроченные ссылки и брошенные (файлы так и не догрузили за сутки) — на удаление. */
+export async function staleShares(now = new Date()): Promise<ShareLink[]> {
+  await ensureTables("shares", SHARES);
+  const day = new Date(now.getTime() - 86400_000);
+  const q = "select * from share_links where (status = 'ready' and expires_at < %1) or (status = 'pending' and created_at < %2) limit 200";
+  const rows = pg
+    ? (await pg.query(q.replace("%1", "$1").replace("%2", "$2"), [now, day])).rows
+    : (localDb().prepare(q.replace("%1", "?").replace("%2", "?")).all(now.toISOString(), day.toISOString()) as Record<string, unknown>[]);
+  return rows.map(asShare);
+}
+
+export async function deleteShare(id: string) {
+  if (pg) await pg.query("delete from share_links where id = $1", [id]);
+  else localDb().prepare("delete from share_links where id = ?").run(id);
+}

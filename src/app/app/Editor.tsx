@@ -27,6 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import AuthModal from "@/components/AuthModal";
+import ShareClip from "./ShareClip";
 import BigWordmark from "@/components/BigWordmark";
 import LegalLinks from "@/components/LegalLinks";
 import LangSwitch from "@/components/LangSwitch";
@@ -3349,7 +3350,14 @@ export default function Editor() {
         />
       )}
       {render && (
-        <ExportDialog render={render} aspect={s.aspect} wake={wake} onClose={() => setRender(null)} onRetry={() => exportClip()} />
+        <ExportDialog
+          render={render}
+          aspect={s.aspect}
+          wake={wake}
+          title={clip ? hooks[`${lang}:${clip.id}`] || hooks[`orig:${clip.id}`] || clip.title : ""}
+          onClose={() => setRender(null)}
+          onRetry={() => exportClip()}
+        />
       )}
       {batch?.open && (
         <BatchDialog
@@ -3412,10 +3420,13 @@ function ExportDialog({
   render,
   aspect,
   wake,
+  title,
   onClose,
   onRetry,
 }: {
   render: RenderState;
+  /** Название клипа (хук) — подпись на странице ссылки */
+  title: string;
   /** Формат клипа — чтобы плеер был нужной формы */
   aspect: Aspect;
   /** Состояние движка в Vercel Sandbox: не проснулся из-за лимита или ошибки — объясняем это, а не «движок недоступен» */
@@ -3482,6 +3493,8 @@ function ExportDialog({
             >
               <Download className="h-4 w-4" aria-hidden="true" /> {t.downloadMp4(render.duration?.toFixed(0) ?? "")}
             </a>
+            {/* Ссылка на клип — страница с плеером (если хранилище подключено и человек вошёл) */}
+            <ShareClip renderId={render.id} title={title} />
           </>
         )}
 

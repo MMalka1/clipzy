@@ -1,5 +1,6 @@
 import { hit } from "@/lib/db";
 import { runReminders } from "@/lib/notify";
+import { cleanupShares } from "@/lib/share";
 
 /**
  * Рассылка напоминаний раз в день — Vercel Cron (vercel.json). С CRON_SECRET в Vercel платформа присылает его
@@ -17,8 +18,13 @@ export async function GET(request: Request) {
   }
   try {
     const sent = await runReminders();
-    console.info("[cron] напоминания:", JSON.stringify(sent));
-    return Response.json({ ok: true, sent });
+    // заодно — уборка просроченных ссылок на клипы (и их файлов в Blob)
+    const cleaned = await cleanupShares().catch((e) => {
+      console.error("[cron] уборка ссылок упала:", e instanceof Error ? e.message : e);
+      return 0;
+    });
+    console.info("[cron] напоминания:", JSON.stringify(sent), "| ссылок удалено:", cleaned);
+    return Response.json({ ok: true, sent, cleaned });
   } catch (e) {
     console.error("[cron] рассылка упала:", e instanceof Error ? e.message : e);
     return Response.json({ ok: false }, { status: 500 });

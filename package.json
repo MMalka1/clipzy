@@ -11,6 +11,7 @@
     "test:sfx": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sfx-parity.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^2.8.2",
     "@vercel/sandbox": "^3.5.0",
     "better-auth": "^1.7.5",
     "lucide-react": "^1.47.0",
