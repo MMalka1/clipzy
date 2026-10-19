@@ -1565,6 +1565,38 @@ def translate_subtitles(job_id: str, req: TranslateRequest, user: dict = Depends
     return cache[req.target]
 
 
+class HookRequest(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+
+_hook_asks: dict[str, list[float]] = {}  # uid → когда просили варианты хука (лимит в час)
+HOOKS_PER_HOUR = 40
+
+
+@app.post("/jobs/{job_id}/hooks")
+def hook_ideas(job_id: str, req: HookRequest, user: dict = Depends(current_user)):
+    """Три варианта хука для клипа [start, end] (вопрос, факт, провокация) — нейросеть читает текст клипа."""
+    import highlights_llm
+
+    job = owned_job(job_id, user)
+    if job["status"] != "ready":
+        raise HTTPException(409, "Видео ещё не обработано")
+    now = time.time()
+    asks = [t for t in _hook_asks.get(user["uid"], []) if now - t < 3600]
+    if len(asks) >= HOOKS_PER_HOUR:
+        raise HTTPException(429, "Слишком много вариантов за час — попробуйте позже")
+    _hook_asks[user["uid"]] = [*asks, now]
+    words = json.load(open(os.path.join(job["dir"], "words.json"), encoding="utf-8"))
+    text = " ".join(str(w.get("text", "")).strip() for w in words if req.start - 0.05 <= float(w.get("start", 0)) < req.end)
+    if len(text.strip()) < 20:
+        raise HTTPException(400, "В этом клипе мало речи — хуку не из чего взяться")
+    hooks = highlights_llm.hook_variants(text)
+    if not hooks:
+        raise HTTPException(503, "Варианты хука сейчас недоступны — попробуйте через минуту")
+    return {"hooks": hooks}
+
+
 def clip_key(start: float, end: float) -> str:
     """Какой клип скачан: начало и конец в десятых секунды (так же считает сайт — Editor.tsx)."""
     return f"{int(start * 10 + 0.5)}-{int(end * 10 + 0.5)}"

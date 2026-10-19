@@ -17,7 +17,12 @@ export type Highlight = {
   score: number;
   faceX: number | null;
   faceY?: number | null;
+  /** Три хука на выбор от нейросети — вопрос, факт, провокация (у старых проектов и эвристики — нет) */
+  hooks?: string[];
 };
+
+export type HookIdea = { kind: "question" | "fact" | "provocation"; text: string };
+export const HOOK_KINDS: HookIdea["kind"][] = ["question", "fact", "provocation"];
 
 export type Phrase = Segment & { emoji?: string | null };
 
@@ -613,6 +618,14 @@ export async function startRender(jobId: string, opts: RenderOptions) {
   }
   return res.json() as Promise<{ id: string }>;
 }
+
+/** Ещё три хука для клипа [start, end] — нейросеть пишет их по тексту клипа (лимит запросов в час — у движка) */
+export const hookIdeas = (id: string, start: number, end: number) =>
+  efetch(`/jobs/${id}/hooks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ start, end }),
+  }).then(json<{ hooks: HookIdea[] }>);
 
 /** Субтитры на другом языке: фразы с таймингом по речи и переведённые хуки. */
 export const translateJob = (id: string, target: string) =>

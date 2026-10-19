@@ -105,6 +105,9 @@ import {
   retarget,
   trackFrac,
   translateJob,
+  hookIdeas,
+  HOOK_KINDS,
+  type HookIdea,
   uploadVideo,
   createJobFromUrl,
   makeCover,
@@ -957,6 +960,29 @@ export default function Editor() {
   }, [clip, range.start, range.end, captionPhrases]);
   const hookKey = `${lang}:${selected}`;
   const hookText = hooks[hookKey] ?? "";
+  // Три хука на выбор: из обработки (нейросеть) или по кнопке «Ещё 3 варианта». Только для языка видео:
+  // варианты пишутся на нём, к переведённым субтитрам не подходят
+  const [ideas, setIdeas] = useState<Record<string, HookIdea[]>>({});
+  const [ideasBusy, setIdeasBusy] = useState(false);
+  const [ideasError, setIdeasError] = useState<{ key: string; text: string } | null>(null); // ошибка — у своего клипа
+  const ideasKey = job && clip ? `${job.id}:${clip.id}` : "";
+  const clipIdeas: HookIdea[] | null = !clip
+    ? null
+    : (ideas[ideasKey] ??
+      (clip.hooks?.length === 3 ? clip.hooks.map((text, i) => ({ kind: HOOK_KINDS[i], text })) : null));
+  async function moreIdeas() {
+    if (!job || !clip || ideasBusy) return;
+    setIdeasBusy(true);
+    setIdeasError(null);
+    try {
+      const { hooks: got } = await hookIdeas(job.id, range.start, range.end);
+      setIdeas((m) => ({ ...m, [ideasKey]: got }));
+    } catch (e) {
+      setIdeasError({ key: ideasKey, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setIdeasBusy(false);
+    }
+  }
 
   /* ——— Темп и «Холодное начало» ——— */
   const speed = Math.min(Math.max(s.speed || 1, 1), 1.5);
@@ -3069,6 +3095,10 @@ export default function Editor() {
             langError={langError}
             plan={user?.anon ? undefined : user?.plan}
             clipLength={teaserLen + outTotal}
+            hookIdeas={lang === "orig" ? clipIdeas : null}
+            onHookIdeas={lang === "orig" && clip ? moreIdeas : undefined}
+            hookIdeasBusy={ideasBusy}
+            hookIdeasError={ideasError?.key === ideasKey ? ideasError.text : ""}
           />
         </aside>
       </div>

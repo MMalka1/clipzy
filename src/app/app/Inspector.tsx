@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRef, useState, type CSSProperties } from "react";
-import { Clapperboard, LoaderCircle, Music, Upload } from "lucide-react";
+import { Clapperboard, LoaderCircle, Music, Sparkles, Upload } from "lucide-react";
 import ColorSwatches from "@/components/ColorSwatches";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { ACCENTS, CAPTION_STYLES, type CaptionStyleId, TEXT_COLORS, formatTime } from "@/lib/captions";
 import { CINEMA_MUSIC, CINEMA_STYLE } from "@/lib/cinema";
-import { ASPECTS, type Aspect, MUSIC_TRACKS, uploadMusic } from "@/lib/engine";
+import { ASPECTS, type Aspect, type HookIdea, MUSIC_TRACKS, uploadMusic } from "@/lib/engine";
 import type { SfxStyle } from "@/lib/sfx";
 import { useLocale } from "@/i18n/client";
 import av from "@/i18n/dict/av";
@@ -170,6 +170,10 @@ export default function Inspector({
   langError,
   plan,
   clipLength = 0,
+  hookIdeas = null,
+  onHookIdeas,
+  hookIdeasBusy = false,
+  hookIdeasError = "",
 }: {
   s: Settings;
   set: (patch: Partial<Settings>) => void;
@@ -192,6 +196,12 @@ export default function Inspector({
   plan?: string;
   /** Длина текущего клипа в готовом видео при обычной скорости (с): в «Темпе» видно, сколько станет */
   clipLength?: number;
+  /** Три хука на выбор (вопрос, факт, провокация); null — ещё нет */
+  hookIdeas?: HookIdea[] | null;
+  /** Придумать варианты (ещё раз); нет — варианты не показываем (открыто всё видео или перевод) */
+  onHookIdeas?: () => void;
+  hookIdeasBusy?: boolean;
+  hookIdeasError?: string;
 }) {
   const locale = useLocale();
   const t = inspector[locale];
@@ -392,6 +402,48 @@ export default function Inspector({
                 maxLength={80}
                 className="field-sizing-content w-full resize-none rounded-md border border-line-strong bg-raised px-2.5 py-2 text-sm outline-none focus:border-dim"
               />
+              {/* Три хука на выбор: нажал — встал в поле. Нет вариантов (старый проект) — кнопка их придумает */}
+              {onHookIdeas && (
+                <div className="space-y-1.5">
+                  {hookIdeas?.map((h) => {
+                    const on = hook.trim() === h.text;
+                    return (
+                      <button
+                        key={h.kind + h.text}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => onHook(h.text)}
+                        className={`flex w-full cursor-pointer items-baseline gap-2 rounded-md border px-2.5 py-1.5 text-left text-[13px] leading-snug transition-colors ${
+                          on ? "border-signal bg-signal/10" : "border-line hover:border-line-strong hover:bg-raised"
+                        }`}
+                      >
+                        <span className="w-[78px] shrink-0 font-mono text-[10px] uppercase tracking-wider text-faint">
+                          {t.extras.hookKinds[h.kind] ?? h.kind}
+                        </span>
+                        <span className="min-w-0">{h.text}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={onHookIdeas}
+                    disabled={hookIdeasBusy}
+                    className="flex cursor-pointer items-center gap-1.5 py-0.5 text-[12px] text-dim transition-colors hover:text-fg disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {hookIdeasBusy ? (
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {hookIdeas?.length ? t.extras.hookMore : t.extras.hookIdeas}
+                  </button>
+                  {hookIdeasError && (
+                    <p role="alert" className="text-xs text-rec">
+                      {hookIdeasError}
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
           <Toggle label={t.extras.pauses} hint={t.extras.pausesHint} checked={s.removePauses} onChange={(v) => set({ removePauses: v })} />

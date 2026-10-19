@@ -36,6 +36,9 @@ EN = {
         "The stream is still live. Wait for the recording and paste the link again.",
     "Видео длиннее 3 часов. Загрузите нужный кусок файлом.":
         "The video is longer than 3 hours. Upload the part you need as a file.",
+    "Слишком много вариантов за час — попробуйте позже": "Too many hook ideas this hour — try again later",
+    "В этом клипе мало речи — хуку не из чего взяться": "There's too little speech in this clip to write a hook from",
+    "Варианты хука сейчас недоступны — попробуйте через минуту": "Hook ideas are unavailable right now — try again in a minute",
     "Подтвердите, что это ваше видео или у вас есть права на него.":
         "Confirm that this is your video or that you have the rights to use it.",
     "Нужна ссылка на видео с YouTube, VK Видео или Rutube.": "Paste a link to a video on YouTube, VK Video or Rutube.",

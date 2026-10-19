@@ -36,9 +36,28 @@ PROMPT = """Ты — опытный монтажёр коротких верти
 5. Лучше меньше, но сильных: до {count} фрагментов, самые сильные первыми.
 6. В каждом фрагменте отметь одну самую сильную фразу — ту, что хочется повторить: вывод, мораль, признание
    (не первую фразу фрагмента). Её покажут крупно, как цитату.
+7. К каждому фрагменту — ещё три хука на выбор (до 8 слов, на языке видео, без кавычек и эмодзи), строго по порядку:
+   вопрос, ответ на который есть во фрагменте; факт или цифра ИЗ САМОГО фрагмента (ничего не выдумывай — цифр нет,
+   значит сильное утверждение из текста); провокация — смелое спорное утверждение по смыслу (без оскорблений).
 
 Ответ — только JSON без пояснений:
-{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "quote": номер самой сильной фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "score": сила от 1 до 100}}]}}"""
+{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "quote": номер самой сильной фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "hooks": ["вопрос", "факт", "провокация"], "score": сила от 1 до 100}}]}}"""
+
+# Варианты хука для одного клипа по запросу (кнопка «Ещё 3 варианта» в редакторе): у старых проектов
+# и у клипов, выбранных эвристикой, вариантов из основного запроса нет
+HOOKS_PROMPT = """Ты — опытный монтажёр коротких вертикальных роликов. Тебе дают текст одного ролика.
+Придумай три заголовка-хука для первых 3 секунд — крупный текст сверху кадра. Каждый до 8 слов, на языке текста,
+без кавычек, хэштегов и эмодзи:
+1. question — вопрос, ответ на который есть в ролике;
+2. fact — самый цепляющий факт или цифра ИЗ ТЕКСТА (ничего не выдумывай; цифр нет — сильное утверждение из текста);
+3. provocation — смелое, спорное утверждение по смыслу ролика (без оскорблений).
+Ответ — только JSON: {"hooks": [{"kind": "question", "text": "…"}, {"kind": "fact", "text": "…"}, {"kind": "provocation", "text": "…"}]}"""
+HOOK_KINDS = ("question", "fact", "provocation")
+
+
+def clean_hook(text) -> str:
+    """Заголовок без кавычек, лишних пробелов и точки в конце, не длиннее 90 знаков"""
+    return " ".join(re.sub(r"[\"«»“”„#]", "", str(text or "")).split())[:90].strip(" '.")
 
 
 def _ts(t: float) -> str:
@@ -60,12 +79,12 @@ def _chunks(sentences: list[dict]) -> list[tuple[int, int]]:
     return out
 
 
-def _ask(model: str, prompt: str, transcript: str, deadline: float) -> str:
+def _ask(model: str, prompt: str, transcript: str, deadline: float, temperature: float = 0.2) -> str:
     """Один запрос к Groq; 429 — подождать, сколько просят (если успеваем). Ключ в тексте ошибок не появляется"""
     body = json.dumps({
         "model": model,
         "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": transcript}],
-        "temperature": 0.2,
+        "temperature": temperature,
         "response_format": {"type": "json_object"},
     }).encode()
     for _ in range(3):
@@ -107,7 +126,8 @@ def _parse(raw: str, a: int, b: int) -> list[dict]:
         except (KeyError, TypeError, ValueError):
             continue
         if a <= first <= last < b:
-            title = " ".join(re.sub(r"[\"«»“”„]", "", str(c.get("title") or "")).split())[:90].strip(" '.")
+            title = clean_hook(c.get("title"))
+            hooks = [h for h in (clean_hook(x) for x in (c.get("hooks") or [])[:3] if isinstance(x, str)) if h]
             try:
                 score = float(c.get("score", 50))
             except (TypeError, ValueError):
@@ -119,7 +139,7 @@ def _parse(raw: str, a: int, b: int) -> list[dict]:
             if quote is not None and not first < quote <= last:  # первая фраза — это хук, а не цитата
                 quote = None
             out.append({"first": first, "last": last, "title": title, "score": max(1.0, min(score, 100.0)),
-                        "quote": quote})
+                        "quote": quote, "hooks": hooks if len(hooks) == 3 else []})
     return out
 
 
@@ -176,6 +196,8 @@ def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: f
             "title": c["title"] or " ".join(sentences[c["first"]]["text"].split()[:8]),
             "score": int(round(max(60.0, min(c["score"], 99.0)))),
             "ai": True,
+            # Три хука на выбор: вопрос, факт, провокация (редактор показывает их под полем хука)
+            **({"hooks": c["hooks"]} if c.get("hooks") else {}),
             # «Кино»: самая сильная фраза клипа — чёрно-белая цитата курсивом (app.annotate кладёт её в план)
             **({"quote": [round(sentences[c["quote"]]["start"], 3), round(sentences[c["quote"]]["end"], 3)]}
                if c.get("quote") is not None and sentences[c["quote"]]["end"] - sentences[c["quote"]]["start"] <= 7
@@ -183,3 +205,29 @@ def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: f
         }
         for k, c in enumerate(picked)
     ]
+
+
+def hook_variants(text: str, budget: float = 25.0) -> list[dict] | None:
+    """Три хука для текста клипа: [{kind, text}] (question, fact, provocation). Нет ключа или нейросеть не ответила — None"""
+    if not _secret() or not text.strip():
+        return None
+    deadline = time.monotonic() + budget
+    for model in MODELS:
+        try:
+            raw = _ask(model, HOOKS_PROMPT, text[:6000], deadline, temperature=0.8)
+        except GroqUnavailable as e:
+            print(f"[hooks] {model}: {e}", flush=True)
+            continue
+        m = re.search(r"\{.*\}", raw, re.S)
+        try:
+            data = json.loads(m.group(0) if m else raw)
+        except (ValueError, AttributeError):
+            continue
+        items = data.get("hooks") if isinstance(data, dict) else None
+        out = []
+        for h in items if isinstance(items, list) else []:
+            if isinstance(h, dict) and h.get("kind") in HOOK_KINDS and clean_hook(h.get("text")):
+                out.append({"kind": h["kind"], "text": clean_hook(h["text"])})
+        if len(out) >= 2:
+            return out[:3]
+    return None
