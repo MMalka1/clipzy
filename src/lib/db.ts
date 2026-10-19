@@ -822,3 +822,15 @@ export async function mailCounts(since: Date): Promise<Record<string, number>> {
     : (localDb().prepare(q.replace("%1", "?")).all(since.toISOString()) as Record<string, unknown>[]);
   return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.kind), Number(r.n)]));
 }
+
+/** Сколько событий каждого вида у человека (для наклеек за достижения). */
+export async function eventCounts(userId: string, names: readonly string[]): Promise<Record<string, number>> {
+  await ensureTables("events", EVENTS);
+  if (!names.length) return {};
+  const marks = names.map((_, i) => (pg ? `$${i + 2}` : "?")).join(", ");
+  const q = `select name, count(*) as n from events where user_id = ${pg ? "$1" : "?"} and name in (${marks}) group by name`;
+  const rows = pg
+    ? (await pg.query(q, [userId, ...names])).rows
+    : (localDb().prepare(q).all(userId, ...names) as Record<string, unknown>[]);
+  return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.name), Number(r.n)]));
+}

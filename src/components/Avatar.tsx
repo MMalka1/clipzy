@@ -106,8 +106,11 @@ function Stripes({ x, y, w, h, n, color }: { x: number; y: number; w: number; h:
 
 /* ——— Персонажи ——— */
 
-/** only — аватарка только для этого плана (например, «Создатель» — только creator) */
-type Def = { id: string; bg: string; art: React.ReactNode; only?: string };
+/** Достижения, за которые открываются наклейки (src/lib/achievements.ts считает их по событиям) */
+export type Award = "first" | "ten" | "friend" | "cinema";
+
+/** only — аватарка только для этого плана (например, «Создатель» — только creator); award — открывается делом */
+type Def = { id: string; bg: string; art: React.ReactNode; only?: string; award?: Award };
 
 /** Четырёхлучевая искра */
 const spark = (x: number, y: number, r: number) =>
@@ -463,22 +466,125 @@ const DEFS: Def[] = [
       </g>
     ),
   },
+  /* ——— Наклейки за достижения (award): открываются делами — src/lib/achievements.ts ——— */
+  {
+    // первый клип: кадр плёнки с единицей
+    id: "award-first",
+    bg: P,
+    award: "first",
+    art: (
+      <>
+        <Ink d={rrect(22, 16, 56, 70, 5)} fill={K} dx={0} dy={0} />
+        {[24, 36, 48, 60, 72].map((y) => (
+          <g key={y}>
+            <path d={rrect(25, y, 5, 6, 1.2)} fill={C} stroke="none" />
+            <path d={rrect(70, y, 5, 6, 1.2)} fill={C} stroke="none" />
+          </g>
+        ))}
+        <path d={rrect(34, 24, 32, 54, 3)} fill={Y} strokeWidth={2.4} />
+        <text x={50} y={53} textAnchor="middle" dominantBaseline="central" fill={K} stroke="none" fontSize={40} fontWeight={900}
+          fontFamily="var(--font-unbounded), var(--font-onest), sans-serif">1</text>
+        <path d={spark(84, 22, 6)} fill={Y} stroke="none" />
+      </>
+    ),
+  },
+  {
+    // десять клипов: катушка плёнки и бирка «10»
+    id: "award-ten",
+    bg: CY,
+    award: "ten",
+    art: (
+      <>
+        <path d="M60 70 C72 80 80 84 92 84" stroke={K} strokeWidth={10} />
+        <path d="M60 70 C72 80 80 84 92 84" stroke={C} strokeWidth={4} strokeDasharray="3 4" />
+        <Ink d={circle(44, 50, 30)} fill={K} dx={0} dy={0} />
+        {[
+          [44, 32],
+          [61.1, 44.4],
+          [54.6, 64.6],
+          [33.4, 64.6],
+          [26.9, 44.4],
+        ].map(([x, y]) => (
+          <circle key={x} cx={x} cy={y} r={6} fill={CY} stroke="none" />
+        ))}
+        <circle cx={44} cy={50} r={5.5} fill={Y} strokeWidth={2.2} />
+        <Solid d={circle(76, 24, 14)} fill={Y} sw={2.6} />
+        <text x={76} y={25} textAnchor="middle" dominantBaseline="central" fill={K} stroke="none" fontSize={14} fontWeight={900}
+          fontFamily="var(--font-unbounded), var(--font-onest), sans-serif">10</text>
+      </>
+    ),
+  },
+  {
+    // приведи друга: два билета, «+1»
+    id: "award-friend",
+    bg: P,
+    award: "friend",
+    art: (
+      <>
+        <g transform="rotate(-14 50 50)">
+          <Ink d={rrect(12, 28, 58, 30, 4)} fill={C} />
+          <path d="M26 30 V56" strokeDasharray="3 3" strokeWidth={2} />
+        </g>
+        <g transform="rotate(10 50 50)">
+          <Ink d={rrect(30, 44, 58, 30, 4)} fill={Y} />
+          <path d="M44 46 V72" strokeDasharray="3 3" strokeWidth={2} />
+          <text x={66} y={59.5} textAnchor="middle" dominantBaseline="central" fill={K} stroke="none" fontSize={17} fontWeight={900}
+            fontFamily="var(--font-unbounded), var(--font-onest), sans-serif">+1</text>
+        </g>
+      </>
+    ),
+  },
+  {
+    // первый ролик в «Кино»: ведёрко попкорна
+    id: "award-cinema",
+    bg: CY,
+    award: "cinema",
+    art: (
+      <>
+        {[
+          [36, 36, 9],
+          [50, 30, 10],
+          [64, 36, 9],
+          [43, 40, 8],
+          [57, 40, 8],
+        ].map(([x, y, r]) => (
+          <Solid key={`${x}-${y}`} d={blob(x, y, r, r * 0.9, x, 3)} fill={x === 50 ? Y : C} sw={2.4} />
+        ))}
+        <Ink d="M26 44 H74 L67 90 H33 Z" fill={C} />
+        <path d="M36.5 44 L40 90 M50 44 V90 M63.5 44 L60 90" stroke={P} strokeWidth={6} />
+        <path d="M26 44 H74 L67 90 H33 Z" />
+        <path d={rrect(38, 58, 24, 12, 3)} fill={Y} strokeWidth={2.2} />
+        <path d={spark(84, 24, 5)} fill={Y} stroke="none" />
+      </>
+    ),
+  },
 ];
 
 const BY_ID = new Map(DEFS.map((d) => [d.id, d]));
 
 /** Аватарки для всех — в порядке показа. */
-export const AVATARS: readonly string[] = DEFS.filter((d) => !d.only).map((d) => d.id);
+export const AVATARS: readonly string[] = DEFS.filter((d) => !d.only && !d.award).map((d) => d.id);
+
+/** Наклейки за достижения — в порядке показа (открытые и закрытые решает профиль по списку достижений) */
+export const AWARD_STICKERS: readonly { id: string; award: Award }[] = DEFS.filter((d) => d.award).map((d) => ({
+  id: d.id,
+  award: d.award!,
+}));
+
+/** За какое достижение наклейка (null — обычная). */
+export const awardOf = (id: string): Award | null => BY_ID.get(id)?.award ?? null;
 
 /** Аватарки, доступные плану: общие + эксклюзивные (у creator — «Создатель» первым). */
 export function avatarsFor(plan?: string | null): string[] {
   return [...DEFS.filter((d) => d.only && d.only === plan).map((d) => d.id), ...AVATARS];
 }
 
-/** Можно ли этому плану поставить аватарку id (эксклюзивные — только своему плану). */
-export function avatarAllowed(id: string, plan?: string | null) {
+/** Можно ли поставить аватарку id: эксклюзивные — только своему плану, за достижения — только открытые. */
+export function avatarAllowed(id: string, plan?: string | null, awards: readonly string[] = []) {
   const d = BY_ID.get(id);
-  return Boolean(d) && (!d!.only || d!.only === plan);
+  if (!d) return false;
+  if (d.award) return awards.includes(d.award);
+  return !d.only || d.only === plan;
 }
 
 export const PRESET_PREFIX = "preset:";

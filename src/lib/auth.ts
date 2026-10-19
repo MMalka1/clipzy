@@ -4,10 +4,11 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, emailOTP } from "better-auth/plugins";
-import { avatarAllowed, parseUserImage } from "@/components/Avatar";
+import { avatarAllowed, awardOf, parseUserImage } from "@/components/Avatar";
 import type { Locale } from "@/i18n/config";
 import authText from "@/i18n/dict/auth";
 import { getLocale } from "@/i18n/server";
+import { achievements } from "./achievements";
 import { INVITE_COOKIE, promoFromCookie, readCookie, sourceFromCookie } from "./attribution";
 import { powCaptcha } from "./captcha";
 import { authDatabase, clientIp, queueGuestMove, recordEvent } from "./db";
@@ -234,7 +235,11 @@ const options = {
             if (!img) return false; // только наклейка preset:<id> или фото по https-ссылке
             // Эксклюзивные наклейки («Создатель») — только своему плану; план берём из сессии, не из запроса
             const plan = (ctx?.context.session?.user as { plan?: string } | undefined)?.plan;
-            if ("preset" in img && !avatarAllowed(img.preset, plan)) return false;
+            // Наклейки за достижения — только открытые (считаем по событиям, src/lib/achievements.ts)
+            if ("preset" in img && awardOf(img.preset)) {
+              const me = ctx?.context.session?.user as { id: string } | undefined;
+              if (!me || !avatarAllowed(img.preset, plan, await achievements(me.id))) return false;
+            } else if ("preset" in img && !avatarAllowed(img.preset, plan)) return false;
           }
           // /update-user пропускает в name что угодно ({ "name": 123 } записалось бы как «123» мимо проверки ниже)
           if (next.name !== undefined && typeof next.name !== "string") return false;

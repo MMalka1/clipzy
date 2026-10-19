@@ -1950,7 +1950,10 @@ export default function Editor() {
           const r = await getRender(id);
           fails = 0;
           setRender(r);
-          if (r.status === "done") trackGoal("export");
+          if (r.status === "done") {
+            trackGoal("export");
+            if (s.look === "cinema") trackGoal("cinema");
+          }
           if (r.status === "queued" || r.status === "rendering") setTimeout(poll, 700);
         } catch (e) {
           if ((e instanceof EngineError && e.status === 404) || ++fails > 60) {
@@ -2066,6 +2069,7 @@ export default function Editor() {
         if (r.status === "done") {
           patch(h.id, { status: "done", progress: 1 });
           trackGoal("export");
+          if (opts.look === "cinema") trackGoal("cinema");
         } else {
           patch(h.id, { status: "error", progress: 0, error: r.error || t.errGeneric });
         }

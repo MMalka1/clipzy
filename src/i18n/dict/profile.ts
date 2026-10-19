@@ -116,8 +116,25 @@ const ru = {
     failed: "Не удалось загрузить лимиты",
     loading: "Загружаем лимиты…",
   },
+  /** Наклейки за достижения — внизу листа наклеек */
+  awards: {
+    title: "За дела",
+    hint: "Открываются сами — за то, что вы делаете в Clipzy",
+    how: (award: string, clips: number, ten: number) =>
+      ({
+        first: "Соберите первый клип",
+        ten: `Соберите ${ten} клипов — уже ${Math.min(clips, ten)}`,
+        friend: "Пригласите друга по ссылке",
+        cinema: "Соберите клип в стиле «Кино»",
+      })[award] ?? "",
+    locked: "закрыта",
+  },
   avatarNames: {
     creator: "Создатель — только для вас",
+    "award-first": "Первый клип",
+    "award-ten": "Десять клипов",
+    "award-friend": "Привёл друга",
+    "award-cinema": "Ролик в «Кино»",
     sunny: "Солнце",
     shades: "В очках",
     beanie: "В шапке",
@@ -241,8 +258,24 @@ const en: typeof ru = {
     failed: "Couldn't load your limits",
     loading: "Loading your limits…",
   },
+  awards: {
+    title: "Earned",
+    hint: "These unlock on their own as you use Clipzy",
+    how: (award: string, clips: number, ten: number) =>
+      ({
+        first: "Make your first clip",
+        ten: `Make ${ten} clips — ${Math.min(clips, ten)} so far`,
+        friend: "Invite a friend with your link",
+        cinema: "Make a clip in the Cinema style",
+      })[award] ?? "",
+    locked: "locked",
+  },
   avatarNames: {
     creator: "Creator — only for you",
+    "award-first": "First clip",
+    "award-ten": "Ten clips",
+    "award-friend": "Brought a friend",
+    "award-cinema": "Cinema clip",
     sunny: "Sunny",
     shades: "Shades",
     beanie: "Beanie",

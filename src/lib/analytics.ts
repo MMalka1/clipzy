@@ -2,7 +2,8 @@
  * Цели воронки: в Яндекс Метрику (если счётчик подключён) и в свою таблицу событий — её показывает /admin.
  * Регистрации и промокоды сервер записывает сам (хук Better Auth), здесь — то, что видно только в браузере.
  */
-export const GOALS = ["upload", "processed", "export", "download", "waitlist", "pricing"] as const;
+// cinema — собран клип в стиле «Кино» (для наклейки за достижение в профиле, src/lib/achievements.ts)
+export const GOALS = ["upload", "processed", "export", "download", "waitlist", "pricing", "cinema"] as const;
 export type Goal = (typeof GOALS)[number];
 
 export const isGoal = (v: unknown): v is Goal => GOALS.includes(v as Goal);

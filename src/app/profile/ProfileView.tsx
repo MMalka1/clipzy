@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Check, Crown, LoaderCircle, LogOut, Film } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Crown, LoaderCircle, Lock, LogOut, Film } from "lucide-react";
 import { NAME_TAKEN, useNameCheck } from "@/components/AuthForm";
-import Avatar, { UserAvatar, avatarsFor, initialOf, parseUserImage, presetImage } from "@/components/Avatar";
+import Avatar, { AWARD_STICKERS, UserAvatar, avatarsFor, initialOf, parseUserImage, presetImage } from "@/components/Avatar";
 import { Note } from "@/components/Hand";
 import LangSwitch from "@/components/LangSwitch";
 import { LogoIcon } from "@/components/Logo";
@@ -119,6 +119,20 @@ function SignedIn({
   // Имя занято другим: ответ сервера при сохранении или подсказка, пока печатают (своё имя — не в счёт)
   const nameTaken =
     nameStatus === "taken" || (nameStatus === "" && takenName !== null && takenName === name && name.trim() !== user.name);
+  // Наклейки за достижения: какие открыты (/api/achievements) и сколько клипов уже собрано
+  const [earned, setEarned] = useState<{ awards: string[]; clips: number; ten: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/achievements", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && d) setEarned(d);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [promo, setPromo] = useState("");
   const [promoStatus, setPromoStatus] = useState<"" | "saving" | "done" | "error">("");
   const [promoText, setPromoText] = useState("");
@@ -453,6 +467,39 @@ function SignedIn({
             >
               <Avatar size={72} initial={initialOf(user.name, user.email)} className="h-full w-full" />
             </button>
+          </div>
+
+          {/* За дела: открытые — как обычные наклейки, закрытые — серые с замком и подсказкой, как открыть */}
+          <h3 className="mt-8 text-base font-bold">{t.awards.title}</h3>
+          <p className="mt-0.5 text-sm text-dim">{t.awards.hint}</p>
+          <div role="radiogroup" aria-label={t.awards.title} className="pf-sheet-grid">
+            {AWARD_STICKERS.map(({ id, award }) => {
+              const name = t.avatarNames[id] ?? id;
+              if (earned?.awards.includes(award)) {
+                const on = pickedPreset === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={name}
+                    title={name}
+                    onClick={() => saveImage(presetImage(id))}
+                    className={`pf-sticker ${on ? "is-on" : ""}`}
+                  >
+                    <Avatar id={id} size={72} className="h-full w-full" />
+                  </button>
+                );
+              }
+              const how = t.awards.how(award, earned?.clips ?? 0, earned?.ten ?? 10);
+              return (
+                <span key={id} role="img" aria-label={`${name} — ${t.awards.locked}: ${how}`} title={how} className="pf-sticker is-locked">
+                  <Avatar id={id} size={72} className="h-full w-full" />
+                  <Lock className="pf-lock" aria-hidden="true" />
+                </span>
+              );
+            })}
           </div>
         </section>
       </div>
