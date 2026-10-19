@@ -645,14 +645,23 @@ export async function inviteCodeFor(userId: string, make: () => string): Promise
 }
 
 /** Кто пригласил по коду: только зарегистрированный (не гость). */
-export async function inviterByCode(code: string): Promise<{ id: string; name: string } | null> {
+export async function inviterByCode(code: string): Promise<{ id: string; name: string; plan: string } | null> {
   await ensureTables("invites", INVITES);
-  const q = `select u.id, u.name from invite_codes c join "user" u on u.id = c.user_id
+  const q = `select u.id, u.name, u.plan from invite_codes c join "user" u on u.id = c.user_id
     where c.code = %1 and coalesce(u."isAnonymous", %2) = %2`;
   const row = pg
     ? (await pg.query(q.replace(/%1/g, "$1").replace(/%2/g, "false"), [code])).rows[0]
     : (localDb().prepare(q.replace(/%1/g, "?").replace(/%2/g, "0")).get(code) as Record<string, unknown> | undefined);
-  return row ? { id: String(row.id), name: String(row.name ?? "") } : null;
+  return row ? { id: String(row.id), name: String(row.name ?? ""), plan: String(row.plan ?? "free") } : null;
+}
+
+/** Хоть раз оплатил тариф (платёж прошёл и не возвращён) — приглашать друзей можно только таким */
+export async function hasPaid(userId: string): Promise<boolean> {
+  await ensureTables("payments", PAYMENTS);
+  const row = pg
+    ? (await pg.query("select 1 from payments where user_id = $1 and status = 'paid' limit 1", [userId])).rows[0]
+    : localDb().prepare("select 1 from payments where user_id = ? and status = 'paid' limit 1").get(userId);
+  return Boolean(row);
 }
 
 /** Записать друга. false — за этого друга уже записано (повторно не награждаем). */
@@ -695,4 +704,121 @@ export async function inviteStats(referrerId: string): Promise<{ friends: number
     ? (await pg.query(q.replace("%1", "$1"), [referrerId])).rows[0]
     : (localDb().prepare(q.replace("%1", "?").replace("when paid then", "when paid = 1 then")).get(referrerId) as Record<string, unknown>);
   return { friends: Number(row?.friends ?? 0), days: Number(row?.days ?? 0) };
+}
+
+/* ——— Письма-напоминания: что кому уже отправили и кто отписался ———
+ * mail_log — одна строка на письмо (кто, какое, к чему: срок плана, день готовых клипов); вставка «занимает»
+ * письмо до отправки, поэтому два запуска рассылки одно и то же не пришлют. mail_optout — отписавшиеся */
+const MAILS = {
+  pg: [
+    `create table if not exists mail_log (user_id text not null, kind text not null, ref text not null default '',
+      sent_at timestamptz not null default now(), primary key (user_id, kind, ref))`,
+    "create table if not exists mail_optout (user_id text primary key, created_at timestamptz not null default now())",
+  ],
+  sqlite: [
+    `create table if not exists mail_log (user_id text not null, kind text not null, ref text not null default '',
+      sent_at text not null, primary key (user_id, kind, ref))`,
+    "create table if not exists mail_optout (user_id text primary key, created_at text not null)",
+  ],
+};
+
+/** Занять письмо: false — такое уже отправлено (или отправляется). */
+export async function claimMail(userId: string, kind: string, ref = ""): Promise<boolean> {
+  await ensureTables("mails", MAILS);
+  if (pg) {
+    const r = await pg.query("insert into mail_log (user_id, kind, ref) values ($1, $2, $3) on conflict do nothing", [userId, kind, ref]);
+    return (r.rowCount ?? 0) > 0;
+  }
+  const r = localDb()
+    .prepare("insert or ignore into mail_log (user_id, kind, ref, sent_at) values (?, ?, ?, ?)")
+    .run(userId, kind, ref, new Date().toISOString());
+  return Number(r.changes) > 0;
+}
+
+/** Письмо не ушло — освобождаем, следующая рассылка попробует снова. */
+export async function releaseMail(userId: string, kind: string, ref = "") {
+  if (pg) await pg.query("delete from mail_log where user_id = $1 and kind = $2 and ref = $3", [userId, kind, ref]);
+  else localDb().prepare("delete from mail_log where user_id = ? and kind = ? and ref = ?").run(userId, kind, ref);
+}
+
+export async function setMailOptOut(userId: string, out: boolean) {
+  await ensureTables("mails", MAILS);
+  if (pg) {
+    if (out) await pg.query("insert into mail_optout (user_id) values ($1) on conflict do nothing", [userId]);
+    else await pg.query("delete from mail_optout where user_id = $1", [userId]);
+    return;
+  }
+  const db = localDb();
+  if (out) db.prepare("insert or ignore into mail_optout (user_id, created_at) values (?, ?)").run(userId, new Date().toISOString());
+  else db.prepare("delete from mail_optout where user_id = ?").run(userId);
+}
+
+export async function mailOptedOut(userId: string): Promise<boolean> {
+  await ensureTables("mails", MAILS);
+  const row = pg
+    ? (await pg.query("select 1 from mail_optout where user_id = $1", [userId])).rows[0]
+    : localDb().prepare("select 1 from mail_optout where user_id = ?").get(userId);
+  return Boolean(row);
+}
+
+export type MailTarget = { id: string; email: string; name: string; plan: string; until: Date | null; at: Date | null };
+
+// Кому вообще можно писать: зарегистрированный, почта подтверждена и настоящая (у Telegram — заглушка .invalid),
+// не отписался. В SQLite флаги — 0/1, в Postgres — boolean
+const REACHABLE = `coalesce(u."isAnonymous", %F) = %F and u."emailVerified" = %T and u.email not like '%.invalid'
+  and not exists (select 1 from mail_optout o where o.user_id = u.id)`;
+const sqlFor = (q: string) =>
+  pg ? q.replace(/%F/g, "false").replace(/%T/g, "true") : q.replace(/%F/g, "0").replace(/%T/g, "1");
+
+const asTarget = (x: Record<string, unknown>): MailTarget => ({
+  id: String(x.id),
+  email: String(x.email),
+  name: String(x.name ?? ""),
+  plan: String(x.plan ?? "free"),
+  until: x.planUntil ? new Date(x.planUntil as string | Date) : null,
+  at: x.at ? new Date(x.at as string | Date) : null,
+});
+
+/** Платный план со сроком, который кончается между from и to (и письма про этот срок ещё не было). */
+export async function plansEndingBetween(from: Date, to: Date, limit: number): Promise<MailTarget[]> {
+  await ensureTables("mails", MAILS);
+  const q = sqlFor(`select u.id, u.email, u.name, u.plan, u."planUntil" from "user" u
+    where u.plan in ('pro', 'studio') and u."planUntil" > %1 and u."planUntil" <= %2 and ${REACHABLE}
+    order by u."planUntil" limit ${Math.floor(limit)}`);
+  if (pg) return (await pg.query(q.replace("%1", "$1").replace("%2", "$2"), [from, to])).rows.map(asTarget);
+  return (localDb().prepare(q.replace("%1", "?").replace("%2", "?")).all(from.toISOString(), to.toISOString()) as Record<string, unknown>[]).map(
+    asTarget,
+  );
+}
+
+/**
+ * Видео обработано между from и to, а после этого человек ничего не скачал и не экспортировал;
+ * письма «клипы ждут» за последние 7 дней не было. at — когда видео обработано (последнее такое)
+ */
+export async function clipsWaiting(from: Date, to: Date, limit: number): Promise<MailTarget[]> {
+  await ensureTables("events", EVENTS);
+  await ensureTables("mails", MAILS);
+  const q = sqlFor(`select u.id, u.email, u.name, u.plan, u."planUntil", max(e.created_at) as at
+    from events e join "user" u on u.id = e.user_id
+    where e.name = 'processed' and e.created_at > %1 and e.created_at <= %2 and ${REACHABLE}
+      and not exists (select 1 from events d where d.user_id = e.user_id and d.name in ('download', 'export') and d.created_at > e.created_at)
+      and not exists (select 1 from mail_log m where m.user_id = u.id and m.kind = 'clips' and m.sent_at > %3)
+    group by u.id, u.email, u.name, u.plan, u."planUntil" limit ${Math.floor(limit)}`);
+  const week = new Date(Date.now() - 7 * 86400_000);
+  if (pg) return (await pg.query(q.replace("%1", "$1").replace("%2", "$2").replace("%3", "$3"), [from, to, week])).rows.map(asTarget);
+  return (
+    localDb()
+      .prepare(q.replace("%1", "?").replace("%2", "?").replace("%3", "?"))
+      .all(from.toISOString(), to.toISOString(), week.toISOString()) as Record<string, unknown>[]
+  ).map(asTarget);
+}
+
+/** Для /admin: сколько каких писем ушло с момента since. */
+export async function mailCounts(since: Date): Promise<Record<string, number>> {
+  await ensureTables("mails", MAILS);
+  const q = "select kind, count(*) as n from mail_log where sent_at > %1 group by kind";
+  const rows = pg
+    ? (await pg.query(q.replace("%1", "$1"), [since])).rows
+    : (localDb().prepare(q.replace("%1", "?")).all(since.toISOString()) as Record<string, unknown>[]);
+  return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.kind), Number(r.n)]));
 }

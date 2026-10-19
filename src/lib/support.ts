@@ -11,4 +11,4 @@ export const SUPPORT = {
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://clipzy-red.vercel.app").replace(/\/+$/, "");
 
 /** Дата текущей редакции документов (политика, соглашение). */
-export const LEGAL_DATE = "18 октября 2026 г.";
+export const LEGAL_DATE = "19 октября 2026 г.";

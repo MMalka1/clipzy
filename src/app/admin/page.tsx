@@ -9,8 +9,9 @@ import landing from "@/i18n/dict/landing";
 import { getLocale } from "@/i18n/server";
 import { normalizeCode } from "@/lib/attribution";
 import { auth, authReady } from "@/lib/auth";
-import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPayments, listPromoCodes } from "@/lib/db";
+import { type FunnelRow, type PromoCode, createPromoCode, endPromoCode, funnel, listPayments, listPromoCodes, mailCounts } from "@/lib/db";
 import { codesOn, sendMail } from "@/lib/mail";
+import { runReminders } from "@/lib/notify";
 import { getCosts, parseCosts, revenueStats, saveCosts } from "@/lib/revenue";
 import { SITE_URL } from "@/lib/support";
 import CopyLink from "./CopyLink";
@@ -132,19 +133,28 @@ async function testMail(formData: FormData) {
   redirect("/admin?mail=ok#mail");
 }
 
+/** Разослать напоминания сейчас, не дожидаясь ежедневного запуска (каждое письмо всё равно уходит один раз) */
+async function runRemindersAction() {
+  "use server";
+  await requireCreator();
+  const r = await runReminders();
+  redirect(`/admin?reminders=${r.expiry}-${r.clips}#mail`);
+}
+
 /** Деньги, статистика рекламы и промокоды — только для создателя сервиса. Остальным страница «не найдена». */
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const me = await requireCreator();
   const locale = await getLocale();
   const t = growth[locale].admin;
   const params = await searchParams;
-  const [week, month, codes, payments, money, costs] = await Promise.all([
+  const [week, month, codes, payments, money, costs, mails] = await Promise.all([
     funnel(daysAgo(7)),
     funnel(daysAgo(30)),
     listPromoCodes(),
     listPayments(50),
     revenueStats(),
     getCosts(),
+    mailCounts(daysAgo(7)),
   ]);
   const date = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium", timeZone: "Europe/Moscow" });
   const dateTime = new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
@@ -159,6 +169,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const costsNotice = typeof params.costs === "string" ? params.costs : undefined;
   const mailState = params.mail === "ok" || params.mail === "fail" || params.mail === "bad" ? params.mail : null;
   const mailWhy = typeof params.why === "string" ? params.why.slice(0, 200) : "";
+  const ran = typeof params.reminders === "string" ? params.reminders.match(/^(\d+)-(\d+)$/) : null;
   const field = "h-10 w-full rounded-lg border border-line-strong bg-ink px-3 text-[15px] outline-none focus:border-dim";
 
   return (
@@ -366,6 +377,17 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           {mailState && (
             <p role="status" className={`mt-3 max-w-2xl text-sm ${mailState === "ok" ? "text-fg" : "text-rec"}`}>
               {mailState === "ok" ? t.mail.ok : mailState === "bad" ? t.mail.bad : t.mail.fail(mailWhy)}
+            </p>
+          )}
+          <p className="mt-6 max-w-2xl text-sm text-dim">{t.mail.sent(mails)}</p>
+          <form action={runRemindersAction} className="mt-3">
+            <button className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm transition-colors hover:bg-raised">
+              {t.mail.run}
+            </button>
+          </form>
+          {ran && (
+            <p role="status" className="mt-3 text-sm">
+              {t.mail.ran(Number(ran[1]), Number(ran[2]))}
             </p>
           )}
         </section>

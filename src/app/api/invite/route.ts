@@ -7,7 +7,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * ?code=… — для баннера: чей это код (имя пригласившего), лимит — чтобы коды не перебирали.
- * Без кода — своя ссылка и счётчики для профиля (только зарегистрированным).
+ * Без кода — для профиля: можно ли приглашать (только после оплаты), своя ссылка, использована ли.
  */
 export async function GET(request: Request) {
   const h = await headers();
@@ -19,10 +19,10 @@ export async function GET(request: Request) {
   }
   await authReady();
   const session = await auth.api.getSession({ headers: h });
-  const user = session?.user as { id: string; isAnonymous?: boolean | null } | undefined;
+  const user = session?.user as { id: string; isAnonymous?: boolean | null; plan?: string } | undefined;
   if (!user || user.isAnonymous) return Response.json({ error: "anon" }, { status: 401, headers: NO_STORE });
   try {
-    return Response.json(await myInvite(user.id), { headers: NO_STORE });
+    return Response.json(await myInvite(user.id, user.plan), { headers: NO_STORE });
   } catch (e) {
     console.error("[invite] ссылка не выдана:", e instanceof Error ? e.message : e);
     return Response.json({ error: "failed" }, { status: 500, headers: NO_STORE });

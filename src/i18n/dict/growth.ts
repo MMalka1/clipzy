@@ -107,6 +107,10 @@ const ru = {
       ok: "Письмо ушло. Проверьте ящик (и папку «Спам») — если оно там, почта работает.",
       bad: "Нужен адрес почты.",
       fail: (why: string) => `Письмо не ушло${why ? `: ${why}` : ""}.`,
+      sent: (c: Record<string, number>) =>
+        `Напоминания за 7 дней: приветствий — ${c.welcome ?? 0}, «план заканчивается» — ${c.expiry ?? 0}, «клипы ждут» — ${c.clips ?? 0}. Рассылка — каждый день в 12:00 по Москве.`,
+      run: "Разослать напоминания сейчас",
+      ran: (expiry: number, clips: number) => `Готово: «план заканчивается» — ${expiry}, «клипы ждут» — ${clips}.`,
     },
     metaTitle: "Статистика — Clipzy",
     title: "Статистика",
@@ -354,6 +358,10 @@ const en: typeof ru = {
       ok: "Sent. Check the inbox (and Spam) — if it's there, email works.",
       bad: "Enter an email address.",
       fail: (why: string) => `The email wasn't sent${why ? `: ${why}` : ""}.`,
+      sent: (c: Record<string, number>) =>
+        `Reminders in 7 days: welcome — ${c.welcome ?? 0}, "plan ends" — ${c.expiry ?? 0}, "clips waiting" — ${c.clips ?? 0}. Sent daily at 12:00 Moscow time.`,
+      run: "Send reminders now",
+      ran: (expiry: number, clips: number) => `Done: "plan ends" — ${expiry}, "clips waiting" — ${clips}.`,
     },
     metaTitle: "Stats — Clipzy",
     title: "Stats",

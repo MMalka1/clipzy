@@ -33,6 +33,9 @@ export type MailExtra = {
   /** Строка, которую почта показывает в списке писем рядом с темой */
   preheader?: string;
   locale?: Locale;
+  /** Отписка у писем-напоминаний: page — ссылка в подвале (страница с кнопкой), post — отписка в один клик
+   *  из самой почты (заголовки List-Unsubscribe, RFC 8058) */
+  unsubscribe?: { page: string; post: string };
 };
 
 /** Отправка писем. Пока SMTP не настроен — письмо печатается в консоль сервера (удобно для разработки). */
@@ -58,7 +61,11 @@ export async function sendMail(to: string, subject: string, text: string, extra:
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
   });
   const plain = [extra.title, text, code, link, note].filter(Boolean).join("\n\n");
-  await transport.sendMail({ from: process.env.MAIL_FROM, to, subject, text: plain, html: renderMail(subject, text, extra) });
+  // Отписка в один клик из самой почты (кнопка у Gmail, Яндекса, Mail.ru) — POST на эту же ссылку
+  const headers = extra.unsubscribe
+    ? { "List-Unsubscribe": `<${extra.unsubscribe.post}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+    : undefined;
+  await transport.sendMail({ from: process.env.MAIL_FROM, to, subject, text: plain, html: renderMail(subject, text, extra), headers });
 }
 
 /** Адрес сайта для логотипа и ссылки в подвале; без него логотип — текстом */
@@ -89,7 +96,7 @@ const MONO = "'SFMono-Regular',Menlo,Consolas,'Liberation Mono','Courier New',mo
  * выделяется двойным нажатием и вставляется целиком
  */
 export function renderMail(subject: string, text: string, extra: MailExtra = {}) {
-  const { title, link, button, code, note, preheader, locale = "ru" } = extra;
+  const { title, link, button, code, note, preheader, unsubscribe, locale = "ru" } = extra;
   const t = authText[locale].mail;
   const site = siteUrl();
   const logo = site
@@ -157,6 +164,7 @@ ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;c
   <tr><td style="padding:22px 8px 0;font:400 13px/1.6 ${SANS};color:${C.faint};text-align:center">
     ${escapeHtml(t.footerAbout)}${site ? `<br><a href="${site}" style="color:${C.dim};text-decoration:underline">${escapeHtml(site.replace(/^https?:\/\//, ""))}</a>` : ""}
     <br><span style="font-size:12px">${escapeHtml(t.footerAuto)}</span>
+    ${unsubscribe ? `<br><a href="${unsubscribe.page}" style="font-size:12px;color:${C.faint};text-decoration:underline">${escapeHtml(t.unsubscribe)}</a>` : ""}
   </td></tr>
   </table>
 </td></tr>

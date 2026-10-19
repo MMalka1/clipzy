@@ -17,6 +17,7 @@ import { loginCode } from "./login-code";
 import { NAME_TAKEN, cleanName, freeName, nameCheck, nameKey, nameTaken } from "./names";
 import { moveProjectStates } from "./project-state";
 import { redeemInvite } from "./invite";
+import { welcomeLater } from "./notify";
 import { redeemPromo } from "./promo";
 import { telegramAuth } from "./telegram-auth";
 
@@ -126,6 +127,19 @@ const options = {
   emailVerification: {
     sendOnSignUp: codes,
     autoSignInAfterVerification: true,
+    // Почта подтверждена кодом — приветственное письмо (один раз, см. notify.ts) и день Pro за приглашение друга:
+    // по приглашению награждаем только подтверждённую почту, иначе бонус собирали бы на выдуманные адреса
+    afterEmailVerification: async (user, request) => {
+      welcomeLater(user, await locale());
+      const invite = readCookie(request?.headers.get("cookie"), INVITE_COOKIE);
+      if (!invite) return;
+      try {
+        const r = await redeemInvite(user as typeof user & { isAnonymous?: boolean | null }, invite, request ? clientIp(request.headers) : undefined);
+        if (r !== "ok") console.info(`[auth] приглашение после подтверждения почты не засчитано: ${r}`);
+      } catch (e) {
+        console.error("[auth] приглашение не засчитано:", e instanceof Error ? e.message : e);
+      }
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
@@ -197,8 +211,12 @@ const options = {
               const r = await redeemPromo({ ...u, planUntil: null }, code, ip);
               if (!r.ok) console.info(`[auth] промокод ${code} при регистрации не включён: ${r.error}`);
             }
-            // Пришёл по ссылке друга (/i/<код>): обоим по дню Pro — после промокода, чтобы день лёг сверху
-            const invite = u.isAnonymous ? null : readCookie(ctx?.getHeader("cookie"), INVITE_COOKIE);
+            // Почта уже подтверждена (вход через Google) — приветствие сразу; по почте — после кода (afterEmailVerification)
+            if (!u.isAnonymous && (u as { emailVerified?: boolean }).emailVerified) welcomeLater(u, await locale());
+            // Пришёл по ссылке друга (/i/<код>): обоим по дню Pro — после промокода, чтобы день лёг сверху.
+            // Только с подтверждённой почтой (Google) или когда коды выключены; по почте с кодом — afterEmailVerification
+            const verified = Boolean((u as { emailVerified?: boolean }).emailVerified) || !codes;
+            const invite = u.isAnonymous || !verified ? null : readCookie(ctx?.getHeader("cookie"), INVITE_COOKIE);
             if (invite) {
               const r = await redeemInvite(u, invite, ip);
               if (r !== "ok") console.info(`[auth] приглашение при регистрации не засчитано: ${r}`);

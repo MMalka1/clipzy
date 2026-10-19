@@ -42,18 +42,18 @@ const ru = {
     title: "Приведи друга",
     stubPro: "день Pro",
     lead: (days: number) =>
-      `Отправьте другу свою ссылку. Зарегистрируется по ней — у вас обоих ${days === 1 ? "день" : `${days} ${ruPlural(days, "день", "дня", "дней")}`} Pro. У кого уже Pro или Studio — день к сроку.`,
+      `Отправьте ссылку одному другу. Зарегистрируется по ней — у вас обоих ${days === 1 ? "день" : `${days} ${ruPlural(days, "день", "дня", "дней")}`} Pro: у вас — к сроку тарифа. Пригласить можно одного друга.`,
+    locked: "Пригласить друга можно после покупки Pro или Studio: по вашей ссылке он получит день Pro, а вы — день к своему сроку.",
+    buy: "Выбрать тариф",
+    usedTitle: "Друг уже пришёл",
+    usedText: "По вашей ссылке зарегистрировался друг — день Pro начислен вам обоим. Приглашение было одно, спасибо!",
     link: "Ваша ссылка",
     copy: "Скопировать",
     copied: "Скопировано",
     share: "Отправить в Telegram",
     shareText: "Режу эфиры и подкасты на рилсы в Clipzy — по моей ссылке день Pro в подарок",
-    stats: (friends: number, days: number) =>
-      friends
-        ? `Пришло ${friends} ${ruPlural(friends, "друг", "друга", "друзей")} · вам начислено ${days} ${ruPlural(days, "день", "дня", "дней")} Pro`
-        : "Пока никто не пришёл — ссылка ждёт",
-    limit: (n: number) => `Не больше ${n} дней за месяц — так приглашения не накручивают`,
     note: "оторвите другу",
+    usedNote: "оторван!",
     failed: "Не получилось загрузить ссылку. Обновите страницу.",
   },
   language: "Язык сайта",
@@ -170,18 +170,18 @@ const en: typeof ru = {
     title: "Invite a friend",
     stubPro: "day of Pro",
     lead: (days: number) =>
-      `Send a friend your link. When they sign up with it, you both get ${days === 1 ? "a day" : `${days} days`} of Pro. Already on Pro or Studio? The day is added to your term.`,
+      `Send the link to one friend. When they sign up with it, you both get ${days === 1 ? "a day" : `${days} days`} of Pro — yours is added to your term. You can invite one friend.`,
+    locked: "You can invite a friend after buying Pro or Studio: with your link they get a day of Pro, and you get a day added to your term.",
+    buy: "Choose a plan",
+    usedTitle: "Your friend has joined",
+    usedText: "A friend signed up with your link — you both got a day of Pro. That was your one invite, thank you!",
     link: "Your link",
     copy: "Copy",
     copied: "Copied",
     share: "Send via Telegram",
     shareText: "I cut streams and podcasts into reels with Clipzy — sign up with my link and get a day of Pro",
-    stats: (friends: number, days: number) =>
-      friends
-        ? `${friends} ${friends === 1 ? "friend" : "friends"} joined · you got ${days} ${days === 1 ? "day" : "days"} of Pro`
-        : "Nobody has joined yet — your link is waiting",
-    limit: (n: number) => `Up to ${n} days a month, so invites can't be gamed`,
     note: "tear off for a friend",
+    usedNote: "torn off!",
     failed: "Couldn't load your link. Refresh the page.",
   },
   language: "Site language",

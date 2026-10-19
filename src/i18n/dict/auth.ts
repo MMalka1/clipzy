@@ -106,6 +106,7 @@ const ru = {
     stubSmall: "Контроль · 9:16",
     footerAbout: "Clipzy — нарезаем длинные видео на вертикальные ролики.",
     footerAuto: "Письмо отправлено автоматически — отвечать на него не нужно.",
+    unsubscribe: "Отписаться от напоминаний",
   },
   errors: {
     INVALID_EMAIL_OR_PASSWORD: "Неверная почта или пароль",
@@ -229,6 +230,7 @@ const en: typeof ru = {
     stubSmall: "Checkpoint · 9:16",
     footerAbout: "Clipzy turns long videos into vertical clips.",
     footerAuto: "This email was sent automatically — no need to reply.",
+    unsubscribe: "Unsubscribe from reminders",
   },
   errors: {
     INVALID_EMAIL_OR_PASSWORD: "Wrong email or password",

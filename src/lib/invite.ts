@@ -1,34 +1,43 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import { normalizeInvite } from "./attribution";
-import { addInviteReward, changePlan, hit, inviteCodeFor, inviteStats, inviterByCode, markInvitePaid, paidInvitesSince, recordEvent } from "./db";
+import { addInviteReward, changePlan, hasPaid, hit, inviteCodeFor, inviteStats, inviterByCode, markInvitePaid, recordEvent } from "./db";
 import type { PlanTerm } from "./db";
 
 /**
- * «Приведи друга»: у каждого зарегистрированного — личная ссылка /i/<код>. Друг зарегистрировался по ней —
- * обоим день Pro (у кого уже Pro или Studio — день к сроку). Почта при регистрации не подтверждается,
- * поэтому от накрутки фейковыми аккаунтами: с одного адреса — не больше INVITES_PER_IP за сутки,
- * пригласившему — не больше FRIENDS_PER_MONTH дней за 30 дней (друг свой день получает и сверх лимита).
+ * «Приведи друга»: приглашать может только тот, кто хоть раз оплатил Pro или Studio (и создатель сервиса), —
+ * и только ОДНОГО друга (так решил владелец 2026-10-19). Личная ссылка /i/<код> — в профиле. Друг
+ * зарегистрировался по ней — обоим день Pro (у кого уже Pro или Studio — день к сроку). После этого ссылка
+ * больше не работает. От регистраций пачкой с одного адреса — не больше INVITES_PER_IP в сутки
  */
 export const BONUS_DAYS = 1;
-export const FRIENDS_PER_MONTH = 10;
+export const MAX_FRIENDS = 1;
 const INVITES_PER_IP = 2;
 const DAY = 86400_000;
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 const makeCode = () => Array.from({ length: 7 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
-/** Код и счётчики для профиля. */
-export async function myInvite(userId: string) {
-  const [code, stats] = await Promise.all([inviteCodeFor(userId, makeCode), inviteStats(userId)]);
-  return { code, ...stats, perMonth: FRIENDS_PER_MONTH, bonus: BONUS_DAYS };
+/** Может ли человек приглашать: оплатил тариф хоть раз или он создатель. */
+export async function canInvite(userId: string, plan: string | null | undefined) {
+  return plan === "creator" || (await hasPaid(userId));
 }
 
-/** Для баннера: чей это код (имя пригласившего) или null. */
+/** Для профиля: можно ли приглашать, ссылка (только если можно) и использовано ли приглашение. */
+export async function myInvite(userId: string, plan: string | null | undefined) {
+  const stats = await inviteStats(userId);
+  const base = { ...stats, max: MAX_FRIENDS, bonus: BONUS_DAYS, used: stats.friends >= MAX_FRIENDS };
+  if (!(await canInvite(userId, plan))) return { ...base, allowed: false, code: null };
+  return { ...base, allowed: true, code: base.used ? null : await inviteCodeFor(userId, makeCode) };
+}
+
+/** Для баннера: чей это код (имя пригласившего) — если приглашение ещё действует. */
 export async function inviteInfo(raw: unknown): Promise<{ name: string } | null> {
   const code = normalizeInvite(raw);
   const who = code ? await inviterByCode(code) : null;
-  return who ? { name: who.name } : null;
+  if (!who || !(await canInvite(who.id, who.plan))) return null;
+  if ((await inviteStats(who.id)).friends >= MAX_FRIENDS) return null;
+  return { name: who.name };
 }
 
 /**
@@ -43,9 +52,9 @@ export function bonusTerm(cur: PlanTerm, days = BONUS_DAYS, now = Date.now()): P
   return { plan: "pro", until: new Date(now + days * DAY) };
 }
 
-export type InviteResult = "ok" | "unknown" | "self" | "anon" | "tooMany" | "already";
+export type InviteResult = "ok" | "unknown" | "self" | "anon" | "notPaid" | "used" | "tooMany" | "already";
 
-/** Новый аккаунт пришёл по приглашению: дни ему и (в пределах лимита) пригласившему. */
+/** Новый аккаунт пришёл по приглашению: по дню обоим, если приглашение ещё действует. */
 export async function redeemInvite(
   friend: { id: string; isAnonymous?: boolean | null; source?: string | null },
   raw: unknown,
@@ -56,15 +65,16 @@ export async function redeemInvite(
   const inviter = code ? await inviterByCode(code) : null;
   if (!inviter) return "unknown";
   if (inviter.id === friend.id) return "self";
+  if (!(await canInvite(inviter.id, inviter.plan))) return "notPaid";
+  if ((await inviteStats(inviter.id)).friends >= MAX_FRIENDS) return "used";
   if (ip && !(await hit(`invite:ip:${ip}`, INVITES_PER_IP, 86400))) return "tooMany";
   if (!(await addInviteReward(friend.id, inviter.id))) return "already";
+  // Два друга одновременно: строку записали оба — второму ничего (проверяем ещё раз уже после записи)
+  if ((await inviteStats(inviter.id)).friends > MAX_FRIENDS) return "used";
 
   await changePlan(friend.id, (cur) => bonusTerm(cur));
-  const paid = await paidInvitesSince(inviter.id, new Date(Date.now() - 30 * DAY));
-  if (paid < FRIENDS_PER_MONTH) {
-    await changePlan(inviter.id, (cur) => bonusTerm(cur));
-    await markInvitePaid(friend.id);
-  }
+  await changePlan(inviter.id, (cur) => bonusTerm(cur));
+  await markInvitePaid(friend.id);
   await recordEvent("invite", friend.id, friend.source ?? null).catch((e) => console.error("[invite] событие не записано:", e));
   return "ok";
 }
