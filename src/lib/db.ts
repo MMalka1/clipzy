@@ -823,14 +823,14 @@ export async function mailCounts(since: Date): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.kind), Number(r.n)]));
 }
 
-/** Сколько событий каждого вида у человека (для наклеек за достижения). */
-export async function eventCounts(userId: string, names: readonly string[]): Promise<Record<string, number>> {
+/** Сколько событий каждого вида у человека (для наклеек за достижения; since — с этого момента, для итогов месяца). */
+export async function eventCounts(userId: string, names: readonly string[], since?: Date): Promise<Record<string, number>> {
   await ensureTables("events", EVENTS);
   if (!names.length) return {};
   const marks = names.map((_, i) => (pg ? `$${i + 2}` : "?")).join(", ");
-  const q = `select name, count(*) as n from events where user_id = ${pg ? "$1" : "?"} and name in (${marks}) group by name`;
-  const rows = pg
-    ? (await pg.query(q, [userId, ...names])).rows
-    : (localDb().prepare(q).all(userId, ...names) as Record<string, unknown>[]);
+  const after = since ? ` and created_at > ${pg ? `$${names.length + 2}` : "?"}` : "";
+  const q = `select name, count(*) as n from events where user_id = ${pg ? "$1" : "?"} and name in (${marks})${after} group by name`;
+  const args = since ? [userId, ...names, pg ? since : since.toISOString()] : [userId, ...names];
+  const rows = pg ? (await pg.query(q, args)).rows : (localDb().prepare(q).all(...(args as string[])) as Record<string, unknown>[]);
   return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.name), Number(r.n)]));
 }

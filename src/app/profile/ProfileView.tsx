@@ -16,6 +16,7 @@ import { authClient } from "@/lib/auth-client";
 import { effectivePlan } from "@/lib/plan";
 import type { UsageSummary } from "@/lib/usage";
 import InviteCard from "./InviteCard";
+import MonthRecap from "./MonthRecap";
 import PlanLimits from "./PlanLimits";
 
 type SessionUser = {
@@ -348,6 +349,9 @@ function SignedIn({
 
           {/* Приведи друга: личная ссылка, за друга — день Pro обоим */}
           <InviteCard />
+
+          {/* Итоги месяца: карточка для сторис */}
+          <MonthRecap />
 
           {/* Данные аккаунта */}
           <section aria-labelledby="account-title" className="rounded-sm bg-panel px-6 py-7 shadow-[0_20px_50px_-34px_rgba(60,40,10,0.5)]">
