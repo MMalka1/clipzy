@@ -681,9 +681,25 @@ export function retarget(p: number, frac0: number, frac1: number) {
   return Math.min(Math.max((center - lo1) / (1 - 2 * lo1), 0), 1);
 }
 
-/** Окно исходника вокруг участника под окно «экрана пополам» с пропорцией aspect (face_track.panel_rect). */
-export function panelRect(person: { x: number; y: number; size: number }, sw: number, sh: number, aspect: number): Panel {
-  const cw = Math.min(Math.max(person.size * sw * 3.4, sw * 0.28), sw, sh * aspect);
+type Person = { x: number; y: number; size: number };
+// «Пополам»: окно — не уже SPLIT_MIN_FACES лиц участника, лицо второго в окно не попадает (face_track.py)
+const SPLIT_MIN_FACES = 1.8;
+const SPLIT_OTHER = 0.6;
+
+/** Двое достаточно далеко друг от друга, чтобы «пополам» показать каждого отдельно (face_track.split_apart). */
+export function splitApart(a: Person, b: Person, sw: number) {
+  const dx = Math.abs(a.x - b.x) * sw;
+  return ([[a, b], [b, a]] as const).every(([p, o]) => 2 * (dx - o.size * sw * SPLIT_OTHER) >= p.size * sw * SPLIT_MIN_FACES);
+}
+
+/** Окно исходника вокруг участника под окно «экрана пополам» с пропорцией aspect (face_track.panel_rect).
+ *  other — второй участник: окно сужаем, чтобы его лицо не попало в кадр */
+export function panelRect(person: Person, sw: number, sh: number, aspect: number, other?: Person): Panel {
+  let cw = Math.min(Math.max(person.size * sw * 3.4, sw * 0.28), sw, sh * aspect);
+  if (other) {
+    const gap = Math.abs(person.x - other.x) * sw - other.size * sw * SPLIT_OTHER;
+    cw = Math.min(cw, Math.max(2 * gap, person.size * sw * SPLIT_MIN_FACES));
+  }
   const ch = cw / aspect;
   const x0 = Math.min(Math.max(person.x * sw - cw / 2, 0), sw - cw);
   const y0 = Math.min(Math.max(person.y * sh - ch * 0.52, 0), sh - ch);

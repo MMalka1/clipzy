@@ -103,6 +103,7 @@ import {
   trackAt,
   CANVAS,
   panelRect,
+  splitApart,
   retarget,
   trackFrac,
   translateJob,
@@ -781,15 +782,19 @@ export default function Editor() {
     const sel = saved?.selected;
     setSelected(sel != null && (sel === "all" || hl.some((h) => h.id === sel)) ? sel : hl.length ? hl[0].id : "all");
     if (j.peaks?.length) setPeaks(j.peaks);
-    // В кадре двое — сразу «экран пополам» (субтитры на стыке); один — обычный кадр. Переключается в «Кадре»
-    const pair = (j.speakers?.length ?? 0) >= 2;
-    if (saved) setS(restoreSettings(saved.settings));
-    else
+    // В кадре двое и стоят не вплотную — сразу «экран пополам» (субтитры на стыке); иначе — обычный кадр.
+    // Сохранённый «пополам», который тут невозможен (двое слишком близко), — тоже обычный кадр, субтитры — на место
+    const pair = Boolean(j.speakers && j.speakers.length >= 2 && splitApart(j.speakers[0], j.speakers[1], j.width ?? 1920));
+    const plainY = (aspect: Aspect) => (aspect === "16:9" ? 84 : aspect === "1:1" ? 78 : 68);
+    if (saved) {
+      const r = restoreSettings(saved.settings);
+      setS(r.layout === "split" && !pair ? { ...r, layout: "single", captionY: r.captionY === 50 ? plainY(r.aspect) : r.captionY } : r);
+    } else
       setS((prev) =>
       pair
         ? { ...prev, layout: "split", captionY: prev.aspect === "16:9" ? 84 : 50 }
         : prev.layout === "split"
-          ? { ...prev, layout: "single", captionY: prev.aspect === "16:9" ? 84 : prev.aspect === "1:1" ? 78 : 68 }
+          ? { ...prev, layout: "single", captionY: plainY(prev.aspect) }
           : prev,
     );
     setStage("editor");
@@ -1227,17 +1232,18 @@ export default function Editor() {
   const zoom = s.zoom ? zoomAt(outNow, outPlan.shots, outPlan.accents) : 1;
   // Точка, вокруг которой превью увеличивает кадр (transform-origin): лицо встаёт туда же, что и в рилсе
   const focus = `${zoomOrigin(aim.fx, aim.gx, zoom) * 100}% ${zoomOrigin(aim.fy, aim.gy, zoom) * 100}%`;
-  // «Экран пополам» — только если движок нашёл двоих участников
+  // «Экран пополам» — только если движок нашёл двоих участников и они стоят не вплотную (splitApart, как в движке)
   const speakers = job?.speakers;
+  const canSplit = Boolean(speakers && speakers.length >= 2 && splitApart(speakers[0], speakers[1], job?.width ?? 1920));
   // Окна участников — как split_panels в движке: в 16:9 рядом (половина ширины), иначе друг над другом
   const split = useMemo<[Panel, Panel] | null>(() => {
-    if (s.layout !== "split" || !speakers || speakers.length < 2) return null;
+    if (s.layout !== "split" || !canSplit || !speakers) return null;
     const sw = job?.width ?? 1920;
     const sh = job?.height ?? 1080;
     const side = canvas.w > canvas.h;
     const aspect = side ? canvas.w / 2 / canvas.h : canvas.w / (canvas.h / 2);
-    return [panelRect(speakers[0], sw, sh, aspect), panelRect(speakers[1], sw, sh, aspect)];
-  }, [s.layout, speakers, canvas, job?.width, job?.height]);
+    return [panelRect(speakers[0], sw, sh, aspect, speakers[1]), panelRect(speakers[1], sw, sh, aspect, speakers[0])];
+  }, [s.layout, canSplit, speakers, canvas, job?.width, job?.height]);
   // «Кино»: вставки B-roll на словах по теме и стоп-кадр на цитате (время клипа) — как broll.py в движке.
   // Стоп-кадр — не в «пополам»
   const cinemaBr = useMemo(
@@ -3090,7 +3096,7 @@ export default function Editor() {
             hook={hookText}
             onHook={(v) => setHooks((h) => ({ ...h, [hookKey]: v }))}
             hasFace={faceX != null}
-            speakers={job?.speakers?.length ?? 0}
+            speakers={canSplit ? (job?.speakers?.length ?? 0) : 0}
             speakerMode={job?.track?.mode === "speaker"}
             sourceAspect={job?.width && job?.height ? job.width / job.height : 16 / 9}
             langs={job?.speech === "no_speech" || job?.speech === "no_audio" ? [] : langOptions}

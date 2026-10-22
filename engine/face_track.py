@@ -262,10 +262,27 @@ def together_windows(frames: list, people: list[dict], cuts: list | None, min_le
     return [w for w in out if w[1] - w[0] >= min_len]
 
 
-def panel_rect(person: dict, sw: int, sh: int, aspect: float) -> dict:
+# «Пополам»: окно вокруг участника — не уже SPLIT_MIN_FACES его лиц, и в него не попадает лицо второго
+# (край окна — не ближе SPLIT_OTHER его лица от центра второго). Не выходит — двое стоят слишком близко,
+# «пополам» показал бы обоих в обеих половинах: тогда обычный кадр, где они и так оба видны
+SPLIT_MIN_FACES = 1.8
+SPLIT_OTHER = 0.6
+
+
+def split_apart(a: dict, b: dict, sw: int) -> bool:
+    """Двое достаточно далеко друг от друга, чтобы «пополам» показать каждого отдельно. Та же проверка — splitApart() в engine.ts"""
+    dx = abs(a["x"] - b["x"]) * sw
+    return all(2 * (dx - o["size"] * sw * SPLIT_OTHER) >= p["size"] * sw * SPLIT_MIN_FACES for p, o in ((a, b), (b, a)))
+
+
+def panel_rect(person: dict, sw: int, sh: int, aspect: float, other: dict | None = None) -> dict:
     """Окно исходника вокруг участника под окно «экрана пополам» с пропорцией aspect (ширина/высота).
-    Лицо по центру — над головой остаётся место для хука. Доли кадра. Та же формула — panelRect() в Editor.tsx."""
+    Лицо по центру — над головой остаётся место для хука. other — второй участник: окно сужаем, чтобы его лицо
+    в него не попало. Доли кадра. Та же формула — panelRect() в engine.ts."""
     cw = min(max(person["size"] * sw * 3.4, sw * 0.28), sw, sh * aspect)
+    if other is not None:
+        gap = abs(person["x"] - other["x"]) * sw - other["size"] * sw * SPLIT_OTHER
+        cw = min(cw, max(2 * gap, person["size"] * sw * SPLIT_MIN_FACES))
     ch = cw / aspect
     x0 = min(max(person["x"] * sw - cw / 2, 0), sw - cw)
     y0 = min(max(person["y"] * sh - ch * 0.52, 0), sh - ch)

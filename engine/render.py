@@ -580,7 +580,8 @@ def split_panels(speakers: list[dict], sw: int, sh: int, ow: int, oh: int):
     Возвращает (рядом ли, размер окна в кадре, окна исходника)."""
     side = ow > oh
     pw_o, ph_o = (ow // 2, oh) if side else (ow, oh // 2)
-    return side, (pw_o, ph_o), [face_track.panel_rect(p, sw, sh, pw_o / ph_o) for p in speakers[:2]]
+    a, b = speakers[0], speakers[1]
+    return side, (pw_o, ph_o), [face_track.panel_rect(a, sw, sh, pw_o / ph_o, b), face_track.panel_rect(b, sw, sh, pw_o / ph_o, a)]
 
 
 def phrase_emoji_of(ph: dict) -> str | None:
@@ -841,7 +842,8 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     # Стоп-кадр на цитате (не в «пополам»): окна в шкале собранного ролика — в клипе и, если цитата попала в тизер,
     # в тизере. Кадр стоит, наезжает, голос и субтитры идут дальше (broll.freeze_chain, broll.freeze_zoom)
     freeze_wins: list[tuple[float, float]] = []
-    split_req = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+    split_req = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+                 and face_track.split_apart(speakers[0], speakers[1], meta["width"]))
     fz = broll.cinema_freeze(quote, lambda t: map_time(t, intervals)) if quote and not split_req else None
     if fz:
         if replay:
@@ -906,7 +908,9 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         fx = 0.5  # кадр сам держит лицо около центра
     plan = plan or {"shots": [], "accents": []}
     # «Экран пополам»: двое участников — друг над другом (вертикаль, квадрат) или рядом (горизонталь)
-    split = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+    # «Пополам» — если двое стоят достаточно далеко: иначе обе половины показали бы одно и то же
+    split = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+             and face_track.split_apart(speakers[0], speakers[1], sw))
     side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH) if split else (False, (0, 0), [])
     # «Пополам» — только пока двое в кадре вместе (together — окна времени исходника от движка; у старых проектов
     # их нет — тогда весь клип). Остальное время — обычный кадр. mixed — в клипе есть и то и другое
@@ -1310,7 +1314,9 @@ def render_cover(src: str, meta: dict, req: dict, out_path: str, track: dict | N
     OW, OH = canvas_of(req.get("aspect"))
     frame = grab_frame(src, float(req["t"]))
     sw, sh = frame.size
-    split = req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+    # «Пополам» — если двое стоят достаточно далеко: иначе обе половины показали бы одно и то же
+    split = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+             and face_track.split_apart(speakers[0], speakers[1], sw))
     side = False
     if split:
         side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH)  # type: ignore[arg-type]
