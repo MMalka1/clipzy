@@ -19,6 +19,7 @@ import overlays_render
 import sfx_kit
 import sfx_logic
 import stock
+import stream
 from emoji_map import phrase_emoji
 from captions_render import (H, W, callout_center, canvas_of, region_h, region_top, render_callout_frames,
                              render_caption, render_endcard_frames, render_hook, render_hook_cinema_frames)
@@ -794,7 +795,7 @@ def watermark_still(canvas: tuple[int, int]):
 def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str, out_path: str, on_progress,
                 plan: dict | None = None, music_path: str | None = None, track: dict | None = None,
                 speakers: list[dict] | None = None, voice_db: float | None = None, sound: list | None = None,
-                together: list | None = None):
+                together: list | None = None, facecam: dict | None = None):
     os.makedirs(workdir, exist_ok=True)
     start, end = float(req["start"]), float(req["end"])
 
@@ -842,8 +843,9 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     # Стоп-кадр на цитате (не в «пополам»): окна в шкале собранного ролика — в клипе и, если цитата попала в тизер,
     # в тизере. Кадр стоит, наезжает, голос и субтитры идут дальше (broll.freeze_chain, broll.freeze_zoom)
     freeze_wins: list[tuple[float, float]] = []
-    split_req = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
-                 and face_track.split_apart(speakers[0], speakers[1], meta["width"]))
+    split_req = ((req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
+                  and face_track.split_apart(speakers[0], speakers[1], meta["width"]))
+                 or (req.get("layout") == "stream" and facecam is not None))
     fz = broll.cinema_freeze(quote, lambda t: map_time(t, intervals)) if quote and not split_req else None
     if fz:
         if replay:
@@ -912,6 +914,13 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
     split = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
              and face_track.split_apart(speakers[0], speakers[1], sw))
     side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH) if split else (False, (0, 0), [])
+    sizes = [(pw_o, ph_o)] * len(panels)
+    # Стрим: сверху вебка (stream.STREAM_TOP высоты), снизу игра по центру — только в вертикальном ролике
+    stream_layout = req.get("layout") == "stream" and facecam is not None and OW < OH
+    if stream_layout:
+        split, side, together = True, False, None
+        top_h, panels = stream.stream_panels(facecam, sw, sh, OW, OH)
+        sizes = [(OW, top_h), (OW, OH - top_h)]
     # «Пополам» — только пока двое в кадре вместе (together — окна времени исходника от движка; у старых проектов
     # их нет — тогда весь клип). Остальное время — обычный кадр. mixed — в клипе есть и то и другое
     split_wins: list[tuple[float, float]] = []
@@ -931,17 +940,20 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         hook_png = os.path.join(workdir, "hook.png")
         # Где лицо в готовом кадре — чтобы хук его не закрыл
         face_out = None
-        if split:
+        if stream_layout:
+            face_out = sizes[0][1] / OH / 2  # лицо — посередине окна вебки
+        elif split:
             # лицо на 52% высоты окна: рядом — 0.52 кадра, друг над другом — у верхнего 0.26
             face_out = 0.52 if side else 0.26
         elif req.get("faceY") is not None:
             face_out = ((OH - fg_h) / 2 + (float(req["faceY"]) * sh - cy) / ch * fg_h) / OH
+        hook_at = (sizes[0][1] + stream.HOOK_GAP) / OH if stream_layout else None  # стрим: хук на игре
         if cinema:
             hook_frames = render_hook_cinema_frames(req["hook"], face_out, opts["center_y"], (OW, OH),
-                                                    os.path.join(workdir, "hook_%03d.png"))
+                                                    os.path.join(workdir, "hook_%03d.png"), top=hook_at)
             inputs += ["-framerate", "30", "-i", os.path.join(workdir, "hook_%03d.png")]
         else:
-            render_hook(req["hook"], face_out, opts["center_y"], canvas=(OW, OH)).save(hook_png)
+            render_hook(req["hook"], face_out, opts["center_y"], canvas=(OW, OH), top=hook_at).save(hook_png)
             # Хук на экране первые HOOK_END секунд и уходит плавно (на уход — «вжух»)
             inputs += ["-loop", "1", "-framerate", "30", "-t", f"{edit_plan.HOOK_END:.2f}", "-i", hook_png]
         hook_idx, idx = idx, idx + 1
@@ -1093,12 +1105,14 @@ def render_clip(src: str, meta: dict, words: list[dict], req: dict, workdir: str
         for k, p in enumerate(panels):
             pw, ph = int(p["w"] * sw) // 2 * 2, int(p["h"] * sh) // 2 * 2
             px, py = int(p["x"] * sw), int(p["y"] * sh)
-            f.append(f"[s{k}]crop={pw}:{ph}:{px}:{py},scale={pw_o}:{ph_o}:flags=lanczos,setsar=1[p{k}]")
+            ow_k, oh_k = sizes[k]
+            f.append(f"[s{k}]crop={pw}:{ph}:{px}:{py},scale={ow_k}:{oh_k}:flags=lanczos,setsar=1[p{k}]")
         vs = "vbs" if mixed else "vb"
         if side:
             f.append(f"[p0][p1]hstack=2,drawbox=x={OW // 2 - 3}:y=0:w=6:h={OH}:color=black@0.85:t=fill[{vs}]")
         else:
-            f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={OH // 2 - 3}:w={OW}:h=6:color=black@0.85:t=fill[{vs}]")
+            seam = sizes[0][1]
+            f.append(f"[p0][p1]vstack=2,drawbox=x=0:y={seam - 3}:w={OW}:h=6:color=black@0.85:t=fill[{vs}]")
     if not split or mixed:
         src = "[vcm]null" if mixed else "[vc]fps=30,setsar=1"
         f.append(src + ("[vsrc];[vsrc]split[vfg0][vbg0]" if blur_bg else "[vfg0]"))
@@ -1304,7 +1318,7 @@ def grab_frame(src: str, t: float):
 
 
 def render_cover(src: str, meta: dict, req: dict, out_path: str, track: dict | None = None,
-                 speakers: list[dict] | None = None):
+                 speakers: list[dict] | None = None, facecam: dict | None = None):
     """Обложка в формате клипа (9:16, 16:9, 1:1): кадр в момент t с тем же кадрированием, что и в клипе,
     и крупный заголовок."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -1318,17 +1332,26 @@ def render_cover(src: str, meta: dict, req: dict, out_path: str, track: dict | N
     split = (req.get("layout") == "split" and speakers is not None and len(speakers) >= 2
              and face_track.split_apart(speakers[0], speakers[1], sw))
     side = False
-    if split:
-        side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH)  # type: ignore[arg-type]
+    stream_layout = req.get("layout") == "stream" and facecam is not None and OW < OH
+    if split or stream_layout:
+        if stream_layout:
+            side = False
+            top_h, panels = stream.stream_panels(facecam, sw, sh, OW, OH)  # type: ignore[arg-type]
+            sizes = [(OW, top_h), (OW, OH - top_h)]
+        else:
+            side, (pw_o, ph_o), panels = split_panels(speakers, sw, sh, OW, OH)  # type: ignore[arg-type]
+            sizes = [(pw_o, ph_o)] * len(panels)
         img = Image.new("RGB", (OW, OH))
+        at = 0
         for k, p in enumerate(panels):
             box = (int(p["x"] * sw), int(p["y"] * sh), int((p["x"] + p["w"]) * sw), int((p["y"] + p["h"]) * sh))
-            img.paste(frame.crop(box).resize((pw_o, ph_o), Image.LANCZOS), (k * pw_o, 0) if side else (0, k * ph_o))
+            img.paste(frame.crop(box).resize(sizes[k], Image.LANCZOS), (at, 0) if side else (0, at))
+            at += sizes[k][0] if side else sizes[k][1]
         d = ImageDraw.Draw(img)
         if side:
             d.rectangle((OW // 2 - 3, 0, OW // 2 + 3, OH), fill=(0, 0, 0))
         else:
-            d.rectangle((0, OH // 2 - 3, OW, OH // 2 + 3), fill=(0, 0, 0))
+            d.rectangle((0, sizes[0][1] - 3, OW, sizes[0][1] + 3), fill=(0, 0, 0))
     else:
         # Та же математика, что в render_clip
         fw = frame_window(sw, sh, OW, OH, req)

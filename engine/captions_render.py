@@ -642,7 +642,7 @@ def hook_top(block_h: float, face_y: float | None, caption_y: float, canvas_h: i
 
 
 def render_hook(title: str, face_y: float | None = None, caption_y: float = 0.68,
-                canvas: tuple[int, int] = (W, H)) -> Image.Image:
+                canvas: tuple[int, int] = (W, H), top: float | None = None) -> Image.Image:
     """Хук-заголовок: белая плашка с жирным чёрным текстом. Лицо не закрывает."""
     CW, CH = canvas
     img = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
@@ -661,7 +661,8 @@ def render_hook(title: str, face_y: float | None = None, caption_y: float = 0.68
         lines.append(cur)
     lh = px * 1.18
     pad_x, pad_y = 38, 26
-    y = hook_top(len(lines) * (lh + 6) - 6 + pad_y, face_y, caption_y, CH)
+    # top — место задано явно (стрим: хук на игре под стыком), иначе — там, где он не закроет лицо
+    y = top * CH if top is not None else hook_top(len(lines) * (lh + 6) - 6 + pad_y, face_y, caption_y, CH)
     d = ImageDraw.Draw(img)
     # Каждая строка — своя плашка, как в TikTok
     for i, line in enumerate(lines):
@@ -737,7 +738,7 @@ def hook_cinema_lines(title: str, cw: int) -> list[list[str]]:
 
 
 def render_hook_cinema_frames(title: str, face_y: float | None, caption_y: float, canvas: tuple[int, int],
-                              pattern: str) -> int:
+                              pattern: str, top: float | None = None) -> int:
     """Хук «Кино»: крупный узкий капс без плашек, последнее слово золотое, сверху кадра тёмный градиент.
     Строки выезжают снизу по очереди за полсекунды — кадры в pattern (hook_%03d.png). Возвращает число кадров."""
     CW, CH = canvas
@@ -752,14 +753,16 @@ def render_hook_cinema_frames(title: str, face_y: float | None, caption_y: float
         k += len(line)
     lh = px * 1.02
     block = lh * len(lines)
-    top = hook_top(block, face_y, caption_y, CH)
+    # top задан (стрим: хук на игре под стыком) — затемнение начинается чуть выше хука, вебку не трогает
+    y0 = 0 if top is None else max(int(top * CH - px * 0.6), 0)
+    top = hook_top(block, face_y, caption_y, CH) if top is None else top * CH
     m = int(px * 0.4)
     # затемнение сверху: под текстом и чуть ниже, дальше сходит на нет
-    band_h = int(min(CH, top + block + px * 2.4))
+    band_h = int(min(CH - y0, top + block + px * 2.4 - y0))
     band = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
     col = Image.new("L", (1, band_h))
     col.putdata([int(190 * (1 - y / band_h) ** 1.6) for y in range(band_h)])
-    band.paste((0, 0, 0, 255), (0, 0, CW, band_h), col.resize((CW, band_h)))
+    band.paste((0, 0, 0, 255), (0, y0, CW, y0 + band_h), col.resize((CW, band_h)))
     for f in range(CINEMA_HOOK_FRAMES):
         t = f / 30
         img = _fade(band, min(1.0, t / 0.3))

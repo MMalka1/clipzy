@@ -1000,7 +1000,30 @@ def _repair(wav: str, res: dict, total: float, tmp: str, vad: _Vad, st: dict, on
     return res
 
 
-def _run(wav: str, on_progress, language: str | None, st: dict, local=None) -> dict:
+def _cached(cache_dir: str | None, name: str, ask):
+    """Ответ Groq с диска (кусок уже распознан до перезапуска машины) или запрос и запись на диск.
+    Стрим на 4 часа распознаётся десятками кусков — уснувшая посреди машина продолжит с того же места"""
+    if not cache_dir:
+        return ask()
+    path = os.path.join(cache_dir, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    data = ask()
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.part"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return data
+
+
+def _run(wav: str, on_progress, language: str | None, st: dict, local=None, cache_dir: str | None = None) -> dict:
     total = _duration(wav)
     st["audio"] = total
     if total < 0.1:
@@ -1012,7 +1035,7 @@ def _run(wav: str, on_progress, language: str | None, st: dict, local=None) -> d
         with tempfile.TemporaryDirectory(prefix="groq-", dir=os.path.dirname(os.path.abspath(wav)),
                                          ignore_cleanup_errors=True) as tmp:
             if language is None:
-                language = _detect(wav, tmp, st)
+                language = _cached(cache_dir, "lang.json", lambda: {"language": _detect(wav, tmp, st)})["language"]
             on_progress(0.05)
             spans, single = _plan(wav, total, tmp)
             st["chunks"] = len(spans)
@@ -1023,12 +1046,16 @@ def _run(wav: str, on_progress, language: str | None, st: dict, local=None) -> d
             done = 0.1
             for n, (start, end) in enumerate(spans):
                 path = single or os.path.join(tmp, f"chunk{n}.{_format().ext}")
-                if not single:
-                    _encode(wav, path, start, end - start)
-                    if os.path.getsize(path) > MAX_UPLOAD:
-                        raise GroqUnavailable("too_large", f"кусок {os.path.getsize(path)} байт")
                 target = 0.1 + (main_hi - 0.1) * end / total
-                data = _request(_fields(language or detected), path, end - start, st, (done, target, on_progress))
+
+                def ask(path=path, start=start, end=end, target=target):
+                    if not single:
+                        _encode(wav, path, start, end - start)
+                        if os.path.getsize(path) > MAX_UPLOAD:
+                            raise GroqUnavailable("too_large", f"кусок {os.path.getsize(path)} байт")
+                    return _request(_fields(language or detected), path, end - start, st, (done, target, on_progress))
+
+                data = _cached(cache_dir, f"chunk_{start:.1f}_{end:.1f}.json", ask)
                 detected = detected or _lang_code(data.get("language"))
                 part, bad = _parse(data, language or detected)
                 for w in part:
@@ -1038,7 +1065,7 @@ def _run(wav: str, on_progress, language: str | None, st: dict, local=None) -> d
                 own_hi = end - OVERLAP_SEC / 2 if n < len(spans) - 1 else math.inf
                 dropped += sum(1 for m in bad if own_lo <= m + start < own_hi)
                 words = _merge(words, part, start, spans[n - 1][1]) if n else part
-                if not single:
+                if not single and os.path.exists(path):
                     os.remove(path)
                 on_progress(target)
                 done = target
@@ -1058,7 +1085,8 @@ def _log(st: dict, t0: float, res: dict | None = None, err: Exception | None = N
           f" · {time.monotonic() - t0:.1f} с · HTTP {st['status'] or '—'} · {tail[:160]}", flush=True)
 
 
-def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None = None, local=None) -> dict:
+def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None = None, local=None,
+               cache_dir: str | None = None) -> dict:
     """Как transcribe.transcribe, но в облаке Groq. При любом сбое — GroqUnavailable: пора считать локально.
     local(wav_path, language) → результат как у transcribe.transcribe — запасной путь для пропуска, который
     Groq не смог перераспознать (передаёт transcribe.py: так здесь нет ни импорта faster-whisper-модели, ни цикла)."""
@@ -1066,7 +1094,7 @@ def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None =
     st = {"model": _model(), "audio": 0.0, "chunks": 0, "requests": 0, "status": None, "slept": 0.0}
     try:
         _key()
-        res = _run(wav_path, on_progress, _lang_code(language), st, local)
+        res = _run(wav_path, on_progress, _lang_code(language), st, local, cache_dir)
     except GroqUnavailable as e:
         _log(st, t0, err=e)
         raise

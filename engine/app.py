@@ -40,10 +40,11 @@ import edit_plan
 import face_track
 import render
 import sfx_kit
+import stream
 from paths import HOME
 from emoji_map import phrase_emoji
 from highlights import split_sentences, topic_title
-from highlights_llm import pick_highlights
+from highlights_llm import STREAM_PROMPT, pick_highlights
 
 def _load_env():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -72,6 +73,17 @@ MAX_MINUTES = float(os.environ.get("CLIPZY_MAX_MINUTES") or 0)  # гость и 
 PAID_MAX_MINUTES = float(os.environ.get("CLIPZY_PAID_MAX_MINUTES") or (30 if MAX_MINUTES else 0))
 JOB_TTL_HOURS = float(os.environ.get("CLIPZY_JOB_TTL_HOURS") or 0)
 MAX_ATTEMPTS = 3  # столько раз обработку может прервать перезапуск машины — дальше честная ошибка
+# Стрим-режим (stream.py): запись стрима до 4 часов → 10 ярких моментов, вебка сверху, игра снизу. Только Studio
+# и создателю. Обрабатывается долго — машина успевает уснуть, поэтому перезапусков больше: расшифровка продолжается
+# с того же куска (кэш asr_cache), готовая расшифровка — words.json
+STREAM_PLANS = ("studio", "creator")
+STREAM_MAX_MINUTES = 240
+STREAM_ATTEMPTS = 8
+# Минуты месяца за стрим — четверть длины: из стрима берём 10 моментов, а не монтируем всё видео,
+# и 600 минут Studio иначе кончались бы за два стрима
+STREAM_MINUTE_RATE = 0.25
+STREAM_PLAN_TEXT = "Стримы — в тарифе Studio: до 4 часов, 10 лучших моментов сами."
+STREAM_TOO_LONG_TEXT = "Стрим длиннее 4 часов. Загрузите кусок покороче."
 RENDERS_PER_DAY = int(os.environ.get("CLIPZY_RENDERS_PER_DAY") or 0)  # экспортов в сутки во Free; 0 — без лимита
 MUSIC_DIR = os.path.join(os.path.dirname(DATA), "music")
 os.makedirs(MUSIC_DIR, exist_ok=True)
@@ -237,7 +249,7 @@ def restore_jobs():
             job = jobs[d]
             if job.get("status") not in ("ready", "error"):
                 job["attempts"] = job.get("attempts", 0) + 1
-                if job["attempts"] > MAX_ATTEMPTS:
+                if job["attempts"] > (STREAM_ATTEMPTS if job.get("mode") == "stream" else MAX_ATTEMPTS):
                     job.update(status="error", error="Обработка прерывалась несколько раз. Попробуйте видео покороче.")
                     GAVE_UP.append(d)
                 else:
@@ -553,6 +565,8 @@ def charge_minutes(uid: str, plan: str | None, seconds: float) -> list | None:
 
 def charge_job(job: dict, seconds: float):
     """Минуты за видео проекта. Уже списаны (по ссылке — по данным сайта) — поправляем на настоящую длину."""
+    if job.get("mode") == "stream":
+        seconds *= STREAM_MINUTE_RATE
     was = job.get("charged")
     if was and was[1] == seconds:
         return  # загрузка файлом: длину уже знали точно
@@ -770,6 +784,78 @@ def refund_job(job: dict):
     push_usage(job.get("owner"), anon=bool(job.get("ip")))  # адрес сохраняем только у гостя (_create_job)
 
 
+def _process_stream(job_id: str, job: dict, meta: dict, d: str):
+    """Стрим-режим (stream.py): звук → расшифровка (с кэшем кусков — после сна машины продолжится) → всплески
+    громкости → 10 моментов (нейросеть с пометками громкости, запасной путь — самые громкие всплески) → вебка по
+    сэмплам кадров. Лица по всему ролику не ищем: на 4 часах это слишком долго, кадр стрима задаёт вебка."""
+    import transcribe
+
+    wav = os.path.join(d, "audio.wav")
+    asr_wav = os.path.join(d, "asr.wav")
+    ready = lambda p: os.path.exists(p) and os.path.getsize(p) > 1000  # noqa: E731
+    if meta["has_audio"]:
+        if not ready(wav):
+            render.extract_audio(job["source"], wav)
+        if not ready(asr_wav):
+            render.extract_audio(job["source"], asr_wav, clean=True)
+    update(jobs, job_id, stage="transcribe", progress=0.08)
+
+    words_path = os.path.join(d, "words.json")
+    words: list[dict] = []
+    language = job.get("language")
+    if job.get("words_done") and os.path.exists(words_path):
+        with open(words_path, encoding="utf-8") as f:
+            words = json.load(f)
+    elif meta["has_audio"]:
+        # Облако занято (лимит запросов) — ждём и пробуем снова: готовые куски лежат в asr_cache, повтор их не трогает
+        for attempt in range(8):
+            try:
+                res = transcribe.transcribe(
+                    asr_wav, on_progress=lambda p: update(jobs, job_id, progress=0.08 + 0.7 * p), language=job.get("language"),
+                    cache_dir=os.path.join(d, "asr_cache"), allow_local=False,
+                )
+                break
+            except transcribe.CloudOnly:
+                if attempt == 7:
+                    raise TooLong("Распознавание речи сейчас перегружено. Нажмите «Повторить» через полчаса — "
+                                  "готовая часть сохранится.") from None
+                update(jobs, job_id, stage="queue")
+                time.sleep(90)
+                update(jobs, job_id, stage="transcribe")
+        words, language = res["words"], res["language"]
+        with open(words_path, "w", encoding="utf-8") as f:
+            json.dump(words, f, ensure_ascii=False)
+        update(jobs, job_id, words_done=True, language=language, device=transcribe.device_in_use)
+        save_snapshot(job_id)
+
+    update(jobs, job_id, stage="highlights", progress=0.8, language=language)
+    hype = stream.hype_curve(wav) if meta["has_audio"] else stream.np.zeros(int(meta["duration"]) + 1)
+    lines, marks = stream.stream_lines(words, hype)
+    hl = pick_highlights(
+        words, wav, limit=stream.CLIPS, min_len=stream.MIN_LEN, max_len=stream.MAX_LEN, log=lambda m: print(m, flush=True),
+        lines=lines, marks=marks, prompt=STREAM_PROMPT, budget=420,
+        fallback=lambda: stream.fallback_highlights(words, hype, meta["duration"]),
+    )
+
+    update(jobs, job_id, stage="face", progress=0.9)
+    cam = stream.find_facecam(job["source"], meta, render.tool("ffmpeg"))
+    face_x, face_y = (cam["face"][0], cam["face"][1]) if cam else (None, None)
+    for h in hl:
+        h["faceX"], h["faceY"] = face_x, face_y
+
+    mean_p = sum(w.get("p", 1) for w in words) / len(words) if words else 0
+    speech_note = None
+    if not meta["has_audio"]:
+        speech_note = "no_audio"
+    elif not words:
+        speech_note = "no_speech"
+    elif mean_p < 0.6 or len(words) < 3:
+        speech_note = "unclear"
+    update(jobs, job_id, status="ready", stage="done", progress=1.0, words=words, phrases=build_phrases(words),
+           highlights=hl, faceX=face_x, faceY=face_y, facecam=cam, speech=speech_note)
+    save_snapshot(job_id)
+
+
 def friendly_error(e: Exception) -> str:
     """Ошибка человеческим языком, а не трассировка."""
     text = str(e)
@@ -871,10 +957,11 @@ def process_job(job_id: str):
     try:
         update(jobs, job_id, status="processing", stage="audio", progress=0.02)
         meta = render.probe(job["source"])
-        limit = max_minutes(job.get("tier"))
+        is_stream = job.get("mode") == "stream"
+        limit = STREAM_MAX_MINUTES if is_stream else max_minutes(job.get("tier"))
         if limit and meta["duration"] > limit * 60 + 5:
             refund_job(job)
-            raise TooLong(too_long_text(job.get("tier")))
+            raise TooLong(STREAM_TOO_LONG_TEXT if is_stream else too_long_text(job.get("tier")))
         # Минуты месяца: по ссылке без длины в данных сайта — списываем здесь, с длиной — поправляем на настоящую
         try:
             charge_job(job, meta["duration"])
@@ -883,6 +970,9 @@ def process_job(job_id: str):
             raise
         update(jobs, job_id, **{k: meta[k] for k in ("duration", "width", "height")}, meta=meta)
         save_snapshot(job_id)  # списание — на диск: после перезапуска машины второй раз не спишем
+        if is_stream:
+            _process_stream(job_id, job, meta, d)
+            return
         wav = os.path.join(d, "audio.wav")
         if meta["has_audio"]:
             render.extract_audio(job["source"], wav)
@@ -1018,18 +1108,23 @@ def get_usage(user: dict = Depends(current_user)):
 
 
 @app.post("/jobs")
-async def create_job(file: UploadFile, request: Request, language: str | None = None, user: dict = Depends(current_user)):
+async def create_job(file: UploadFile, request: Request, language: str | None = None, mode: str | None = None,
+                     user: dict = Depends(current_user)):
+    stream_mode = mode == "stream"
+    if stream_mode and plan_of(user) not in STREAM_PLANS:
+        raise HTTPException(403, STREAM_PLAN_TEXT)
     ip = client_ip(request)
     now = reserve(user, ip)
     trial = first_video(user["uid"])
     try:
-        return await _create_job(file, language, user, ip, now, trial)
+        return await _create_job(file, language, user, ip, now, trial, stream_mode)
     except BaseException:
         release(user, ip, now, trial)
         raise
 
 
-async def _create_job(file: UploadFile, language: str | None, user: dict, ip: str, now: float, trial: bool):
+async def _create_job(file: UploadFile, language: str | None, user: dict, ip: str, now: float, trial: bool,
+                      stream_mode: bool = False):
     job_id = uuid.uuid4().hex[:12]
     d = os.path.join(DATA, job_id)
     os.makedirs(d)
@@ -1052,7 +1147,7 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
         shutil.rmtree(d, ignore_errors=True)
         raise HTTPException(400, NOT_VIDEO_TEXT)
     plan = plan_of(user)
-    limit = max_minutes(plan)
+    limit = STREAM_MAX_MINUTES if stream_mode else max_minutes(plan)
     charged = None
     if limit or plan in MONTH_MINUTES:
         try:
@@ -1061,9 +1156,9 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
             duration = 0  # не прочиталось — понятную ошибку покажет обработка
         if limit and duration > limit * 60 + 5:
             shutil.rmtree(d, ignore_errors=True)
-            raise HTTPException(400, too_long_text(plan))
+            raise HTTPException(400, STREAM_TOO_LONG_TEXT if stream_mode else too_long_text(plan))
         try:
-            charged = charge_minutes(user["uid"], plan, duration)
+            charged = charge_minutes(user["uid"], plan, duration * STREAM_MINUTE_RATE if stream_mode else duration)
         except MonthLimit as e:
             shutil.rmtree(d, ignore_errors=True)
             raise HTTPException(429, str(e)) from e
@@ -1072,6 +1167,8 @@ async def _create_job(file: UploadFile, language: str | None, user: dict, ip: st
                     "owner": user["uid"], "ip": ip if user["anon"] else None, "trial": trial,
                     "tier": user.get("plan", "free"),  # не "plan": это поле — монтажный план (edit_plan)
                     "charged": charged}  # [месяц, секунды] — минуты месяца, списанные за это видео
+    if stream_mode:
+        jobs[job_id]["mode"] = "stream"
     try:
         save_snapshot(job_id)
     except BaseException:
@@ -1094,7 +1191,7 @@ MUSIC_TYPES_TEXT = "Нужен аудиофайл: MP3, WAV, M4A, OGG или FLA
 
 
 # ——— Видео по ссылке (YouTube, VK Видео, Rutube) ———
-LINK_HOSTS = ("youtube.com", "youtu.be", "vk.com", "vkvideo.ru", "rutube.ru")
+LINK_HOSTS = ("youtube.com", "youtu.be", "vk.com", "vkvideo.ru", "rutube.ru", "twitch.tv")
 MAX_LINK_DURATION = 3 * 3600
 download_pool = ThreadPoolExecutor(max_workers=2)  # скачивание не занимает видеокарту
 
@@ -1103,6 +1200,7 @@ class LinkRequest(BaseModel):
     url: str
     rights: bool = False  # пользователь подтвердил, что видео его или у него есть права
     language: str | None = None
+    mode: str | None = None  # "stream" — стрим-режим (Studio)
 
 
 class LinkError(Exception):
@@ -1153,14 +1251,17 @@ def download_job(job_id: str, url: str):
                     raise LinkError(f"Видео больше {MAX_UPLOAD_GB:g} ГБ — загрузите файл поменьше.")
                 update(jobs, job_id, progress=round(min(st.get("downloaded_bytes", 0) / total, 1.0) * 0.95, 3))
 
+    is_stream = job.get("mode") == "stream"
+    # Стрим — до 720p: на вертикальный ролик хватает, а запись на 4 часа скачивается и обрабатывается в разы быстрее
+    hmax = 720 if is_stream else 1080
     opts = {
         # До 1080p: для вертикального рилса больше не нужно, а качается в разы быстрее
-        "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+        "format": f"bv*[height<={hmax}][ext=mp4]+ba[ext=m4a]/bv*[height<={hmax}]+ba/b[height<={hmax}]/b",
         "merge_output_format": "mp4",
         "outtmpl": os.path.join(d, "source.%(ext)s"),
         "ffmpeg_location": os.path.dirname(render.tool("ffmpeg")),
         "noplaylist": True,
-        "allowed_extractors": [r"(?i)youtube.*", r"(?i)vk.*", r"(?i)rutube.*"],
+        "allowed_extractors": [r"(?i)youtube.*", r"(?i)vk.*", r"(?i)rutube.*", r"(?i)twitch.*"],
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
@@ -1175,12 +1276,15 @@ def download_job(job_id: str, url: str):
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise LinkError("Трансляция ещё идёт. Дождитесь записи и вставьте ссылку снова.")
             duration = info.get("duration") or 0
-            if duration > MAX_LINK_DURATION:
+            if is_stream and duration > STREAM_MAX_MINUTES * 60 + 5:
+                refund_job(job)
+                raise LinkError(STREAM_TOO_LONG_TEXT)
+            if not is_stream and duration > MAX_LINK_DURATION:
                 raise LinkError("Видео длиннее 3 часов. Загрузите нужный кусок файлом.")
-            limit = max_minutes(job.get("tier"))
+            limit = STREAM_MAX_MINUTES if is_stream else max_minutes(job.get("tier"))
             if limit and duration > limit * 60 + 5:
                 refund_job(job)
-                raise LinkError(too_long_text(job.get("tier")))
+                raise LinkError(STREAM_TOO_LONG_TEXT if is_stream else too_long_text(job.get("tier")))
             # Минуты месяца — до скачивания, по длине из данных сайта (нет её — спишет обработка по файлу)
             if duration:
                 try:
@@ -1216,7 +1320,10 @@ def create_job_from_url(req: LinkRequest, request: Request, user: dict = Depends
         raise HTTPException(400, "Подтвердите, что это ваше видео или у вас есть права на него.")
     url = req.url.strip()
     if len(url) > 500 or not link_host(url):
-        raise HTTPException(400, "Нужна ссылка на видео с YouTube, VK Видео или Rutube.")
+        raise HTTPException(400, "Нужна ссылка на видео с YouTube, VK Видео, Rutube или Twitch.")
+    stream_mode = req.mode == "stream"
+    if stream_mode and plan_of(user) not in STREAM_PLANS:
+        raise HTTPException(403, STREAM_PLAN_TEXT)
     ip = client_ip(request)
     now = reserve(user, ip)
     trial = first_video(user["uid"])
@@ -1227,14 +1334,31 @@ def create_job_from_url(req: LinkRequest, request: Request, user: dict = Depends
                     "progress": 0.0, "created": now, "language": req.language, "owner": user["uid"],
                     "url": url, "rights_confirmed": now, "ip": ip if user["anon"] else None, "trial": trial,
                     "tier": user.get("plan", "free")}
+    if stream_mode:
+        jobs[job_id]["mode"] = "stream"
     save_snapshot(job_id)
     download_pool.submit(download_job, job_id, url)
     return {"id": job_id}
 
 
+@app.post("/jobs/{job_id}/retry")
+def retry_job(job_id: str, user: dict = Depends(current_user)):
+    """«Повторить» стрим, который не дошёл до конца (облачное распознавание было перегружено): исходник и уже
+    распознанные куски лежат в папке проекта — обработка продолжит с того же места. Новой попыткой дня не считается."""
+    job = owned_job(job_id, user)
+    if job.get("mode") != "stream" or job["status"] != "error":
+        raise HTTPException(409, "Этот проект нельзя повторить — загрузите видео заново.")
+    if not job.get("source") or not os.path.exists(job["source"]):
+        raise HTTPException(410, "Исходник стрима уже удалён — загрузите его заново.")
+    update(jobs, job_id, status="queued", stage="queued", progress=0.0, error=None, attempts=0)
+    save_snapshot(job_id)
+    gpu_queue.submit(process_job, job_id)
+    return {"id": job_id}
+
+
 PUBLIC_JOB = ("id", "name", "status", "stage", "progress", "error", "duration", "width", "height",
               "language", "device", "phrases", "highlights", "faceX", "faceY", "plan", "peaks", "track", "speech", "speakers",
-              "voiceDb", "sound", "together")
+              "voiceDb", "sound", "together", "mode", "facecam")
 
 
 @app.get("/jobs")
@@ -1246,7 +1370,7 @@ def list_jobs(user: dict = Depends(current_user)):
         ready.sort(key=lambda j: j.get("created", 0), reverse=True)
         return [
             {"id": j["id"], "name": j.get("name"), "duration": j.get("duration"), "created": j.get("created"),
-             "clips": len(j.get("highlights") or [])}
+             "clips": len(j.get("highlights") or []), "mode": j.get("mode")}
             for j in ready[:12]
         ]
 
@@ -1440,7 +1564,7 @@ def run_render(rid: str):
             on_progress=lambda p: update(renders, rid, progress=round(p, 3)),
             plan=job.get("plan"), music_path=music_path(r["request"].get("music")), track=job.get("track"),
             speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None,
-            together=job.get("together"),
+            together=job.get("together"), facecam=job.get("facecam"),
             voice_db=job.get("voiceDb"), sound=job.get("sound"),
         )
         update(renders, rid, status="done", progress=1.0, duration=result["duration"])
@@ -1717,7 +1841,8 @@ def create_cover(job_id: str, req: CoverRequest, user: dict = Depends(current_us
     with lock:
         retrack(job)  # кадр обложки — по тому же пути камеры, что превью и рилс
     render.render_cover(job["source"], job["meta"], body, out, track=job.get("track"),
-                        speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None)
+                        speakers=job.get("speakers") if job.get("people_v") == face_track.PEOPLE_VERSION else None,
+                        facecam=job.get("facecam"))
     return FileResponse(out, media_type="image/jpeg", filename="clipzy-cover.jpg",
                         background=BackgroundTask(lambda: os.path.exists(out) and os.remove(out)))
 

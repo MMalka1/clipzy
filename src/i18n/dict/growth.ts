@@ -22,7 +22,7 @@ const ru = {
     // Что даёт тариф — списком с галочками: его пробегают глазами, а не читают
     points: {
       pro: ["Без водяного знака", "Скачивайте все клипы из каждого видео", "Видео до 30 минут", "300 минут видео в месяц"],
-      studio: ["Всё, что в Pro", "Все клипы одним архивом — в один клик", "До 24 клипов из одного видео", "600 минут видео в месяц"],
+      studio: ["Всё, что в Pro", "Стримы до 4 часов — 10 лучших моментов сами", "Все клипы одним архивом — в один клик", "До 24 клипов из одного видео", "600 минут видео в месяц"],
     },
     best: "оптимально",
     once: "Один платёж — без подписки и автосписаний",
@@ -274,7 +274,7 @@ const en: typeof ru = {
     perDay: { pro: "≈ 33 ₽ a day", studio: "≈ 83 ₽ a day" },
     points: {
       pro: ["No watermark", "Download every clip from every video", "Videos up to 30 minutes", "300 minutes of video a month"],
-      studio: ["Everything in Pro", "All clips in one archive, one click", "Up to 24 clips per video", "600 minutes of video a month"],
+      studio: ["Everything in Pro", "Streams up to 4 hours — the 10 best moments, automatically", "All clips in one archive, one click", "Up to 24 clips per video", "600 minutes of video a month"],
     },
     best: "best value",
     once: "One payment — no subscription, no auto-renewal",

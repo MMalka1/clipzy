@@ -112,6 +112,13 @@ import {
   type HookIdea,
   uploadVideo,
   createJobFromUrl,
+  retryJob,
+  canStream,
+  streamPanels,
+  streamTopPx,
+  STREAM_HOOK_GAP,
+  STREAM_MAX_MINUTES,
+  STREAM_MINUTE_RATE,
   makeCover,
   zoomAt,
 } from "@/lib/engine";
@@ -119,7 +126,7 @@ import { track as trackGoal } from "@/lib/analytics"; // «track» в редак
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
 import { COLD_MAX, COLD_MIN, coldForPhrase, coldParts, coldSuggestions, coldWhoosh, fitCold } from "@/lib/coldopen";
-import Inspector, { DEFAULT_SETTINGS, type Settings, speedLabel } from "./Inspector";
+import Inspector, { DEFAULT_SETTINGS, type Settings, STREAM_CAPTION_Y, speedLabel } from "./Inspector";
 import MontagePanel, {
   ColdFlash,
   ColdHandles,
@@ -303,7 +310,7 @@ function restoreSettings(raw: Record<string, unknown>): Settings {
   const s = out as Settings;
   if (!CAPTION_STYLES.some((x) => x.id === s.style)) s.style = DEFAULT_SETTINGS.style;
   if (!(s.aspect in CANVAS)) s.aspect = DEFAULT_SETTINGS.aspect;
-  if (s.layout !== "single" && s.layout !== "split") s.layout = DEFAULT_SETTINGS.layout;
+  if (!["single", "split", "stream"].includes(s.layout)) s.layout = DEFAULT_SETTINGS.layout;
   if (!["off", "clean", "punchy"].includes(s.sfx)) s.sfx = DEFAULT_SETTINGS.sfx;
   return s;
 }
@@ -381,6 +388,17 @@ export default function Editor() {
   // Видео по ссылке: адрес, подтверждение прав и флаг «исходник у движка»
   const [link, setLink] = useState("");
   const [linkRights, setLinkRights] = useState(false);
+  // «Стрим» (Studio): 10 моментов из записи стрима, вебка сверху, игра снизу; streamAuto — сразу собрать архив
+  const [streamMode, setStreamMode] = useState(false);
+  const [streamAuto, setStreamAuto] = useState(true);
+  /** Стрим, для которого после обработки сразу запускаем «Скачать все» (галочка на загрузке) */
+  const autoAll = useRef<string | null>(null);
+  /** Стрим открылся и ждёт запуска «Скачать все» — запускает эффект, когда настройки и клипы уже в состоянии */
+  const [autoRun, setAutoRun] = useState<string | null>(null);
+  /** Стрим, обработка которого оборвалась: «Повторить» продолжит с распознанного */
+  const [retryable, setRetryable] = useState<string | null>(null);
+  /** Настройки подогнаны под стрим (паузы, паразиты и наезды выключены) — следующему обычному видео вернём */
+  const streamTuned = useRef(false);
   const [fromLink, setFromLink] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [slowHint, setSlowHint] = useState(false);
@@ -631,7 +649,7 @@ export default function Editor() {
    * и минуты за месяц (длину файла узнаём в браузере). true — упёрлись, причину уже показали.
    * Лимиты узнать не вышло — решит сам движок; движок не проснулся — бросаем ошибку.
    */
-  async function overLimit(file?: File) {
+  async function overLimit(file?: File, stream = false) {
     // Не проснулся — дальше не идём: загрузка будила бы машину второй раз, и отказа пришлось бы ждать дважды
     if (!(await wakeEngine())) throw new Error(t.engineOffPublicTitle);
     const u = await engineUsage().catch(() => null);
@@ -644,17 +662,23 @@ export default function Editor() {
       return true;
     }
     const sec = file ? await fileDuration(file) : null;
+    // Стрим — до STREAM_MAX_MINUTES, в минуты месяца идёт четверть длины (как в движке)
+    const billed = sec && stream ? sec * STREAM_MINUTE_RATE : sec;
+    if (stream && sec && sec > STREAM_MAX_MINUTES * 60 + 5) {
+      limitHit(t.streamTooLong, null);
+      return true;
+    }
     // maxVideoMinutes 0 — длина не ограничена (движок на своём компьютере)
-    if (sec && u.maxVideoMinutes && sec > u.maxVideoMinutes * 60 + 5) {
+    if (!stream && sec && u.maxVideoMinutes && sec > u.maxVideoMinutes * 60 + 5) {
       limitHit(t.limitLength(plan, u.maxVideoMinutes), plan === "free" ? "buy" : null);
       return true;
     }
     if (month.capMinutes != null) {
       const left = Math.max(0, month.capMinutes - month.usedMinutes);
       // По ссылке длину узнаем только после скачивания — тогда не пускаем, лишь когда минут не осталось совсем
-      if (left <= 0 || (sec && sec > left * 60 + 5)) {
+      if (left <= 0 || (billed && billed > left * 60 + 5)) {
         const date = resetDay(month.resetsAt, t.dateLocale);
-        const video = sec ? Math.ceil(sec / 60) : null;
+        const video = billed ? Math.ceil(billed / 60) : null;
         limitHit(t.limitMonth(plan, month.capMinutes, Math.floor(left), video, date), plan === "pro" ? "buy" : null);
         return true;
       }
@@ -679,19 +703,21 @@ export default function Editor() {
       return;
     }
     setError("");
+    setRetryable(null);
     setFromLink(false);
     setVideoUrl(URL.createObjectURL(file));
     setFileName(file.name);
     setStage("uploading");
     setUploadP(0);
     try {
-      if (await overLimit(file)) {
+      if (await overLimit(file, streamMode)) {
         setStage("upload");
         setVideoUrl(null);
         return;
       }
       extractPeaks(file).then((p) => p && setPeaks(p));
-      const { id } = await uploadVideo(file, setUploadP);
+      const { id } = await uploadVideo(file, setUploadP, streamMode ? "stream" : undefined);
+      autoAll.current = streamMode && streamAuto ? id : null;
       trackGoal("upload");
       syncUser();
       setStage("processing");
@@ -721,22 +747,58 @@ export default function Editor() {
       return;
     }
     setError("");
+    setRetryable(null);
     setVideoUrl(null);
     setFileName(url);
     setFromLink(true);
     setStage("processing");
     try {
-      if (await overLimit()) {
+      if (await overLimit(undefined, streamMode)) {
         setStage("upload");
         return;
       }
-      const { id } = await createJobFromUrl(url, linkRights);
+      const { id } = await createJobFromUrl(url, linkRights, streamMode ? "stream" : undefined);
+      autoAll.current = streamMode && streamAuto ? id : null;
       trackGoal("upload");
       syncUser();
       pollJob(id, true);
     } catch (err) {
       setStage("upload");
       refused(err, t.errLinkAdd);
+    }
+  }
+
+  /** «Стрим» — в Studio (и у создателя): остальным — окно тарифа. Тариф могли сменить в другой вкладке — сверяемся */
+  async function pickStream() {
+    let u = user;
+    if (!canStream(u)) {
+      const fresh = await engineSession(true).catch(() => null);
+      if (fresh) {
+        setUser(fresh.user);
+        u = fresh.user;
+      }
+    }
+    if (!canStream(u)) {
+      setPaywall({ title: t.streamPaywallTitle, text: t.streamPaywallText, studio: true });
+      return;
+    }
+    setError("");
+    setStreamMode(true);
+  }
+
+  /** «Повторить» стрим: исходник и распознанное лежат на движке — обработка продолжится с того же места */
+  async function retryStream(id: string) {
+    setError("");
+    setRetryable(null);
+    setFromLink(true); // исходник уже у движка — превью берём у него
+    setStage("processing");
+    try {
+      await retryJob(id);
+      autoAll.current = streamAuto ? id : null;
+      pollJob(id, true);
+    } catch (e) {
+      setStage("upload");
+      refused(e, t.errProcessing);
     }
   }
 
@@ -786,17 +848,47 @@ export default function Editor() {
     // Сохранённый «пополам», который тут невозможен (двое слишком близко), — тоже обычный кадр, субтитры — на место
     const pair = Boolean(j.speakers && j.speakers.length >= 2 && splitApart(j.speakers[0], j.speakers[1], j.width ?? 1920));
     const plainY = (aspect: Aspect) => (aspect === "16:9" ? 84 : aspect === "1:1" ? 78 : 68);
+    const stream = j.mode === "stream";
     if (saved) {
       const r = restoreSettings(saved.settings);
-      setS(r.layout === "split" && !pair ? { ...r, layout: "single", captionY: r.captionY === 50 ? plainY(r.aspect) : r.captionY } : r);
-    } else
-      setS((prev) =>
-      pair
-        ? { ...prev, layout: "split", captionY: prev.aspect === "16:9" ? 84 : 50 }
-        : prev.layout === "split"
-          ? { ...prev, layout: "single", captionY: plainY(prev.aspect) }
-          : prev,
-    );
+      streamTuned.current = stream;
+      // «Пополам» без пары и «вебка + игра» без вебки — обычный кадр, субтитры со стыка — на обычное место
+      setS(
+        (r.layout === "split" && !pair) || (r.layout === "stream" && !j.facecam)
+          ? { ...r, layout: "single", captionY: r.captionY === 50 || r.captionY === STREAM_CAPTION_Y ? plainY(r.aspect) : r.captionY }
+          : r,
+      );
+    } else if (stream) {
+      // Стрим: вебка нашлась — «вебка сверху, игра снизу» (субтитры на стыке), нет — вся игра на размытом фоне.
+      // Паузы и «паразиты» не режем (игра звучит и без слов), наезды не нужны; хук — да
+      streamTuned.current = true;
+      setS((prev) => {
+        const look: Partial<Settings> = j.facecam
+          ? { layout: "stream", aspect: "9:16", captionY: STREAM_CAPTION_Y, frameScale: 1 }
+          : { layout: "single", frameScale: 0, captionY: plainY(prev.aspect) };
+        return { ...prev, ...look, removePauses: false, removeFillers: false, zoom: false, hookOn: true };
+      });
+    } else {
+      // Прошлым был стрим — его особые настройки обычному видео не нужны
+      const tuned = streamTuned.current;
+      streamTuned.current = false;
+      setS((prev) => {
+        const base: Settings = tuned
+          ? {
+              ...prev,
+              removePauses: DEFAULT_SETTINGS.removePauses,
+              removeFillers: DEFAULT_SETTINGS.removeFillers,
+              zoom: DEFAULT_SETTINGS.zoom,
+              frameScale: DEFAULT_SETTINGS.frameScale,
+            }
+          : prev;
+        return pair
+          ? { ...base, layout: "split", captionY: base.aspect === "16:9" ? 84 : 50 }
+          : base.layout === "split" || base.layout === "stream"
+            ? { ...base, layout: "single", captionY: plainY(base.aspect) }
+            : base;
+      });
+    }
     setStage("editor");
   }
 
@@ -852,6 +944,7 @@ export default function Editor() {
         setSlowHint(j.stage === "transcribe" && j.progress < 0.1 && Date.now() - started > 12000);
         if (j.status === "error") {
           setError(j.error || t.errProcessing);
+          setRetryable(j.mode === "stream" ? j.id : null);
           setStage("upload");
           loadUsage(); // минуты за отказ или сбой движок вернул
           return;
@@ -860,8 +953,11 @@ export default function Editor() {
           trackGoal("processed");
           if (fromEngine) setVideoUrl(sourceUrl(j.id));
           openReady(j);
-          // Из видео вышло несколько рилсов — сразу показываем их все, а не только первый
-          if ((j.highlights?.length ?? 0) > 1) setFound(true);
+          // Стрим с галочкой «Сразу собрать» — «Скачать все» запустит эффект, когда проект откроется
+          if (autoAll.current === j.id && j.highlights?.length) {
+            autoAll.current = null;
+            setAutoRun(j.id);
+          } else if ((j.highlights?.length ?? 0) > 1) setFound(true); // несколько рилсов — сразу показываем все
           return;
         }
       } catch (e) {
@@ -1236,14 +1332,20 @@ export default function Editor() {
   const speakers = job?.speakers;
   const canSplit = Boolean(speakers && speakers.length >= 2 && splitApart(speakers[0], speakers[1], job?.width ?? 1920));
   // Окна участников — как split_panels в движке: в 16:9 рядом (половина ширины), иначе друг над другом
+  // Стрим с найденной вебкой: «вебка сверху, игра снизу» — только в вертикали 9:16 (как в движке)
+  const streamCam = s.layout === "stream" && s.aspect === "9:16" ? (job?.facecam ?? null) : null;
   const split = useMemo<[Panel, Panel] | null>(() => {
+    if (streamCam) return streamPanels(streamCam, job?.width ?? 1920, job?.height ?? 1080, canvas.w, canvas.h);
     if (s.layout !== "split" || !canSplit || !speakers) return null;
     const sw = job?.width ?? 1920;
     const sh = job?.height ?? 1080;
     const side = canvas.w > canvas.h;
     const aspect = side ? canvas.w / 2 / canvas.h : canvas.w / (canvas.h / 2);
     return [panelRect(speakers[0], sw, sh, aspect, speakers[1]), panelRect(speakers[1], sw, sh, aspect, speakers[0])];
-  }, [s.layout, canSplit, speakers, canvas, job?.width, job?.height]);
+  }, [s.layout, canSplit, speakers, canvas, job?.width, job?.height, streamCam]);
+  // Стык окон (доля высоты): «пополам» — середина, «вебка + игра» — под вебкой
+  const seam = streamCam ? streamTopPx(canvas.h) / canvas.h : 0.5;
+  const layoutOut = streamCam ? "stream" : split ? "split" : "single";
   // «Кино»: вставки B-roll на словах по теме и стоп-кадр на цитате (время клипа) — как broll.py в движке.
   // Стоп-кадр — не в «пополам»
   const cinemaBr = useMemo(
@@ -1837,7 +1939,7 @@ export default function Editor() {
         faceX: s.autoCrop ? faceX : null,
         faceY,
         frameScale: s.frameScale,
-        layout: split ? "split" : "single",
+        layout: layoutOut,
         aspect: s.aspect,
         badge: s.badge && isPaidPlan(u?.plan, u?.anon), // во Free движок и так ставит водяной знак
       });
@@ -1889,7 +1991,7 @@ export default function Editor() {
       faceX: s.autoCrop ? fx : null,
       faceY: fy,
       frameScale: s.frameScale,
-      layout: split ? "split" : "single",
+      layout: layoutOut,
       aspect: s.aspect,
       hook: s.hookOn && hook.trim() ? hook.trim() : null,
       removePauses: s.removePauses,
@@ -2090,6 +2192,17 @@ export default function Editor() {
     }
     if (mine()) setBatch((b) => (b ? { ...b, items, running: false, stopped: batchStop.current } : b));
   }
+
+  // «Сразу собрать все клипы» у стрима: проект открыт, его настройки и клипы — уже в этом рендере
+  useEffect(() => {
+    if (!autoRun || stage !== "editor" || job?.id !== autoRun || !highlights.length) return;
+    const id = setTimeout(() => {
+      setAutoRun(null);
+      exportAll();
+    }, 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- exportAll свежий из этого рендера; запуск — по autoRun
+  }, [autoRun, stage, job?.id, highlights.length]);
 
   /** Архив ответил «часть клипов не найдена» (проект удалили, машина потеряла файлы): какие пропали — снова в
    *  очередь, их дособерёт «Собрать оставшиеся» */
@@ -2365,7 +2478,7 @@ export default function Editor() {
           </div>
         )}
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
-        {paywall && <Paywall {...paywall} studio={user?.plan === "pro"} onClose={() => setPaywall(null)} />}
+        {paywall && <Paywall {...paywall} studio={paywall.studio ?? user?.plan === "pro"} onClose={() => setPaywall(null)} />}
         <main
           className={`mx-auto grid w-full flex-1 content-start items-start gap-x-14 gap-y-12 px-5 pb-12 pt-8 sm:pt-12 [@media(max-height:760px)]:pt-6 ${
             hasProjects ? "max-w-5xl lg:grid-cols-[minmax(0,1fr)_340px]" : "max-w-xl"
@@ -2395,6 +2508,54 @@ export default function Editor() {
               </div>
 
               <div className="up-body">
+                {engineOk !== false && (
+                  <div className="mb-5">
+                    <div
+                      role="radiogroup"
+                      aria-label={t.modeLabel}
+                      className="grid grid-cols-2 rounded-[10px] border border-line-strong p-1 text-[14px] font-semibold"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!streamMode}
+                        onClick={() => setStreamMode(false)}
+                        className={`h-9 cursor-pointer rounded-[7px] transition-colors ${!streamMode ? "bg-fg text-ink" : "text-dim hover:text-fg"}`}
+                      >
+                        {t.modeVideo}
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={streamMode}
+                        onClick={pickStream}
+                        className={`flex h-9 cursor-pointer items-center justify-center gap-2 rounded-[7px] transition-colors ${
+                          streamMode ? "bg-fg text-ink" : "text-dim hover:text-fg"
+                        }`}
+                      >
+                        {t.modeStream}
+                        <span className="rounded-[4px] bg-[#ffd60a] px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wider text-[#17140f]">
+                          Studio
+                        </span>
+                      </button>
+                    </div>
+                    {streamMode && (
+                      <div className="mt-3 text-sm leading-relaxed text-dim">
+                        <p>{t.streamHint}</p>
+                        <p className="mt-1 font-mono text-xs text-faint">{t.streamMinutes}</p>
+                        <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-fg">
+                          <input
+                            type="checkbox"
+                            checked={streamAuto}
+                            onChange={(e) => setStreamAuto(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#17140f]"
+                          />
+                          {t.streamAuto}
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {engineOk === false && SANDBOX && (wake?.state === "quota" || wake?.state === "failed") ? (
                   <div className="up-alert">
                     <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
@@ -2455,7 +2616,7 @@ export default function Editor() {
                     <BigWordmark intro="mount" lift={dragOver} className="bw-upload" />
                     <p className="mt-4 text-center text-[17px] font-semibold leading-snug">{t.dropVideo}</p>
                     <p className="mt-1 text-center font-mono text-xs text-faint">
-                      {SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}
+                      {streamMode ? t.streamDropFormats : SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}
                     </p>
                     {minutesLeft && <p className="mt-1 text-center font-mono text-xs text-dim">{minutesLeft}</p>}
                     <button type="button" disabled={!engineOk} onClick={() => inputRef.current?.click()} className="up-pick mt-5">
@@ -2479,7 +2640,7 @@ export default function Editor() {
                           inputMode="url"
                           value={link}
                           onChange={(e) => setLink(e.target.value)}
-                          placeholder={t.linkPlaceholder}
+                          placeholder={streamMode ? t.streamLinkPlaceholder : t.linkPlaceholder}
                           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint sm:text-[15px]"
                         />
                       </div>
@@ -2528,6 +2689,11 @@ export default function Editor() {
               {error && <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
               {error}
             </p>
+            {retryable && error && (
+              <button onClick={() => retryStream(retryable)} className="up-ghost mt-2">
+                <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.streamRetry}
+              </button>
+            )}
 
             {SANDBOX && engineOk && wake?.state === "asleep" && recent.length === 0 && (
               <button onClick={wakeForRecent} className="up-ghost mt-6">
@@ -2554,6 +2720,11 @@ export default function Editor() {
                       <span className="up-card-name" title={r.name}>{projectTitle(r.name)}</span>
                       <span className="up-card-meta">
                         <span>{formatTime(r.duration)}</span>
+                        {r.mode === "stream" && (
+                          <span className="rounded-[4px] bg-fg px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wider text-ink">
+                            {t.streamBadge}
+                          </span>
+                        )}
                         <span className="up-card-clips">{t.clipsCount(r.clips)}</span>
                       </span>
                       <Note className="up-card-go">{t.openProject}</Note>
@@ -2581,7 +2752,10 @@ export default function Editor() {
   if (stage === "uploading" || stage === "processing") {
     // Файл: «Загрузка файла» → …; ссылка: «Скачивание по ссылке» → …
     const stages = STAGES.filter((key) => key !== (fromLink ? "upload" : "download"));
-    const found = stages.findIndex((key) => key === job?.stage);
+    // Стрим ждёт облачное распознавание (queue) — это всё ещё расшифровка
+    const jobStage = job?.stage === "queue" ? "transcribe" : job?.stage;
+    const found = stages.findIndex((key) => key === jobStage);
+    const isStream = job?.mode === "stream" || streamMode;
     const first = stage === "uploading" || (fromLink && (!job || job.stage === "download"));
     const current = first ? 0 : Math.max(found, 1);
     const firstP = fromLink ? (job?.stage === "download" ? (job?.progress ?? 0) : 0) : uploadP;
@@ -2623,7 +2797,7 @@ export default function Editor() {
                         ) : null}
                       </span>
                       <span className={done ? "text-dim line-through decoration-[rgba(184,54,26,0.55)]" : now ? "font-semibold text-fg" : "text-faint"}>
-                        {t.stages[key]}
+                        {isStream && (key === "highlights" || key === "face") ? t.streamStages[key] : t.stages[key]}
                       </span>
                       {pct !== null && (
                         <span className="ml-auto font-mono text-xs tabular-nums text-dim">{Math.round(pct * 100)}%</span>
@@ -2637,7 +2811,12 @@ export default function Editor() {
                 <span style={{ width: `${overall * 100}%` }} />
               </div>
             </div>
-            {slowHint && (
+            {isStream ? (
+              <p className="postit relative mt-8 flex rotate-[1deg] gap-2 px-5 pb-4 pt-5 text-sm leading-relaxed">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                {job?.stage === "queue" ? t.streamQueue : t.streamWait}
+              </p>
+            ) : slowHint && (
               <p className="postit relative mt-8 flex rotate-[1deg] gap-2 px-5 pb-4 pt-5 text-sm leading-relaxed">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {SANDBOX ? t.slowHintCpu : t.slowHint}
@@ -3020,8 +3199,10 @@ export default function Editor() {
                 zoom={split ? 1 : zoom}
                 focus={focus}
                 frame={frame}
-                faceY={splitNow ? (canvas.w > canvas.h ? 0.52 : 0.26) : faceOut}
+                faceY={splitNow ? (streamCam ? seam / 2 : canvas.w > canvas.h ? 0.52 : 0.26) : faceOut}
                 split={splitNow}
+                seam={seam}
+                hookAt={streamCam ? streamTopPx(canvas.h) + STREAM_HOOK_GAP : null}
                 canvas={canvas}
                 style={
                   // «Кино»: фраза цитаты — курсивом, как в движке (середина фразы внутри окна цитаты)
@@ -3097,6 +3278,7 @@ export default function Editor() {
             onHook={(v) => setHooks((h) => ({ ...h, [hookKey]: v }))}
             hasFace={faceX != null}
             speakers={canSplit ? (job?.speakers?.length ?? 0) : 0}
+            facecam={Boolean(job?.facecam)}
             speakerMode={job?.track?.mode === "speaker"}
             sourceAspect={job?.width && job?.height ? job.width / job.height : 16 / 9}
             langs={job?.speech === "no_speech" || job?.speech === "no_audio" ? [] : langOptions}

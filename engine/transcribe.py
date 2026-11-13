@@ -105,7 +105,7 @@ def _run(model: WhisperModel, wav_path: str, on_progress, language: str | None):
     return {"language": info.language, "words": words, "dropped": dropped}
 
 
-def _groq(wav_path: str, on_progress, language: str | None) -> dict | None:
+def _groq(wav_path: str, on_progress, language: str | None, cache_dir: str | None = None) -> dict | None:
     """Облачный Whisper в Groq — процессор машины не тратится. None — считать локально: нет ключа,
     CLIPZY_ASR=local или Groq не справился (GroqUnavailable и вообще любая ошибка)."""
     key = os.environ.get("GROQ_API_KEY", "").strip().strip("\"'")
@@ -114,15 +114,22 @@ def _groq(wav_path: str, on_progress, language: str | None) -> dict | None:
     try:
         import asr_groq
 
-        return asr_groq.transcribe(wav_path, on_progress=on_progress, language=language, local=_gap)
+        return asr_groq.transcribe(wav_path, on_progress=on_progress, language=language, local=_gap, cache_dir=cache_dir)
     except Exception as e:
         print(f"[whisper] Groq недоступен ({type(e).__name__}: {str(e).replace(key, '***')[:160]}), считаю локально",
               flush=True)
         return None
 
 
-def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None = None) -> dict:
-    """Сначала Groq (если задан GROQ_API_KEY); иначе или при сбое — видеокарта, при любой ошибке CUDA — процессор."""
+class CloudOnly(RuntimeError):
+    """Стрим: облако не справилось, а считать 4 часа на процессоре машины нельзя — задача ждёт повтора."""
+
+
+def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None = None, cache_dir: str | None = None,
+               allow_local: bool = True) -> dict:
+    """Сначала Groq (если задан GROQ_API_KEY); иначе или при сбое — видеокарта, при любой ошибке CUDA — процессор.
+    cache_dir — куски, распознанные Groq, лежат на диске (стрим продолжится после сна машины);
+    allow_local=False — без локального запасного пути (CloudOnly), если машина без видеокарты"""
     global device_in_use
     show, shown = on_progress, [0.0]
 
@@ -130,10 +137,12 @@ def transcribe(wav_path: str, on_progress=lambda p: None, language: str | None =
         shown[0] = max(shown[0], p)
         show(shown[0])
 
-    res = _groq(wav_path, report, language)
+    res = _groq(wav_path, report, language, cache_dir)
     if res is not None:
         device_in_use = "groq"
         return res
+    if not allow_local and DEVICE == "cpu":
+        raise CloudOnly("Облачное распознавание недоступно")
     if shown[0]:  # Groq сдался на середине — локальный проход ведёт полосу дальше с того же места, а не с нуля
         base = shown[0]
         on_progress = lambda p: report(base + (1 - base) * p)  # noqa: E731

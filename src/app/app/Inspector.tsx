@@ -7,7 +7,7 @@ import ColorSwatches from "@/components/ColorSwatches";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { ACCENTS, CAPTION_STYLES, type CaptionStyleId, TEXT_COLORS, formatTime } from "@/lib/captions";
 import { CINEMA_MUSIC, CINEMA_STYLE } from "@/lib/cinema";
-import { ASPECTS, type Aspect, type HookIdea, MUSIC_TRACKS, uploadMusic } from "@/lib/engine";
+import { ASPECTS, type Aspect, type HookIdea, type Layout, MUSIC_TRACKS, STREAM_TOP, uploadMusic } from "@/lib/engine";
 import type { SfxStyle } from "@/lib/sfx";
 import { useLocale } from "@/i18n/client";
 import av from "@/i18n/dict/av";
@@ -25,8 +25,8 @@ export type Settings = {
   cropX: number;
   /** 1 — заполнить 9:16, 0 — весь кадр целиком на размытом фоне */
   frameScale: number;
-  /** split — «экран пополам»: двое участников сверху и снизу (в 16:9 — рядом) */
-  layout: "single" | "split";
+  /** split — «экран пополам»: двое участников сверху и снизу (в 16:9 — рядом); stream — вебка сверху, игра снизу */
+  layout: Layout;
   /** Формат готового видео: 9:16 (Reels/Shorts/TikTok), 1:1 (лента), 16:9 (YouTube) */
   aspect: Aspect;
   hookOn: boolean;
@@ -161,6 +161,7 @@ export default function Inspector({
   onHook,
   hasFace,
   speakers = 0,
+  facecam = false,
   speakerMode = false,
   sourceAspect = 16 / 9,
   langs,
@@ -183,6 +184,8 @@ export default function Inspector({
   hasFace: boolean;
   /** Сколько постоянных участников нашёл движок */
   speakers?: number;
+  /** Стрим, и движок нашёл на нём вебку: можно «вебка сверху, игра снизу» */
+  facecam?: boolean;
   /** Пропорция исходника (ширина/высота): вертикальное видео в горизонтальном кадре лучше показать целиком */
   sourceAspect?: number;
   /** Камера режет на того, кто говорит */
@@ -298,24 +301,27 @@ export default function Inspector({
           ))}
         </div>
         <p className="mb-3.5 text-xs text-faint">{t.frame.formatHints[s.aspect]}</p>
-        {speakers >= 2 && (
+        {(speakers >= 2 || facecam) && (
           <div role="radiogroup" aria-label={t.frame.layout} className="mb-3 grid grid-cols-2 rounded-md border border-line-strong p-0.5">
             {(
               [
                 ["single", t.frame.single],
-                ["split", t.frame.split],
-              ] as const
+                facecam ? ["stream", t.frame.stream] : ["split", t.frame.split],
+              ] as [Layout, string][]
             ).map(([v, label]) => (
               <button
                 key={v}
                 role="radio"
                 aria-checked={s.layout === v}
-                // Пополам друг над другом субтитры встают на стык окон, рядом (16:9) — вниз
+                // Пополам друг над другом субтитры встают на стык окон, рядом (16:9) — вниз.
+                // «Вебка + игра» — только вертикаль, субтитры на стыке вебки и игры
                 onClick={() =>
                   set(
                     v === "split"
                       ? { layout: v, captionY: s.aspect === "16:9" ? CAPTION_Y["16:9"] : 50 }
-                      : { layout: v, captionY: s.captionY === 50 ? CAPTION_Y[s.aspect] : s.captionY },
+                      : v === "stream"
+                        ? { layout: v, aspect: "9:16", captionY: STREAM_CAPTION_Y, frameScale: 1 }
+                        : { layout: v, captionY: isSeamY(s.captionY) ? CAPTION_Y[s.aspect] : s.captionY },
                   )
                 }
                 className={`h-8 cursor-pointer rounded text-[13px] transition-colors ${
@@ -327,12 +333,15 @@ export default function Inspector({
             ))}
           </div>
         )}
-        {s.layout === "split" && speakers >= 2 ? (
+        {s.layout === "stream" && facecam ? (
+          <p className="text-xs leading-relaxed text-faint">{t.frame.streamHint}</p>
+        ) : s.layout === "split" && speakers >= 2 ? (
           <p className="text-xs leading-relaxed text-faint">
             {s.aspect === "16:9" ? t.frame.splitHintSide : t.frame.splitHint}
           </p>
         ) : (
           <>
+        {facecam && s.aspect !== "9:16" && <p className="mb-3 text-xs leading-relaxed text-faint">{t.frame.streamVertical}</p>}
         <div role="radiogroup" aria-label={t.frame.scale} className="mb-3 grid grid-cols-2 rounded-md border border-line-strong p-0.5">
           {(
             [
@@ -585,11 +594,21 @@ function SpeedPicker({
 
 /** Обычное место субтитров в каждом формате (доля высоты, %) */
 const CAPTION_Y: Record<Aspect, number> = { "9:16": 68, "1:1": 78, "16:9": 84 };
+/** «Вебка + игра»: субтитры на стыке — вебка занимает верхние 40% (STREAM_TOP) */
+export const STREAM_CAPTION_Y = Math.round(STREAM_TOP * 100);
+/** Субтитры стоят на стыке окон («пополам» или «вебка + игра») — их не двигали */
+const isSeamY = (y: number) => y === 50 || y === STREAM_CAPTION_Y;
 
 /** Смена формата: субтитры — на обычное место формата (если их не двигали), вертикальное видео в 16:9 — целиком */
 function formatPatch(s: Settings, aspect: Aspect, sourceAspect: number): Partial<Settings> {
   const patch: Partial<Settings> = { aspect };
-  const standard = Object.values(CAPTION_Y).includes(s.captionY) || s.captionY === 50;
+  const standard = Object.values(CAPTION_Y).includes(s.captionY) || isSeamY(s.captionY);
+  // «Вебка + игра» — только в 9:16: в другом формате обычный кадр
+  if (s.layout === "stream" && aspect !== "9:16") {
+    patch.layout = "single";
+    if (standard) patch.captionY = CAPTION_Y[aspect];
+    return patch;
+  }
   if (standard) patch.captionY = s.layout === "split" ? (aspect === "16:9" ? CAPTION_Y[aspect] : 50) : CAPTION_Y[aspect];
   if (sourceAspect < 1 && aspect === "16:9") patch.frameScale = 0;
   else if (sourceAspect < 1 && s.aspect === "16:9" && s.frameScale === 0) patch.frameScale = 1;

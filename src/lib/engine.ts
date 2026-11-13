@@ -77,7 +77,8 @@ export type Job = {
   id: string;
   name: string;
   status: "queued" | "processing" | "ready" | "error";
-  stage: "download" | "queued" | "audio" | "transcribe" | "highlights" | "face" | "done";
+  /** queue — стрим ждёт облачное распознавание (оно было перегружено) */
+  stage: "download" | "queued" | "queue" | "audio" | "transcribe" | "highlights" | "face" | "done";
   progress: number;
   error?: string | null;
   duration?: number;
@@ -110,13 +111,19 @@ export type Job = {
   sound?: [number, number][] | null;
   /** Звуки эффектов и правила их выбора — от движка, чтобы превью звучало как рендер */
   sfxKit?: SfxKit;
+  /** stream — стрим: 10 лучших моментов, вертикаль «вебка сверху, игра снизу» */
+  mode?: "stream" | null;
+  /** Стрим: рамка вебки (доли кадра) и лицо в ней [cx, cy, ширина]; null — вебки нет (stream.find_facecam) */
+  facecam?: Facecam | null;
 };
+
+export type Facecam = { x: number; y: number; w: number; h: number; face: [number, number, number] };
 
 /** Участник подкаста: где лицо и какое окно исходника показать в половине экрана (доли кадра) */
 export type Panel = { x: number; y: number; w: number; h: number };
 export type Speaker = { x: number; y: number; size: number; panel: Panel };
 
-export type RecentJob = { id: string; name: string; duration: number; created: number; clips: number };
+export type RecentJob = { id: string; name: string; duration: number; created: number; clips: number; mode?: "stream" | null };
 
 /**
  * Надпись, эмодзи или стрелка поверх видео (до 20 на клип). Лежит над видео и субтитрами, под водяным знаком.
@@ -182,7 +189,8 @@ export type RenderOptions = {
   coldOpen?: [number, number] | null;
   /** Надписи, эмодзи и стрелки поверх видео */
   overlays?: Overlay[];
-  layout: "single" | "split";
+  /** stream — вебка сверху, игра снизу (у стрима с найденной вебкой) */
+  layout: Layout;
   aspect: Aspect;
   /** Водяной знак по желанию на платном тарифе */
   badge: boolean;
@@ -482,20 +490,21 @@ export function fileDuration(file: File): Promise<number | null> {
   });
 }
 
-/** Загрузка через XHR — ради прогресса. Токен свежий: лимиты зависят от плана, а план могли сменить. */
-export async function uploadVideo(file: File, onProgress: (p: number) => void): Promise<{ id: string }> {
+/** Загрузка через XHR — ради прогресса. Токен свежий: лимиты зависят от плана, а план могли сменить.
+ *  mode "stream" — стрим (Studio): до STREAM_MAX_MINUTES, движок ищет 10 моментов и вебку */
+export async function uploadVideo(file: File, onProgress: (p: number) => void, mode?: "stream"): Promise<{ id: string }> {
   if (!(await wakeEngine())) throw new Error(err().offline);
   const { token, user } = await engineSession(true);
   // Лимит длины — по плану: заведомо длинное видео не грузим (движок всё равно проверит сам)
-  const max = maxMinutesFor(user.plan, user.anon);
+  const max = mode === "stream" ? STREAM_MAX_MINUTES : maxMinutesFor(user.plan, user.anon);
   if (max) {
     const d = await fileDuration(file);
-    const paidMax = paidPlan(user.plan, user.anon) ? null : engineLimits.paidMaxMinutes;
+    const paidMax = mode === "stream" || paidPlan(user.plan, user.anon) ? null : engineLimits.paidMaxMinutes;
     if (d && d > max * 60 + 5) throw new EngineError(err().tooLong(max, paidMax), 400);
   }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${ENGINE_URL}/jobs`);
+    xhr.open("POST", `${ENGINE_URL}/jobs${mode === "stream" ? "?mode=stream" : ""}`);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("X-Lang", uiLang());
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
@@ -515,19 +524,31 @@ export async function uploadVideo(file: File, onProgress: (p: number) => void): 
   });
 }
 
-/** Видео по ссылке (YouTube, VK Видео, Rutube): движок скачает его сам. rights — пользователь подтвердил права. */
-export async function createJobFromUrl(url: string, rights: boolean): Promise<{ id: string }> {
+/** Видео по ссылке (YouTube, VK Видео, Rutube, Twitch): движок скачает его сам. rights — пользователь подтвердил права.
+ *  mode "stream" — запись стрима (Studio) */
+export async function createJobFromUrl(url: string, rights: boolean, mode?: "stream"): Promise<{ id: string }> {
   if (!(await wakeEngine())) throw new Error(err().offline);
   // Свежий токен: лимиты зависят от плана
   const res = await efetch(
     "/jobs/from-url",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, rights }) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(mode ? { url, rights, mode } : { url, rights }),
+    },
     true,
     true,
   );
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new EngineError(body?.detail || err().fromUrl, res.status);
   return body;
+}
+
+/** «Повторить» стрим, который не дошёл до конца: движок продолжит с уже распознанного */
+export async function retryJob(id: string): Promise<void> {
+  if (!(await wakeEngine())) throw new Error(err().offline);
+  const res = await efetch(`/jobs/${id}/retry`, { method: "POST" });
+  if (!res.ok) await json(res); // бросит EngineError с текстом движка
 }
 
 export type CoverOptions = {
@@ -538,7 +559,7 @@ export type CoverOptions = {
   faceX: number | null;
   faceY: number | null;
   frameScale: number;
-  layout: "single" | "split";
+  layout: Layout;
   aspect: Aspect;
   /** Водяной знак по желанию на платном тарифе — как у клипа */
   badge: boolean;
@@ -679,6 +700,55 @@ export function retarget(p: number, frac0: number, frac1: number) {
   if (1 - 2 * lo1 <= 1e-6) return 0.5;
   const center = lo0 + p * (1 - 2 * lo0);
   return Math.min(Math.max((center - lo1) / (1 - 2 * lo1), 0), 1);
+}
+
+export type Layout = "single" | "split" | "stream";
+
+/** Стримы — в Studio (и у создателя): тот же список, что STREAM_PLANS в движке */
+export const canStream = (u: EngineUser | null | undefined) => Boolean(u && !u.anon && ["studio", "creator"].includes(u.plan));
+/** Стрим длиной до 4 часов; минуты месяца — четверть длины (STREAM_MAX_MINUTES, STREAM_MINUTE_RATE в движке) */
+export const STREAM_MAX_MINUTES = 240;
+export const STREAM_MINUTE_RATE = 0.25;
+/** Стрим: доля высоты под вебку (stream.STREAM_TOP), вебку режем чуть внутри её рамки (CAM_INSET),
+ *  хук — на игре, на HOOK_GAP px ниже стыка (как в движке) */
+export const STREAM_TOP = 0.4;
+const CAM_INSET = 0.92;
+export const STREAM_HOOK_GAP = 132;
+
+/** Высота окна вебки в px готового кадра — чётная, как top_h в движке */
+export const streamTopPx = (oh: number) => Math.floor((oh * STREAM_TOP) / 2) * 2;
+
+/** Окна исходника для «вебка сверху, игра снизу» (stream.stream_panels): вебка — внутри своей рамки,
+ *  игра — во всю высоту по центру, но мимо вебки */
+export function streamPanels(cam: Facecam, sw: number, sh: number, ow: number, oh: number): [Panel, Panel] {
+  const topH = streamTopPx(oh);
+  const botH = oh - topH;
+  const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+  const fit = (cx: number, cy: number, cw: number, ch: number, aspect: number): Panel => {
+    if (cw / ch < aspect) cw = ch * aspect;
+    else ch = cw / aspect;
+    const k = Math.min(1, sw / cw, sh / ch);
+    cw *= k;
+    ch *= k;
+    const x0 = Math.min(Math.max(cx - cw / 2, 0), sw - cw);
+    const y0 = Math.min(Math.max(cy - ch / 2, 0), sh - ch);
+    return { x: r4(x0 / sw), y: r4(y0 / sh), w: r4(cw / sw), h: r4(ch / sh) };
+  };
+  const inside = (cx: number, cy: number, cw: number, ch: number, aspect: number) =>
+    cw / ch > aspect ? fit(cx, cy, ch * aspect, ch, aspect) : fit(cx, cy, cw, cw / aspect, aspect);
+  const fx = cam.x * sw;
+  const fy = cam.y * sh;
+  const fw = cam.w * sw;
+  const fh = cam.h * sh;
+  const top = inside(fx + fw / 2, fy + fh / 2, fw * CAM_INSET, fh * CAM_INSET, ow / topH);
+  const game = fit(sw / 2, sh / 2, sw, sh, ow / botH);
+  const gw = game.w * sw;
+  let gx = game.x * sw;
+  if (fx < gx + gw && fx + fw > gx) {
+    gx = fx + fw / 2 < sw / 2 ? Math.min(fx + fw, sw - gw) : Math.max(fx - gw, 0);
+    game.x = r4(gx / sw);
+  }
+  return [top, game];
 }
 
 type Person = { x: number; y: number; size: number };

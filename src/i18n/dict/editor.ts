@@ -227,6 +227,26 @@ const ru = {
   allPaywallTitle: "Все клипы одним архивом — в Studio",
   allPaywallText: "В Studio все клипы из видео соберутся по очереди и скачаются одним ZIP-архивом. До 24 клипов из видео, без водяного знака.",
   authToAll: "Скачать все клипы одним архивом можно в Studio. Войдите в аккаунт Studio или зарегистрируйтесь — проект сохранится.",
+
+  // Стрим (Studio): 10 моментов из записи стрима, вебка сверху, игра снизу
+  modeLabel: "Что нарезаем",
+  modeVideo: "Видео",
+  modeStream: "Стрим",
+  streamHint:
+    "Запись стрима до 4 часов → 10 лучших моментов вертикальными клипами: вебка сверху, игра снизу, субтитры и хук. Ссылкой с Twitch или VK — быстрее, чем файлом.",
+  streamMinutes: "В минуты месяца идёт четверть длины стрима: 4 часа — 60 минут.",
+  streamAuto: "Сразу собрать все клипы в ZIP-архив",
+  streamDropFormats: "MP4 · MOV · WEBM · запись стрима до 4 часов",
+  streamLinkPlaceholder: "twitch.tv/videos/… · vkvideo.ru/video-…",
+  streamPaywallTitle: "Клипы из стримов — в Studio",
+  streamPaywallText:
+    "Загрузите запись стрима до 4 часов — Clipzy сам найдёт 10 лучших моментов и соберёт вертикальные клипы: вебка сверху, игра снизу, субтитры и хук.",
+  streamStages: { highlights: "Поиск 10 лучших моментов", face: "Поиск вебки" },
+  streamWait: "Стрим на несколько часов обрабатывается дольше обычного видео — до 15 минут. Не закрывайте вкладку.",
+  streamQueue: "Облачное распознавание речи сейчас занято — ждём очередь. Распознанное сохраняется, делать ничего не нужно.",
+  streamRetry: "Повторить",
+  streamTooLong: "Стрим длиннее 4 часов. Загрузите кусок покороче.",
+  streamBadge: "Стрим",
 };
 
 const en: typeof ru = {
@@ -437,6 +457,25 @@ const en: typeof ru = {
   allPaywallTitle: "All clips in one archive — Studio",
   allPaywallText: "On Studio, every clip from the video renders one after another and downloads as a single ZIP. Up to 24 clips per video, no watermark.",
   authToAll: "Downloading all clips as one archive is part of Studio. Sign in to your Studio account or sign up — your project will be saved.",
+
+  modeLabel: "What are we cutting",
+  modeVideo: "Video",
+  modeStream: "Stream",
+  streamHint:
+    "A stream recording up to 4 hours → the 10 best moments as vertical clips: webcam on top, game below, captions and a hook. A Twitch or VK link is faster than a file.",
+  streamMinutes: "A stream counts as a quarter of its length toward your monthly minutes: 4 hours is 60 minutes.",
+  streamAuto: "Render all clips into a ZIP right away",
+  streamDropFormats: "MP4 · MOV · WEBM · stream recording up to 4 hours",
+  streamLinkPlaceholder: "twitch.tv/videos/… · vkvideo.ru/video-…",
+  streamPaywallTitle: "Stream clips — Studio",
+  streamPaywallText:
+    "Upload a stream recording up to 4 hours — Clipzy finds the 10 best moments and builds vertical clips: webcam on top, game below, captions and a hook.",
+  streamStages: { highlights: "Finding the 10 best moments", face: "Finding the webcam" },
+  streamWait: "A multi-hour stream takes longer than a regular video — up to 15 minutes. Keep this tab open.",
+  streamQueue: "Cloud speech recognition is busy right now — waiting in line. Progress is saved, nothing to do.",
+  streamRetry: "Retry",
+  streamTooLong: "The stream is longer than 4 hours. Upload a shorter part.",
+  streamBadge: "Stream",
 };
 
 const editor: Dict<typeof ru> = { ru, en };

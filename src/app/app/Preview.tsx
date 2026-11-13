@@ -82,6 +82,8 @@ export default function Preview({
   frame,
   faceY,
   split = null,
+  seam = 0.5,
+  hookAt = null,
   canvas = { w: 1080, h: 1920 },
   watermark = true,
   look = null,
@@ -125,6 +127,10 @@ export default function Preview({
   faceY: number | null;
   /** «Экран пополам»: окна исходника для двух половин (в горизонтальном кадре — левая и правая) */
   split?: [Panel, Panel] | null;
+  /** Стык окон друг над другом (доля высоты): «пополам» — 0.5, «вебка + игра» — под вебкой (STREAM_TOP) */
+  seam?: number;
+  /** Где хук (px кадра) — задано явно («вебка + игра»: на игре под стыком); null — там, где он не закроет лицо */
+  hookAt?: number | null;
   /** Размер готового кадра в пикселях: 1080×1920, 1920×1080 или 1080×1080 */
   canvas?: { w: number; h: number };
   /** Во Free водяной знак есть в итоговом видео — показываем и в превью */
@@ -194,6 +200,10 @@ export default function Preview({
   // Ширина строки субтитров и хука — как caption_max_w / hook_wrap_w в движке
   const capW = Math.min(canvas.w - 120, Math.round(Math.min(canvas.w, canvas.h) * 1.25));
   const hookW = Math.min(canvas.w - 300, 1300);
+  // Хук: место задано («вебка + игра») или обходит лицо (hook_top в движке). «Кино»: затемнение под хуком —
+  // при заданном месте начинается чуть выше хука, вебку не трогает (как render_hook_cinema_frames)
+  const hookY = hookAt ?? hookTop(hookH, faceY, captionY, canvas.h);
+  const bandTop = hookAt != null ? Math.max(hookAt - 104 * 0.6, 0) : 0;
 
   // Размытый фон — вторая копия видео, идёт синхронно с основной
   useEffect(() => {
@@ -218,7 +228,10 @@ export default function Preview({
     <div className="studio-frame relative h-full w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
       {split ? (
         // Вторая половина (нижняя или правая) — вторая копия видео, идёт синхронно с основной
-        <div className={`absolute overflow-hidden ${side ? "inset-y-0 right-0 w-1/2" : "inset-x-0 bottom-0 h-1/2"}`} style={grade}>
+        <div
+          className={`absolute overflow-hidden ${side ? "inset-y-0 right-0 w-1/2" : "inset-x-0 bottom-0"}`}
+          style={side ? grade : { ...grade, height: `${(1 - seam) * 100}%` }}
+        >
           <video ref={bgRef} src={videoUrl} muted playsInline aria-hidden="true" className="pointer-events-none" style={panelStyle(split[1])} />
         </div>
       ) : blur && (
@@ -237,7 +250,7 @@ export default function Preview({
         className="absolute overflow-hidden"
         style={{
           ...(split
-            ? { left: 0, top: 0, width: side ? "50%" : "100%", height: side ? "100%" : "50%" }
+            ? { left: 0, top: 0, width: side ? "50%" : "100%", height: side ? "100%" : `${seam * 100}%` }
             : { left: "50%", top: "50%", transform: "translate(-50%, -50%)", width: `${frame.w * 100}%`, height: `${frame.h * 100}%` }),
           ...grade,
         }}
@@ -270,7 +283,8 @@ export default function Preview({
       </div>
       {split && (
         <div
-          className={`absolute bg-black/85 ${side ? "inset-y-0 left-1/2 w-[3px] -translate-x-1/2" : "inset-x-0 top-1/2 h-[3px] -translate-y-1/2"}`}
+          className={`absolute bg-black/85 ${side ? "inset-y-0 left-1/2 w-[3px] -translate-x-1/2" : "inset-x-0 h-[3px] -translate-y-1/2"}`}
+          style={side ? undefined : { top: `${seam * 100}%` }}
           aria-hidden="true"
         />
       )}
@@ -301,13 +315,13 @@ export default function Preview({
             {/* Затемнение сверху под хуком — как полоса band в render_hook_cinema_frames */}
             <div
               className="cin-hook-band"
-              style={{ height: (hookTop(hookH, faceY, captionY, canvas.h) + hookH + 104 * 2.4) * K, opacity: hookOpacity }}
+              style={{ top: bandTop * K, height: (hookY + hookH + 104 * 2.4 - bandTop) * K, opacity: hookOpacity }}
             />
             <p
               ref={hookRef}
               key={hook}
               className="cin-hook cin-hook-in"
-              style={{ width: hookW * K, top: hookTop(hookH, faceY, captionY, canvas.h) * K, fontSize: 104 * K, opacity: hookOpacity }}
+              style={{ width: hookW * K, top: hookY * K, fontSize: 104 * K, opacity: hookOpacity }}
             >
               {hook
                 .split(/\s+/)
@@ -327,7 +341,7 @@ export default function Preview({
             className="absolute left-1/2 -translate-x-1/2 text-center font-extrabold text-[#0c0c0c]"
             style={{
               width: hookW * K,
-              top: hookTop(hookH, faceY, captionY, canvas.h) * K,
+              top: hookY * K,
               fontSize: 66 * K,
               lineHeight: 1.18 + 32 / 66,
               opacity: hookOpacity,

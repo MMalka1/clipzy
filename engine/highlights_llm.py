@@ -43,6 +43,27 @@ PROMPT = """Ты — опытный монтажёр коротких верти
 Ответ — только JSON без пояснений:
 {{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "quote": номер самой сильной фразы, "title": "заголовок-крючок до 8 слов на языке видео, без кавычек и эмодзи", "hooks": ["вопрос", "факт", "провокация"], "score": сила от 1 до 100}}]}}"""
 
+# Стрим (stream.py): громкие строки помечены «!!»/«!», всплески без речи — отдельные строки
+STREAM_PROMPT = """Ты — монтажёр нарезок со стримов (TikTok, Shorts, VK Клипы). Тебе дают кусок расшифровки игрового стрима.
+Каждая строка — фраза: «[номер] мм:сс текст». Пометка !! перед текстом — в этот момент очень громко (крик, смех,
+взрыв, ярость), ! — громко. Строка «(громкий момент без слов)» — всплеск звука без речи: что-то случилось в игре.
+
+Найди самые яркие моменты для отдельных роликов. Правила:
+1. Что ищем: сильная эмоция стримера (смех, крик, ярость, шок), эпичный или смешной игровой момент, фейл,
+   неожиданный поворот, мемная фраза, реакция на донат или чат, короткая сильная история или мнение.
+   Громкие строки — хорошие кандидаты, но выбирай по смыслу: просто шум без события пропускай.
+2. Фрагмент начинается чуть раньше события (подводка 3–8 секунд), чтобы зритель понял, что происходит,
+   и заканчивается реакцией — не обрывай на пике.
+3. Пропускай технические паузы, «сейчас вернусь», настройку звука, долгое чтение чата без события, рекламу.
+4. Длина — от {min_len} до {max_len} секунд по времени фраз. Фрагменты не пересекаются.
+5. До {count} фрагментов, самые сильные первыми.
+6. В каждом фрагменте отметь одну самую сильную фразу (не первую) — её покажут крупно.
+7. К каждому фрагменту — три хука на выбор (до 8 слов, на языке стрима, без кавычек и эмодзи), строго по порядку:
+   вопрос, ответ на который есть во фрагменте; факт из фрагмента (ничего не выдумывай); провокация.
+
+Ответ — только JSON без пояснений:
+{{"clips": [{{"first": номер первой фразы, "last": номер последней фразы, "quote": номер самой сильной фразы, "title": "заголовок-крючок до 8 слов в стиле нарезок со стримов, без кавычек и эмодзи", "hooks": ["вопрос", "факт", "провокация"], "score": сила от 1 до 100}}]}}"""
+
 # Варианты хука для одного клипа по запросу (кнопка «Ещё 3 варианта» в редакторе): у старых проектов
 # и у клипов, выбранных эвристикой, вариантов из основного запроса нет
 HOOKS_PROMPT = """Ты — опытный монтажёр коротких вертикальных роликов. Тебе дают текст одного ролика.
@@ -144,28 +165,38 @@ def _parse(raw: str, a: int, b: int) -> list[dict]:
 
 
 def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: float = 15, max_len: float = 60,
-                    log=print) -> list[dict]:
+                    log=print, lines: list[dict] | None = None, marks: list[str] | None = None,
+                    prompt: str | None = None, budget: float | None = None, fallback=None) -> list[dict]:
     """Клипы как find_highlights: [{id, start, end, title, score}] (+ ai: True — выбрала нейросеть).
-    Нейросеть — если есть ключ и не выключено; иначе или при сбое — эвристика"""
-    if not words:
+    Нейросеть — если есть ключ и не выключено; иначе или при сбое — эвристика.
+    Стрим (stream.py): lines — свои строки (фразы и всплески без речи), marks — пометки громкости к ним,
+    prompt — STREAM_PROMPT, budget — секунд на всё (стрим на 4 часа — много порций), fallback() — свой запасной выбор"""
+    if fallback is None:
+        def fallback():
+            return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+    if not words and not lines:
         return []
     if os.environ.get("CLIPZY_HL_LLM", "1") == "0" or not _secret():
-        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
-    sentences = split_sentences(words)
+        return fallback()
+    sentences = lines if lines is not None else split_sentences(words)
+    if not sentences:
+        return fallback()
     total = sentences[-1]["end"] - sentences[0]["start"]
     if total < min_len * 1.5:  # короткое видео — один клип, нейросеть тут не нужна
-        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+        return fallback()
     t0 = time.monotonic()
-    deadline = t0 + BUDGET
+    deadline = t0 + (budget or BUDGET)
     chunks = _chunks(sentences)
     per = max(2, min(limit, -(-limit * 2 // len(chunks))))  # с каждой порции — с запасом, лучшие отберём потом
     found: list[dict] = []
     for model in MODELS:
         try:
             for a, b in chunks:
-                lines = "\n".join(f"[{i}] {_ts(sentences[i]['start'])} {sentences[i]['text']}" for i in range(a, b))
-                prompt = PROMPT.format(min_len=int(min_len), max_len=int(max_len), count=per)
-                found += _parse(_ask(model, prompt, lines, deadline), a, b)
+                text = "\n".join(
+                    f"[{i}] {_ts(sentences[i]['start'])} {marks[i] if marks else ''}{sentences[i]['text']}" for i in range(a, b)
+                )
+                ask = (prompt or PROMPT).format(min_len=int(min_len), max_len=int(max_len), count=per)
+                found += _parse(_ask(model, ask, text, deadline), a, b)
             break
         except GroqUnavailable as e:
             log(f"[highlights] {model}: {e} — пробую дальше")
@@ -186,7 +217,7 @@ def pick_highlights(words: list[dict], wav_path: str, limit: int = 8, min_len: f
     took = time.monotonic() - t0
     if not picked:
         log(f"[highlights] нейросеть не дала клипов за {took:.1f} с — эвристика")
-        return find_highlights(words, wav_path, limit=limit, min_len=min_len, max_len=max_len)
+        return fallback()
     log(f"[highlights] нейросеть: {len(picked)} клипов за {took:.1f} с, порций {len(chunks)}")
     return [
         {
