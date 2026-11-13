@@ -21,7 +21,8 @@ const unbounded = Unbounded({
   variable: "--font-unbounded",
   subsets: ["latin", "cyrillic"],
   weight: ["800"],
-  preload: false,
+  // огромное CLIPZY на первом экране главной — этим шрифтом: без предзагрузки он бы «прыгал» при загрузке
+  preload: true,
 });
 
 // Рукописные пометки на сайте

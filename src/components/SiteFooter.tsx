@@ -12,7 +12,8 @@ import { SUPPORT } from "@/lib/support";
 const TAP = "max-md:flex max-md:min-h-11 max-md:items-center";
 
 /** Подвал всех страниц: разделы сайта, решения (SEO-страницы), документы и контакты поддержки (их проверяет платёжный провайдер). */
-export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
+export default async function SiteFooter({ logoLabel, variant = "paper" }: { logoLabel: string; variant?: "paper" | "night" }) {
+  const night = variant === "night"; // тёмная главная: без рваного края, внизу — огромное контурное CLIPZY
   const t = supportDict[await getLocale()].footer;
   const cols: { title: string; links: { href: string; label: string; hrefLang?: string }[] }[] = [
     {
@@ -40,8 +41,8 @@ export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
   ];
 
   return (
-    <footer className="torn torn-top mt-6">
-      <div className="graphite torn-sheet pt-4">
+    <footer className={night ? "n-foot" : "torn torn-top mt-6"}>
+      <div className={night ? "n-foot-sheet" : "graphite torn-sheet pt-4"}>
         {/* Логотип — отдельной строкой, пока пять колонок не влезают (телефон и планшет) */}
         <div className="mx-auto grid max-w-5xl grid-cols-2 gap-x-6 gap-y-8 px-5 py-8 text-sm md:grid-cols-4 md:py-10 lg:grid-cols-[1.2fr_1fr_1fr_1fr_1.2fr]">
           <div className="col-span-2 flex flex-wrap items-center justify-between gap-4 md:col-span-4 lg:col-span-1 lg:flex-col lg:flex-nowrap lg:items-start lg:justify-start">
@@ -99,9 +100,15 @@ export default async function SiteFooter({ logoLabel }: { logoLabel: string }) {
           </div>
         </div>
         {/* Подпись в самом низу: «clipzy» из вырезанных букв (декорация — настоящий логотип выше) */}
-        <div className="mx-auto max-w-[1400px] px-5 pb-10 pt-2 md:pb-16 md:pt-4">
-          <BigWordmark />
-        </div>
+        {night ? (
+          <p className="n-foot-word" data-fx="enter" aria-hidden="true">
+            clipzy
+          </p>
+        ) : (
+          <div className="mx-auto max-w-[1400px] px-5 pb-10 pt-2 md:pb-16 md:pt-4">
+            <BigWordmark />
+          </div>
+        )}
       </div>
     </footer>
   );

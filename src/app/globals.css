@@ -13,6 +13,8 @@
 @import "./studio.css";
 @import "./caption-styles-extra.css";
 @import "./auth-code.css";
+/* Тёмная главная («Ночь»): все правила внутри .night */
+@import "./night.css";
 
 @theme {
   --color-ink: #0b0b0b;

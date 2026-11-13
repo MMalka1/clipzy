@@ -55,6 +55,16 @@ export default function BuyPro({ className = "", initial = "pro" }: { className?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Карточка тарифа на главной (PlanPick) выбирает тариф здесь — покупка всё равно только по кнопке ниже
+  useEffect(() => {
+    const pick = (e: Event) => {
+      const want = (e as CustomEvent<unknown>).detail;
+      if (OFFERS.includes(want as Offer)) setPlan(want as Offer);
+    };
+    window.addEventListener("clipzy:plan", pick);
+    return () => window.removeEventListener("clipzy:plan", pick);
+  }, []);
+
   const seg = (on: boolean) =>
     `h-11 flex-1 cursor-pointer rounded-lg text-[15px] font-semibold transition-colors sm:h-10 ${on ? "bg-fg text-ink" : "text-dim hover:text-fg"}`;
 

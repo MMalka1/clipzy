@@ -1,65 +1,116 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { ArrowDown, Send } from "lucide-react";
-import ContactSheet, { CuttingMat } from "@/components/ContactSheet";
-import CtaIcon from "@/components/CtaIcon";
-import DemoReel from "@/components/DemoReel";
-import BeforeAfter from "@/components/BeforeAfter";
-import CinemaShowcase from "@/components/CinemaShowcase";
+import {
+  ArrowDown,
+  ArrowRight,
+  AudioLines,
+  Captions,
+  Crop,
+  Languages,
+  Plus,
+  RectangleVertical,
+  ScanFace,
+  Send,
+  Sparkles,
+  Type,
+} from "lucide-react";
 import BuyPro from "@/components/BuyPro";
-import ExampleCut from "@/components/ExampleCut";
-import FeatureDemos from "@/components/FeatureDemos";
-import FinalClap from "@/components/FinalClap";
-import IntroVideo from "@/components/IntroVideo";
-import { HandArrow, HandCheck, HandLine, HandPlus, Note, PaperClip } from "@/components/Hand";
 import JsonLd from "@/components/JsonLd";
 import LangSwitch from "@/components/LangSwitch";
 import Logo from "@/components/Logo";
-import Marked from "@/components/Marked";
-import PostStamp from "@/components/PostStamp";
-import PriceReceipt from "@/components/PriceReceipt";
 import PromoBanner from "@/components/PromoBanner";
-import RevealObserver from "@/components/RevealObserver";
 import SiteFooter from "@/components/SiteFooter";
 import SiteMenu from "@/components/SiteMenu";
-import StylePlayground from "@/components/StylePlayground";
-import TapeMarquee from "@/components/TapeMarquee";
 import UserMenu from "@/components/UserMenu";
+import AutoVideo from "@/components/night/AutoVideo";
+import CountUp from "@/components/night/CountUp";
+import LiquidFill from "@/components/night/LiquidFill";
+import PlanPick from "@/components/night/PlanPick";
+import ScrollFx from "@/components/night/ScrollFx";
+import StyleStudio from "@/components/night/StyleStudio";
 import landing from "@/i18n/dict/landing";
+import night from "@/i18n/dict/night";
 import { getLocale } from "@/i18n/server";
 import { cssVars } from "@/lib/cssVars";
 import { appLd, faqLd } from "@/lib/structured-data";
 import { SUPPORT } from "@/lib/support";
-import { PAPER_VIEWPORT } from "@/app/paper-viewport";
 
-export const viewport = PAPER_VIEWPORT;
+/** Абзац по словам: пока листают, слова «произносятся» по одному, как субтитры (night.css, .n-words) */
+function Words({ text, className = "", as: Tag = "p", id }: { text: string; className?: string; as?: "p" | "h2"; id?: string }) {
+  const words = text.split(" ");
+  return (
+    <Tag id={id} className={`n-words ${className}`} style={cssVars({ "--n": words.length })}>
+      {words.map((w, i) => (
+        <Fragment key={i}>
+          <span style={cssVars({ "--i": i })}>{w}</span>{" "}
+        </Fragment>
+      ))}
+    </Tag>
+  );
+}
 
-// max-sm:text-balance — на телефоне заголовок в две строки делится поровну, без «висящего» слова
-const H2 = "text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] max-sm:text-balance sm:text-[44px]";
-const CTA = "cta relative inline-flex h-12 items-center gap-2 rounded-full bg-fg px-6 font-semibold text-ink transition-transform hover:-rotate-1";
+/** Подпись раздела — как метка сцены в монтажном листе: номер, черта, название */
+function Kicker({ num, children }: { num: string; children: React.ReactNode }) {
+  return (
+    <p className="n-kicker">
+      <b>{num}</b>
+      <i aria-hidden="true" />
+      {children}
+    </p>
+  );
+}
+
+// ——— Дорожка «час записи»: столбики громкости (одни и те же при каждой сборке) и три сильных момента ———
+// Плейхед доходит до конца дорожки к PLAY_END прокрутки сцены; момент «найден», когда плейхед прошёл его конец
+const PLAY_END = 0.6;
+const HITS = [
+  { x0: 0.16, x1: 0.24, at: "09:36", reel: 1, len: 13 },
+  { x0: 0.45, x1: 0.54, at: "27:00", reel: 2, len: 13 },
+  { x0: 0.72, x1: 0.8, at: "43:12", reel: 3, len: 12 },
+];
+const BARS = 200;
+const WAVE = (() => {
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let d = "";
+  for (let i = 0; i < BARS; i++) {
+    const x = i / BARS;
+    const hot = HITS.some((h) => x >= h.x0 && x < h.x1);
+    // тихая речь — низкие столбики, сильный момент — высокие; чуть «дыхания» синусом, чтобы не было ровной щётки
+    const h = Math.round((hot ? 52 + rnd() * 44 : 8 + rnd() * 26 + Math.sin(i * 0.31) * 6) * 10) / 10;
+    d += `M${i * 5 + 1} ${50 - h / 2}h3v${h}h-3z`;
+  }
+  return d;
+})();
 
 /**
- * Главная: «страница монтируется сама». Заголовок играет как субтитр, кусочки альбома налепляются,
- * пример едет за настоящим роликом, функции — маленькие демо, прайс печатается чеком.
- * Всё движение — CSS и немного IntersectionObserver; с reduced-motion и без JS это статичная страница.
+ * Главная в тёмной теме — «страница монтируется, пока её листают»:
+ * буквы CLIPZY из жидкого хрома → камера пролетает сквозь букву → манифест читается как субтитры →
+ * плейхед идёт по часу записи, сильные моменты падают в телефоны рилсами → кадр 16:9 сам становится 9:16 →
+ * живая примерка стилей → цифры, функции, тарифы, вопросы.
+ * Движение — за прокруткой (ScrollFx ставит --p) и одноразовые появления; без JS и с reduced-motion всё на месте.
  */
 export default async function Home() {
   const locale = await getLocale();
   const t = landing[locale];
-  const reel = (n: number) => ({
-    src: `/demo/reel-${n}${t.reelSuffix}.mp4`,
-    poster: `/demo/reel-${n}${t.reelSuffix}.jpg`,
-  });
+  const n = night[locale];
+  const reel = (k: number) => ({ src: `/demo/reel-${k}${t.reelSuffix}.mp4`, poster: `/demo/reel-${k}${t.reelSuffix}.jpg` });
   const nav = [
     { href: "#example", label: t.nav.example },
     { href: "#features", label: t.nav.features },
     { href: "#pricing", label: t.nav.pricing },
     { href: "#faq", label: t.nav.faq },
   ];
-  const words = t.hero.title.split(" ");
+  const phrases = t.playground.phrases;
+  const planBullets = (note: string) => note.split(/[;,]\s+/).filter(Boolean);
 
   return (
-    <div className="paper min-h-dvh">
+    <div className="night min-h-dvh">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-fg focus:px-4 focus:py-3 focus:text-ink"
@@ -67,330 +118,469 @@ export default async function Home() {
         {t.skip}
       </a>
 
-      {/* Пришёл по ссылке с промокодом — напоминаем, что он включится при регистрации */}
       <PromoBanner />
 
-      <header className="site-head sticky top-0 z-40">
-        <div className="site-head-bar mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 min-[380px]:gap-4 min-[380px]:px-5 sm:py-3">
+      {/* Шапка — плавающая «таблетка» */}
+      <header className="n-head">
+        <div className="flex items-center justify-between gap-3 py-2 pl-4 pr-2">
           <Logo label={t.logoHome} />
-          {/* Разделы строкой — с lg: на планшете и телефоне они в меню (SiteMenu), иначе слова переносятся */}
-          <nav aria-label={t.navMain} className="hidden items-center gap-7 whitespace-nowrap text-[15px] text-dim lg:flex">
-            {nav.map((n) => (
-              <a key={n.href} href={n.href} className="transition-colors hover:text-fg">
-                {n.label}
+          <nav aria-label={t.navMain} className="hidden items-center gap-8 lg:flex">
+            {nav.map((x) => (
+              <a key={x.href} href={x.href} className="n-navlink">
+                {x.label}
               </a>
             ))}
           </nav>
           <div className="flex items-center gap-1.5 min-[380px]:gap-2">
-            {/* На телефоне язык — в меню */}
             <div className="hidden sm:flex">
               <LangSwitch />
             </div>
-            {/* Совсем узкий телефон: «Войти» и аватарка — тоже в меню */}
             <div className="max-[379px]:hidden">
               <UserMenu compact />
             </div>
-            <Link
-              href="/app"
-              className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-fg px-4 text-sm font-semibold min-[380px]:px-5 text-ink transition-transform hover:-rotate-1"
-            >
+            <Link href="/app" className="n-btn n-btn-sm">
               <span className="sm:hidden">{t.tryIt}</span>
               <span className="hidden sm:inline">{t.tryItLong}</span>
             </Link>
             <SiteMenu items={nav} labels={t.menu} navLabel={t.navMain} />
           </div>
         </div>
-        <div className="scrub" aria-hidden="true">
-          <i className="scrub-fill" />
-          <i className="scrub-head" />
-        </div>
       </header>
 
+      {/* Таймкод страницы и ползунок прокрутки — как в монтажной программе (только на широком экране) */}
+      <div className="n-hud" data-hud aria-hidden="true">
+        <span className="n-hud-tc">
+          TC <b data-tc>00:00:00:00</b>
+        </span>
+        <span className="n-hud-rail">
+          <i />
+        </span>
+      </div>
+
       <main id="main">
-        {/* Первый экран: заголовок играет как субтитр, рилсы налепляются на бумагу */}
-        <section className="mx-auto grid max-w-5xl grid-cols-1 items-center gap-8 px-5 pb-8 pt-6 md:grid-cols-[1.15fr_1fr] md:gap-14 md:pb-16 md:pt-16">
-          <div>
-            <Note className="inline-flex -rotate-2 items-center gap-2 text-rec">
-              <span aria-hidden="true" className="rec-dot inline-block h-2.5 w-2.5 rounded-full bg-rec" />
-              {t.hero.badge}
-            </Note>
-            <h1 className="mt-3 text-[46px] font-extrabold leading-[1.02] tracking-[-0.04em] sm:text-[64px]">
-              {words.map((w, i) => (
-                <Fragment key={i}>
-                  <span className="hw" style={cssVars({ "--i": i })}>
-                    {w}
-                  </span>{" "}
-                </Fragment>
-              ))}
-              <span className="marker marker-cut hw hw-land" data-cut="1" style={cssVars({ "--i": words.length })}>
-                {t.hero.titleMarker}
-              </span>
-            </h1>
-            <div className="mt-1 flex items-start gap-1 pl-[5.5em] text-dim sm:pl-[7.5em]">
-              <HandArrow kind="down" draw style={cssVars({ "--draw-delay": "1000ms" })} className="h-9 w-5 rotate-[200deg]" />
-              <Note write style={cssVars({ "--write-delay": "1150ms" })} className="mt-3 rotate-2 text-[20px]">
-                {t.hero.aside}
-              </Note>
-            </div>
-            <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.hero.lead}</p>
-            <div className="mt-6 flex sm:mt-8 flex-wrap items-center gap-x-6 gap-y-3">
-              <Link href="/app" className={CTA}>
-                {t.hero.cta}
-                <CtaIcon />
-              </Link>
-              <a
-                href="#example"
-                className="inline-flex min-h-11 items-center gap-1.5 text-[15px] font-medium text-electric underline decoration-dotted decoration-2 underline-offset-4 hover:decoration-solid"
-              >
-                {t.hero.ctaSecondary}
-                <ArrowDown className="h-4 w-4" aria-hidden="true" />
-              </a>
-            </div>
-            <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[14px] text-dim sm:mt-5 sm:gap-y-2">
-              {t.hero.trust.map((x) => (
-                <li key={x} className="inline-flex items-center gap-1.5">
-                  <HandCheck className="h-4 w-4 shrink-0 text-rec" />
-                  {x}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="hero-reels relative mx-auto h-[440px] w-full max-w-[330px] sm:h-[548px] sm:max-w-[400px]">
-            {/* Под рилсами — контактный лист с отбором дублей; первым в разметке, чтобы лежал снизу */}
-            <ContactSheet className="hidden md:block" />
-            <div className="reel-slot drop-in absolute left-0 top-6 w-[58%] -rotate-[5deg]" style={cssVars({ "--drop": "120ms" })}>
-              <span className="tape tape-stick -top-3 left-8 -rotate-6" style={cssVars({ "--tape-d": "780ms" })} aria-hidden="true" />
-              <DemoReel {...reel(1)} label={t.hero.reel1Label} slate={t.hero.slate1} />
-            </div>
-            <div className="reel-slot drop-in absolute right-0 top-20 w-[54%] rotate-[4deg]" style={cssVars({ "--drop": "300ms" })}>
-              <span className="tape tape-stick -top-3 right-6 rotate-3" style={cssVars({ "--tape-d": "1000ms" })} aria-hidden="true" />
-              <DemoReel {...reel(3)} label={t.hero.reel3Label} slate={t.hero.slate3} />
-            </div>
-            <div className="absolute -bottom-4 left-4 flex items-end gap-1 text-dim">
-              <HandArrow kind="loop" draw style={cssVars({ "--draw-delay": "1400ms" })} className="h-16 w-16 -scale-x-100 rotate-[160deg]" />
-              <Note write style={cssVars({ "--write-delay": "1600ms" })}>
-                {t.hero.reelsNote}
-              </Note>
-            </div>
-          </div>
-        </section>
-
-        {/* «Было → стало»: тот же эфир до и после — ручку тянут */}
-        <section className="mx-auto max-w-5xl px-5 pb-14 md:pb-24">
-          <h2 data-reveal="up" className={H2}>
-            <Marked text={t.beforeAfter.title} mark={t.beforeAfter.mark} />
-          </h2>
-          <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[18px]">{t.beforeAfter.lead}</p>
-          <div className="mt-8">
-            <BeforeAfter t={t.beforeAfter} />
-          </div>
-        </section>
-
-        {/* Новое: стиль монтажа «Кино» — ролик в фото-рамке и монтажный лист в такт ему */}
-        <section data-reveal="up" className="mx-auto max-w-5xl px-5 pb-14 md:pb-24">
-          <CinemaShowcase />
-        </section>
-
-        {/* Две ленты-скотча с фактами */}
-        <TapeMarquee a={t.tape.a} b={t.tape.b} />
-
-        {/* Ролик «как это работает» и «а руками было бы так» */}
-        <section className="mx-auto max-w-5xl px-5 pb-12 md:pb-24">
-          <div className="grid grid-cols-1 items-center gap-10 md:grid-cols-[minmax(0,1fr)_270px] md:gap-0">
-            <figure data-reveal="settle" className="relative mx-auto w-full max-w-3xl rotate-[-0.8deg]">
-              <div className="photo relative">
-                <span className="tape tape-slap -top-3 left-10 -rotate-6" style={cssVars({ "--tape-d": "420ms" })} aria-hidden="true" />
-                <span className="tape tape-slap -top-3 right-10 rotate-3" style={cssVars({ "--tape-d": "520ms" })} aria-hidden="true" />
-                <IntroVideo label={t.intro.label} />
+        {/* ——— 01. Заставка: буквы из жидкого хрома; при прокрутке камера пролетает сквозь «I», вспышка — и манифест ——— */}
+        <section className="n-hero n-pin" data-fx="pin" aria-labelledby="hero-title">
+          <div className="n-stage">
+            <div className="n-hero-screen">
+              <div className="n-mask" aria-hidden="true">
+                {/* в буквах течёт жидкий хром: «clip» — серебро, «zy» — золото (цвет даёт само слово) */}
+                <LiquidFill className="n-mask-liquid" />
+                <i className="n-mask-white" />
+                <div className="n-mask-plate">
+                  <div className="n-mask-word" data-zoom>
+                    {"CLIPZY".split("").map((ch, i) => (
+                      <span key={i} data-zoom-at={i === 2 ? "" : undefined} style={cssVars({ "--i": i })}>
+                        {ch}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <figcaption className="mt-4 flex flex-wrap items-baseline justify-center gap-x-3 text-center">
-                <Note write style={cssVars({ "--write-delay": "700ms" })} className="text-[24px]">
-                  {t.intro.note}
-                </Note>
-                <span className="text-sm text-faint">{t.intro.aside}</span>
-              </figcaption>
-            </figure>
-            <aside
-              data-reveal="slap"
-              style={cssVars({ "--d": "250ms" })}
-              className="postit relative z-10 mx-auto hidden w-full max-w-[300px] rotate-[2deg] px-6 pb-6 pt-7 md:-ml-8 md:mt-24 md:block"
-            >
-              <Note className="text-[24px] text-dim">{t.manual.title}</Note>
-              <ol className="mt-3 space-y-1.5 text-[16px]">
-                {t.manual.steps.map((s, i) => (
-                  <li key={s}>
-                    <span className="strike" style={cssVars({ "--n": i })}>
-                      {s}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <Note write style={cssVars({ "--write-delay": "2200ms" })} className="mt-3 block text-[22px] text-rec">
-                {t.manual.tail}
-              </Note>
-            </aside>
-          </div>
-        </section>
-
-        {/* Было → стало: рамка едет за настоящим роликом */}
-        <section id="example" className="cutline scroll-mt-20 border-y-2 border-dashed border-line-strong">
-          {/* пунктир — линия отреза: на нём ножницы (paper-film.css) */}
-          <span className="cutline-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <g className="cutline-blade">
-                <circle cx="5" cy="6.5" r="3" />
-                <path d="M7.4 8.4 12 12l10.5 3.3" />
-              </g>
-              <g className="cutline-blade cutline-blade--b">
-                <circle cx="5" cy="17.5" r="3" />
-                <path d="M7.4 15.6 12 12l10.5-3.3" />
-              </g>
-              <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
-            </svg>
-          </span>
-          <div className="mx-auto max-w-5xl px-5 py-12 md:py-20">
-            <h2 data-reveal="up" className={H2}>
-              <Marked text={t.example.title} mark={t.example.mark} />
-            </h2>
-            <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.example.lead}</p>
-            <ExampleCut reel={reel(2)} t={t.example} />
-            <p className="mx-auto mt-6 max-w-3xl text-[13px] text-faint sm:mt-8 sm:text-sm">{t.example.footnote}</p>
-          </div>
-        </section>
-
-        {/* Что умеет: четыре живых демо и компактный список */}
-        <section id="features" className="torn scroll-mt-20">
-          <div className="graphite torn-sheet">
-            {/* Графит — режущий коврик: сетка, направляющая 45°, линейка; контейнер ниже — relative, чтобы лежать поверх */}
-            <CuttingMat />
-            <div className="relative mx-auto max-w-5xl px-5 py-14 md:py-24">
-              <h2 data-reveal="up" className={H2}>
-                <Marked text={t.features.title} mark={t.features.mark} />
-              </h2>
-              <FeatureDemos t={t.features} phrase={t.playground.phrases[0]} />
-            </div>
-          </div>
-        </section>
-
-        {/* Стили */}
-        <section id="styles" className="dotsheet scroll-mt-20">
-          {/* Лист бумаги в точку лежит на столе чуть наискось, угол загнут; контент поверх него — ровный */}
-          <div className="dotpad" data-reveal="sheet" aria-hidden="true">
-            <i className="dotpad-ear" />
-          </div>
-          <div className="relative mx-auto max-w-5xl px-5 py-12 sm:px-8 md:px-10 md:py-20">
-            <h2 data-reveal="up" className={H2}>
-              <Marked text={t.styles.title} mark={t.styles.mark} />
-            </h2>
-            <div className="mt-6 md:mt-10">
-              <StylePlayground />
-            </div>
-          </div>
-        </section>
-
-        {/* Цены: чек со штампом и покупка тарифа */}
-        <section id="pricing" className="scroll-mt-20 mx-auto max-w-3xl px-5 py-12 md:py-24">
-          <h2 data-reveal="up" className={H2}>
-            <Marked text={t.pricing.title} mark={t.pricing.mark} />
-          </h2>
-          <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-dim max-sm:text-pretty sm:text-[17px] sm:leading-normal">{t.pricing.lead}</p>
-          <PriceReceipt t={t.pricing} />
-          <BuyPro className="mt-10 md:mt-14" />
-          <div className="mt-6 text-center">
-            <Link
-              href="/app"
-              className="font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-            >
-              {t.pricing.cta}
-            </Link>
-          </div>
-        </section>
-
-        {/* Вопросы (раскрываются) и письмо автора рядом */}
-        <section id="faq" className="cutline scroll-mt-20 border-t-2 border-dashed border-line-strong">
-          <span className="cutline-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <g className="cutline-blade">
-                <circle cx="5" cy="6.5" r="3" />
-                <path d="M7.4 8.4 12 12l10.5 3.3" />
-              </g>
-              <g className="cutline-blade cutline-blade--b">
-                <circle cx="5" cy="17.5" r="3" />
-                <path d="M7.4 15.6 12 12l10.5-3.3" />
-              </g>
-              <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
-            </svg>
-          </span>
-          <div className="mx-auto grid max-w-5xl grid-cols-1 gap-x-12 gap-y-10 px-5 py-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] md:gap-y-12 md:py-20">
-            <div className="md:col-start-2 md:row-start-1">
-              <h2 data-reveal="up" className={H2}>
-                <Marked text={t.faq.title} mark={t.faq.mark} />
-              </h2>
-              {/* Лист, вырванный из блокнота на пружине (рваные полудырки сверху), под ним — второй лист */}
-              <div className="notepad mt-8 md:mt-10">
-                <div className="notepad-under" aria-hidden="true" />
-                <div className="notebook -rotate-[0.4deg] rounded-[3px] py-1 pl-5 pr-3 sm:pl-7">
-                  {t.faq.items.map(([q, a], i) => (
-                    <details
-                      key={q}
-                      name="faq"
-                      open={i === 0}
-                      data-reveal="up"
-                      style={cssVars({ "--d": `${i * 50}ms` })}
-                      className="faq-item border-b border-line last:border-b-0"
-                    >
-                      <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-bold sm:min-h-14 sm:py-4 sm:text-[18px]">
-                        {q}
-                        <HandPlus className="faq-plus h-5 w-5 shrink-0 text-rec" />
-                      </summary>
-                      <p className="-mt-1 pb-4 pr-9 text-[15px] leading-relaxed text-dim sm:pb-5 sm:text-base">{a}</p>
-                    </details>
-                  ))}
+              <div className="n-hero-foot">
+                <div className="max-w-xl">
+                  <h1 id="hero-title" className="n-hero-title">
+                    {t.hero.title} <mark>{t.hero.titleMarker}</mark>
+                  </h1>
+                  <p className="mt-4 max-w-md text-[15px] leading-relaxed text-dim sm:text-base">{t.hero.lead}</p>
+                </div>
+                <div className="flex flex-col items-start gap-4 sm:items-end">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a href="#example" className="n-btn n-btn-ghost">
+                      {n.watch}
+                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                    <Link href="/app" className="n-btn">
+                      {t.hero.cta}
+                      <ArrowRight className="n-btn-arrow h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </div>
+                  <ul className="n-trust">
+                    <li className="n-trust-first">{t.hero.badge}</li>
+                    {t.hero.trust.map((x) => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
                 </div>
               </div>
             </div>
-            <aside
-              data-reveal="settle"
-              className="relative self-start rotate-[0.6deg] rounded-sm bg-panel px-6 pb-7 pt-8 shadow-[0_20px_50px_-30px_rgba(60,40,10,0.5)] md:sticky md:top-24 md:col-start-1 md:row-start-1 md:px-7 md:pb-8 md:pt-9"
-            >
-              <PaperClip className="absolute -top-5 left-7 h-16 w-6 -rotate-6" />
-              {/* справа вместо скотча — почтовая марка со штемпелем: записка «пришла по почте» */}
-              <PostStamp locale={locale} className="-top-4 right-4 md:right-5" />
-              <Note className="text-[30px]">{t.letter.title}</Note>
-              <div className="mt-4 space-y-3 text-[16px] leading-relaxed">
-                {t.letter.paragraphs.map((p, i) => (
-                  // на телефоне — только последний абзац: «сервис молодой, пишите, я читаю»
-                  <p key={p} className={i < t.letter.paragraphs.length - 1 ? "hidden md:block" : ""}>
-                    {p}
-                  </p>
+            <Words text={n.manifesto} className="n-manifesto" />
+          </div>
+        </section>
+
+        {/* ——— 02. Дорожка: плейхед идёт по часу записи, сильные моменты падают в телефоны готовыми рилсами ——— */}
+        <section id="example" className="n-tl n-pin" data-fx="pin" aria-labelledby="tl-title">
+          <div className="n-stage">
+            <div className="n-tl-inner">
+              <div className="n-tl-head n-sec-head" data-in>
+                <Kicker num="02">{n.timeline.kicker}</Kicker>
+                <h2 id="tl-title" className="n-h2">
+                  {n.timeline.title}
+                </h2>
+                <p className="n-sub">{n.timeline.text}</p>
+              </div>
+
+              <div className="n-tl-track" aria-hidden="true">
+                <div className="n-tl-ruler">
+                  {n.timeline.ruler.map((x) => (
+                    <span key={x}>{x}</span>
+                  ))}
+                </div>
+                <div className="n-tl-wave">
+                  <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="n-wave">
+                    <path d={WAVE} />
+                  </svg>
+                  <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="n-wave n-wave-played">
+                    <path d={WAVE} />
+                  </svg>
+                  {HITS.map((h) => (
+                    <div
+                      key={h.at}
+                      className="n-tl-hit"
+                      style={cssVars({ "--x0": `${h.x0 * 100}%`, "--w": `${(h.x1 - h.x0) * 100}%`, "--t": h.x1 * PLAY_END })}
+                    >
+                      <svg viewBox={`${h.x0 * 1000} 0 ${(h.x1 - h.x0) * 1000} 100`} preserveAspectRatio="none">
+                        <path d={WAVE} />
+                      </svg>
+                      <span className="n-tl-hit-label">
+                        {n.timeline.hit} · {h.at}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="n-tl-playhead">
+                    <span data-scrub="3600" data-scrub-end={PLAY_END}>
+                      60:00
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <ol className="n-tl-clips">
+                {HITS.map((h, i) => (
+                  <li key={h.at} className="n-tl-clip" style={cssVars({ "--t": h.x1 * PLAY_END })}>
+                    <div className="n-reel">
+                      <AutoVideo {...reel(h.reel)} label={`${n.timeline.clip} ${i + 1}`} className="h-full w-full object-cover" />
+                    </div>
+                    <p className="n-tl-clip-meta">
+                      <b>
+                        {n.timeline.clip} 0{i + 1}
+                      </b>
+                      <span>
+                        {h.len} {n.timeline.sec}
+                      </span>
+                    </p>
+                  </li>
+                ))}
+              </ol>
+              <p className="n-tl-done">{n.timeline.done}</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ——— 03. Кадр сам: широкий кадр подкаста → окно 9:16 на лице → готовый рилс выходит вперёд ——— */}
+        <section className="n-crop n-pin" data-fx="pin" aria-labelledby="crop-title">
+          <div className="n-stage">
+            <div className="n-crop-grid">
+              <div className="n-crop-copy">
+                <div className="n-sec-head" data-in>
+                  <Kicker num="03">{n.crop.kicker}</Kicker>
+                  <h2 id="crop-title" className="n-h2">
+                    {n.crop.title}
+                  </h2>
+                </div>
+                <ol className="n-steps">
+                  {n.crop.steps.map(([title, text], i) => (
+                    <li key={title} className="n-step">
+                      <span className="n-step-num">0{i + 1}</span>
+                      <span>
+                        <strong>{title}</strong>
+                        <span className="mt-1 block text-[15px] leading-relaxed text-dim">{text}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <div className="n-crop-frame">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/demo/source.jpg" alt={t.example.sourceAlt} loading="lazy" decoding="async" className="n-crop-src" />
+                <div className="n-crop-win">
+                  <span className="n-crop-tag">{n.crop.tag}</span>
+                  <div className="n-crop-reel">
+                    <AutoVideo {...reel(3)} label={t.example.reelLabel} className="h-full w-full object-cover" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ——— 04. Примерка стилей: выбирают стиль и цвет — ролик в телефоне меняется сразу ——— */}
+        <section id="styles" className="n-sec scroll-mt-20" aria-labelledby="styles-title">
+          <div data-in className="n-sec-head">
+            <Kicker num="04">{n.studio.kicker}</Kicker>
+            <h2 id="styles-title" className="n-h2">
+              {t.styles.title}
+            </h2>
+            <p className="n-sub">{n.studio.count}</p>
+          </div>
+          <div data-in className="mt-12" style={cssVars({ "--d": "120ms" })}>
+            <StyleStudio />
+          </div>
+        </section>
+
+        {/* ——— 05. Цифры: досчитывают, полосы заполняются ——— */}
+        <section className="n-sec" aria-labelledby="stats-title">
+          <div data-in className="n-sec-head">
+            <Kicker num="05">{n.stats.kicker}</Kicker>
+            <h2 id="stats-title" className="n-h2">
+              {n.stats.title}
+            </h2>
+          </div>
+          <ul className="n-stats mt-12">
+            {n.stats.items.map((s, i) => (
+              <li key={s.label} data-in className="n-stat" style={cssVars({ "--d": `${i * 110}ms` })}>
+                <span className="n-stat-num">
+                  <CountUp value={s.value} decimals={s.decimals ?? 0} suffix={s.suffix} locale={locale} />
+                </span>
+                <span className="n-stat-bar" aria-hidden="true">
+                  <i />
+                </span>
+                <span className="text-[15px] leading-snug text-dim">{s.label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* ——— 06. Что умеет: живые мини-демо и плитки со светом под мышью ——— */}
+        <section id="features" className="n-sec scroll-mt-20" aria-labelledby="features-title">
+          <div data-in className="n-sec-head">
+            <Kicker num="06">{n.features.kicker}</Kicker>
+            <h2 id="features-title" className="n-h2">
+              {t.features.title}
+            </h2>
+          </div>
+          <div className="n-bento mt-12">
+            {/* Субтитры в такт: слова загораются по очереди */}
+            <article data-in data-spot className="n-tile n-tile-wide">
+              <div className="n-demo n-demo-kara" aria-hidden="true">
+                <span className="cap cap-beat">
+                  {phrases[0].map((w, i) => (
+                    <span key={w} className="cap-w" style={cssVars({ "--i": i })}>
+                      {w}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              <h3 className="n-tile-title">
+                <Captions className="h-5 w-5" aria-hidden="true" />
+                {t.features.demos.karaoke.title}
+              </h3>
+              <p className="n-tile-text">{t.features.demos.karaoke.text}</p>
+            </article>
+
+            {/* Вырезает «э-э»: паразиты зачёркиваются и гаснут */}
+            <article data-in data-spot className="n-tile" style={cssVars({ "--d": "90ms" })}>
+              <div className="n-demo n-demo-fill" aria-hidden="true">
+                <p className="n-fill-raw">
+                  {t.features.demos.fillers.raw.map(([w, filler], i) => (
+                    <span key={i} className={filler ? "is-filler" : undefined} style={cssVars({ "--i": i })}>
+                      {w}{" "}
+                    </span>
+                  ))}
+                </p>
+                <span className="n-fill-count">{t.features.demos.fillers.count}</span>
+              </div>
+              <h3 className="n-tile-title">
+                <AudioLines className="h-5 w-5" aria-hidden="true" />
+                {t.features.demos.fillers.title}
+              </h3>
+              <p className="n-tile-text">{t.features.demos.fillers.text}</p>
+            </article>
+
+            {/* Хук: плашка въезжает на кадр */}
+            <article data-in data-spot className="n-tile" style={cssVars({ "--d": "90ms" })}>
+              <div className="n-demo n-demo-hook" aria-hidden="true">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/demo/loop-still.jpg" alt="" loading="lazy" decoding="async" />
+                <span className="n-hook-plate">{t.features.demos.hook.plate}</span>
+              </div>
+              <h3 className="n-tile-title">
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
+                {t.features.demos.hook.title}
+              </h3>
+              <p className="n-tile-text">{t.features.demos.hook.text}</p>
+            </article>
+
+            {/* Двое в кадре — пополам: два окна из одного широкого кадра, субтитры на стыке */}
+            <article data-in data-spot className="n-tile n-tile-wide" style={cssVars({ "--d": "180ms" })}>
+              <div className="n-demo n-demo-split" aria-hidden="true">
+                <div className="n-split-phone">
+                  <i className="n-split-a" />
+                  <i className="n-split-b" />
+                  <span className="cap cap-box n-split-cap">
+                    {t.features.demos.split.caption.map((w, i) => (
+                      <span key={i} className={i === 2 ? "cap-w on" : i < 2 ? "cap-w past" : "cap-w"}>
+                        {w}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              </div>
+              <h3 className="n-tile-title">
+                <RectangleVertical className="h-5 w-5" aria-hidden="true" />
+                {t.features.demos.split.title}
+              </h3>
+              <p className="n-tile-text">{t.features.demos.split.text}</p>
+            </article>
+          </div>
+
+          <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {t.features.items.map(([title, text], i) => {
+              const Icon = [ScanFace, Type, AudioLines, Languages, Crop, Captions][i] ?? Sparkles;
+              return (
+                <li key={title} data-in data-spot className="n-tile n-tile-sm" style={cssVars({ "--d": `${(i % 3) * 90}ms` })}>
+                  <h3 className="n-tile-title">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    {title}
+                  </h3>
+                  <p className="n-tile-text">{text}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* ——— Бегущая строка фактов: контурная влево, сплошная вправо ——— */}
+        <div className="n-marquee" aria-hidden="true">
+          {[t.tape.a, t.tape.b].map((row, r) => (
+            <div key={r} className={`n-marquee-row ${r ? "is-solid" : ""}`}>
+              {[0, 1].map((copy) => (
+                <span key={copy} className="n-marquee-track">
+                  {row.map((x) => (
+                    <Fragment key={x}>
+                      <span>{x}</span>
+                      <i />
+                    </Fragment>
+                  ))}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* ——— 07. Тарифы: огромное слово позади едет за прокруткой, по рамке среднего бежит огонёк ——— */}
+        <section id="pricing" className="n-plans scroll-mt-16" data-fx="view" aria-labelledby="pricing-title">
+          <p className="n-ghost" aria-hidden="true">
+            {n.plans.ghost}
+          </p>
+          <div className="n-sec relative">
+            <div data-in className="n-sec-head mx-auto text-center">
+              <Kicker num="07">{n.plans.kicker}</Kicker>
+              <h2 id="pricing-title" className="n-h2">
+                {t.pricing.title}
+              </h2>
+              <p className="n-sub mx-auto">{t.pricing.lead}</p>
+            </div>
+            <ul className="n-plan-grid mt-14">
+              {t.pricing.plans.map((p, i) => {
+                const id = p.name.toLowerCase();
+                return (
+                  <li
+                    key={p.name}
+                    data-in
+                    data-spot
+                    className={`n-plan ${p.featured ? "is-featured" : ""}`}
+                    style={cssVars({ "--d": `${[120, 0, 240][i] ?? 0}ms` })}
+                  >
+                    {p.featured && <span className="n-plan-badge">{n.plans.popular}</span>}
+                    <h3 className="font-mono text-[13px] uppercase tracking-[0.2em] text-dim">{p.name}</h3>
+                    <p className="mt-4 flex items-baseline gap-2">
+                      <span className="n-plan-price">{p.price}</span>
+                      {p.per && <span className="text-sm text-faint">{p.per}</span>}
+                    </p>
+                    <p className="mt-1 min-h-5 text-[13px] text-faint">{p.perDay}</p>
+                    <ul className="mt-6 space-y-2.5 text-[15px] leading-snug">
+                      {planBullets(p.note).map((b) => (
+                        <li key={b} className="flex gap-2.5">
+                          <Plus className="n-sig mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {id === "pro" || id === "studio" ? (
+                      <PlanPick plan={id} className={`n-btn mt-8 w-full justify-center ${p.featured ? "" : "n-btn-ghost"}`}>
+                        {n.plans.choose} {p.name}
+                      </PlanPick>
+                    ) : (
+                      <Link href="/app" className="n-btn n-btn-ghost mt-8 w-full justify-center">
+                        {n.plans.start}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div id="buy" className="n-buy mt-16 scroll-mt-28" data-in>
+              <BuyPro />
+            </div>
+          </div>
+        </section>
+
+        {/* ——— 08. Вопросы и письмо автора ——— */}
+        <section id="faq" className="n-sec grid scroll-mt-20 grid-cols-1 gap-12 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
+          <div className="md:sticky md:top-28 md:self-start">
+            <div data-in className="n-sec-head">
+              <Kicker num="08">{n.faq.kicker}</Kicker>
+              <h2 className="n-h2">{t.faq.title}</h2>
+            </div>
+            <aside data-in data-spot className="n-tile n-letter mt-8" style={cssVars({ "--d": "120ms" })}>
+              <h3 className="text-[19px] font-bold">{t.letter.title}</h3>
+              <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-dim">
+                {t.letter.paragraphs.map((p) => (
+                  <p key={p}>{p}</p>
                 ))}
               </div>
-              <Note write style={cssVars({ "--write-delay": "600ms" })} className="mt-5 block text-right text-[26px]">
-                {t.letter.signature}
-              </Note>
-              <HandLine draw style={cssVars({ "--draw-delay": "1300ms" })} className="ml-auto block h-3 w-40 text-rec" />
+              <p className="mt-4 font-mono text-xs uppercase tracking-wider text-faint">— {t.letter.signature}</p>
               {SUPPORT.telegram && (
-                <a
-                  href={`https://t.me/${SUPPORT.telegram}`}
-                  rel="noopener"
-                  className="mt-5 inline-flex h-11 items-center gap-2 rounded-full border-2 border-fg px-5 font-semibold transition-colors hover:bg-fg hover:text-ink"
-                >
+                <a href={`https://t.me/${SUPPORT.telegram}`} rel="noopener" className="n-btn n-btn-ghost mt-5">
                   <Send className="h-4 w-4" aria-hidden="true" />
                   {t.letter.cta}
                 </a>
               )}
             </aside>
           </div>
+          <div className="n-faq">
+            {t.faq.items.map(([q, a], i) => (
+              <details key={q} name="faq" open={i === 0} data-in className="n-faq-item" style={cssVars({ "--d": `${Math.min(i, 6) * 50}ms` })}>
+                <summary>
+                  {q}
+                  <Plus className="n-faq-plus h-5 w-5 shrink-0" aria-hidden="true" />
+                </summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
         </section>
 
-        {/* Финал: хлопушка */}
-        <FinalClap t={t.final} />
-        <RevealObserver key={locale} />
+        {/* ——— Финал ——— */}
+        <section className="n-final" data-fx="enter" aria-labelledby="final-title">
+          <div className="relative mx-auto max-w-5xl px-5 py-28 text-center md:py-40">
+            <Words as="h2" id="final-title" text={t.final.title} className="n-final-title" />
+            <p data-in className="mx-auto mt-6 max-w-lg text-[16px] leading-relaxed text-dim sm:text-lg" style={cssVars({ "--d": "120ms" })}>
+              {t.final.text}
+            </p>
+            <div data-in className="mt-10 flex flex-col items-center gap-4" style={cssVars({ "--d": "220ms" })}>
+              <Link href="/app" className="n-btn n-btn-lg">
+                {t.final.cta}
+                <ArrowRight className="n-btn-arrow h-5 w-5" aria-hidden="true" />
+              </Link>
+              <span className="n-trust">{t.final.note}</span>
+            </div>
+          </div>
+        </section>
+        <ScrollFx />
       </main>
 
-      <SiteFooter logoLabel={t.logoHome} />
-      {/* Для поисковиков: что это за сервис, сколько стоит и вопросы-ответы из блока выше (на странице не видно) */}
+      <SiteFooter logoLabel={t.logoHome} variant="night" />
       <JsonLd data={appLd(locale)} />
       <JsonLd data={faqLd(t.faq.items)} />
     </div>
