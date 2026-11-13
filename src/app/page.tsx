@@ -24,7 +24,6 @@ import SiteMenu from "@/components/SiteMenu";
 import UserMenu from "@/components/UserMenu";
 import AutoVideo from "@/components/night/AutoVideo";
 import CountUp from "@/components/night/CountUp";
-import LiquidFill from "@/components/night/LiquidFill";
 import PlanPick from "@/components/night/PlanPick";
 import ScrollFx from "@/components/night/ScrollFx";
 import StyleStudio from "@/components/night/StyleStudio";
@@ -90,7 +89,7 @@ const WAVE = (() => {
 
 /**
  * Главная в тёмной теме — «страница монтируется, пока её листают»:
- * буквы CLIPZY из жидкого хрома → камера пролетает сквозь букву → манифест читается как субтитры →
+ * в буквах CLIPZY идёт ролик → камера пролетает сквозь букву → манифест читается как субтитры →
  * плейхед идёт по часу записи, сильные моменты падают в телефоны рилсами → кадр 16:9 сам становится 9:16 →
  * живая примерка стилей → цифры, функции, тарифы, вопросы.
  * Движение — за прокруткой (ScrollFx ставит --p) и одноразовые появления; без JS и с reduced-motion всё на месте.
@@ -158,13 +157,13 @@ export default async function Home() {
       </div>
 
       <main id="main">
-        {/* ——— 01. Заставка: буквы из жидкого хрома; при прокрутке камера пролетает сквозь «I», вспышка — и манифест ——— */}
+        {/* ——— 01. Заставка: в буквах идёт ролик; при прокрутке камера пролетает сквозь «I», вспышка — и манифест ——— */}
         <section className="n-hero n-pin" data-fx="pin" aria-labelledby="hero-title">
           <div className="n-stage">
             <div className="n-hero-screen">
               <div className="n-mask" aria-hidden="true">
-                {/* в буквах течёт жидкий хром: «clip» — серебро, «zy» — золото (цвет даёт само слово) */}
-                <LiquidFill className="n-mask-liquid" />
+                {/* в буквах идёт ролик-мозаика из демо-рилсов: чёрно-белый, «zy» тонирован жёлтым (цвет даёт само слово) */}
+                <AutoVideo src="/demo/mosaic.mp4" poster="/demo/mosaic.jpg" label="" className="n-mask-video" />
                 <i className="n-mask-white" />
                 <div className="n-mask-plate">
                   <div className="n-mask-word" data-zoom>

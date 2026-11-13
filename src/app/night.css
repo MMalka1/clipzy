@@ -317,7 +317,7 @@ body:has(.night) {
   position: relative;
 }
 
-/* ═══ 01. Заставка: буквы из жидкого хрома ═══ */
+/* ═══ 01. Заставка: ролик в буквах ═══ */
 .n-hero {
   --pin: 270vh;
   margin-top: -72px; /* с самого верха экрана, под плавающей шапкой */
@@ -335,7 +335,7 @@ body:has(.night) {
   inset: 0;
   min-height: 0;
 }
-/* Маска: чёрная плита с белым словом умножается на холст под ней — жидкий хром виден только в буквах */
+/* Маска: чёрная плита с белым словом умножается на ролик под ней — ролик виден только в буквах */
 .n-mask {
   position: absolute;
   inset: 0;
@@ -343,19 +343,22 @@ body:has(.night) {
   isolation: isolate;
   background: #000;
 }
-.n-mask-liquid {
+.n-mask-video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  /* пока холст не нарисован (или нет WebGL) — неподвижный «хром» градиентом */
-  background: linear-gradient(112deg, #24262a, #eceff4 24%, #4a4d54 41%, #f7f8fa 58%, #2b2d32 77%, #d8dbe1);
+  object-fit: cover;
+  /* чёрно-белый и контрастный: в буквах — фактура, а не пёстрые кадры */
+  filter: grayscale(1) contrast(1.2) brightness(1.25);
+  transform: scale(1.14);
 }
+/* белая вуаль: поднимает тёмные места ролика, чтобы буквы читались целиком */
 .n-mask-white {
   position: absolute;
   inset: 0;
   background: #fff;
-  opacity: 0;
+  opacity: 0.3;
 }
 .n-mask-plate {
   position: absolute;
@@ -487,7 +490,7 @@ body:has(.night) {
   transform: scale(pow(46, var(--a)));
 }
 .fx-on .night .n-mask-white {
-  opacity: calc(var(--a) * var(--a));
+  opacity: calc(0.3 + 0.7 * var(--a) * var(--a));
 }
 .fx-on .night .n-hero-foot {
   opacity: calc(1 - var(--a) * 5);
@@ -1551,6 +1554,9 @@ body:has(.night) {
   .n-hero-foot {
     animation: n-fade 1s var(--ease-out) 0.7s backwards;
   }
+  .n-mask-video {
+    animation: n-drift 22s ease-in-out infinite alternate;
+  }
   .n-phone-flash {
     animation: n-flash 0.34s ease-out;
   }
@@ -1607,6 +1613,14 @@ body:has(.night) {
   from {
     opacity: 0;
     transform: translateY(40%);
+  }
+}
+@keyframes n-drift {
+  from {
+    transform: scale(1.14) translateX(-3%);
+  }
+  to {
+    transform: scale(1.14) translateX(3%);
   }
 }
 @keyframes n-fade {
