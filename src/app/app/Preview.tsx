@@ -225,7 +225,7 @@ export default function Preview({
   }, [playing, blur, split, videoRef]);
 
   return (
-    <div className="studio-frame relative h-full w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
+    <div className="ed-frame relative h-full w-full overflow-hidden rounded-lg bg-black">
       {split ? (
         // Вторая половина (нижняя или правая) — вторая копия видео, идёт синхронно с основной
         <div

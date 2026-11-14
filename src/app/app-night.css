@@ -1,0 +1,1539 @@
+/* ——— «Ночь» в редакторе (/app): та же монтажная в темноте, что и тёмная главная — чёрный фон, белый текст,
+   фирменный жёлтый, заголовки Unbounded капсом. Всё — внутри .ed: область переопределяет токены темы
+   (--color-ink, --color-fg, --color-line…), поэтому панели, инспектор и таймлайн перекрашиваются сами.
+   Экраны: загрузка (.ed-up*), обработка (.ed-pr*, .ed-lane*), сам редактор и окна поверх него (.ed-sheet).
+   Движение по времени — только в блоке prefers-reduced-motion: no-preference в конце файла. */
+
+@property --ed-creep {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.ed {
+  --color-ink: #050505;
+  --color-panel: #0b0b0b;
+  --color-raised: #151515;
+  --color-hover: #1e1e1e;
+  --color-line: rgba(255, 255, 255, 0.09);
+  --color-line-strong: rgba(255, 255, 255, 0.18);
+  --color-fg: #f4f3ee;
+  --color-dim: #a9a9a4;
+  --color-faint: #82827d;
+  --color-electric: #4a6dff; /* «Холодное начало»: чуть светлее — на чёрном синий иначе глохнет */
+  --sig: #f9dc0c;
+  --sig-rgb: 249 220 12;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* углы мягче, как у плиток главной: rounded-md и rounded-lg во всём редакторе */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  background: var(--color-ink);
+  color: var(--color-fg);
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+body:has(.ed) {
+  background: #050505;
+  color-scheme: dark;
+}
+.ed :focus-visible {
+  outline-color: var(--sig);
+}
+.ed ::selection {
+  background: var(--sig);
+  color: #0a0a0a;
+}
+.ed ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.ed ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: content-box;
+}
+.ed ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+  background-clip: content-box;
+}
+.ed ::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* Экраны загрузки и обработки: зерно плёнки поверх, едва заметно (в самой монтажной его нет — там смотрят кадр) */
+.ed-page {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+}
+.ed-page::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+}
+
+/* ——— Кнопки: сплошной жёлтый, на наведении белеет, стрелка уезжает вправо (как .n-btn на главной) ——— */
+.ed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  height: 50px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: var(--sig);
+  color: #0a0a0a;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 0.3s var(--ease-out),
+    background-color 0.2s,
+    color 0.2s,
+    box-shadow 0.2s,
+    opacity 0.2s;
+}
+.ed-btn:hover {
+  background: #fff;
+}
+.ed-btn:active {
+  transform: scale(0.97);
+}
+.ed-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ed-btn:disabled:hover {
+  background: var(--sig);
+}
+.ed-btn svg {
+  flex-shrink: 0;
+}
+.ed-btn-arrow {
+  transition: transform 0.3s var(--ease-out);
+}
+.ed-btn:not(:disabled):hover .ed-btn-arrow {
+  transform: translateX(4px);
+}
+.ed-btn-sm {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.ed-btn-ghost {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--color-fg);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+.ed-btn-ghost:hover,
+.ed-btn-ghost:disabled:hover {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+/* Нажатие: кнопка чуть проседает */
+.ed-press {
+  transition:
+    transform 0.25s var(--ease-out),
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s,
+    opacity 0.2s;
+}
+.ed-press:active {
+  transform: scale(0.95);
+}
+
+/* ——— Заголовок экрана: Unbounded капсом, одно слово — на жёлтой плашке, как активное слово субтитра ——— */
+.ed-h1 {
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: clamp(30px, 5vw, 58px);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+}
+.ed-mark {
+  display: inline-block;
+  padding: 0 0.2em;
+  border-radius: 0.14em;
+  background: var(--sig);
+  color: #0a0a0a;
+}
+.ed-h2 {
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+
+/* ——— Шапка экранов загрузки и обработки ——— */
+.ed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  height: 68px;
+  padding: 0 20px;
+}
+.ed-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-dim);
+  transition: color 0.2s;
+}
+.ed-back:hover {
+  color: var(--color-fg);
+}
+.ed-back > svg:first-child {
+  transition: transform 0.3s var(--ease-out);
+}
+.ed-back:hover > svg:first-child {
+  transform: translateX(-3px);
+}
+
+/* ═══ Экран загрузки ═══ */
+.ed-up {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  gap: 56px 64px;
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
+  padding: clamp(20px, 4.5vh, 56px) 20px 56px;
+  flex: 1;
+}
+@media (min-width: 1024px) {
+  .ed-up.has-projects {
+    max-width: 1280px;
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+}
+
+/* «Видео / Стрим»: белая таблетка переезжает под выбранное */
+.ed-seg {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: #0c0c0c;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+.ed-seg::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: var(--color-fg);
+  transition: translate 0.5s var(--ease-out);
+}
+.ed-seg[data-on="1"]::before {
+  translate: 100% 0;
+}
+.ed-seg button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--color-dim);
+  cursor: pointer;
+  transition: color 0.25s;
+}
+.ed-seg button:hover {
+  color: var(--color-fg);
+}
+.ed-seg button[aria-checked="true"] {
+  color: #0a0a0a;
+}
+.ed-tag {
+  padding: 2px 6px 1px;
+  border-radius: 5px;
+  background: var(--sig);
+  color: #0a0a0a;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.ed-seg button[aria-checked="true"] .ed-tag {
+  background: #0a0a0a;
+  color: var(--sig);
+}
+@media (max-width: 479px) {
+  .ed-seg {
+    display: grid;
+    width: 100%;
+  }
+}
+
+/* Зона «бросьте видео»: кадр с уголками видоискателя, по дорожке звука идёт луч. Несут файл — зону от курсора
+   заливает жёлтым, как плашка субтитра. --mx/--my — где мышь (ставит Editor) */
+.ed-drop {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  min-height: clamp(300px, 48vh, 460px);
+  padding: 44px 28px calc(var(--wave) + 52px);
+  --wave: clamp(40px, 7vh, 64px); /* высота дорожки звука внизу кадра */
+  border-radius: 28px;
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    box-shadow 0.3s,
+    color 0.25s;
+}
+.ed-drop[aria-disabled] {
+  cursor: progress;
+}
+.ed-drop[aria-disabled] .ed-drop-body {
+  opacity: 0.5;
+}
+@media (max-width: 639px) {
+  .ed-drop {
+    min-height: 320px;
+    padding-top: 40px;
+  }
+}
+/* свет под мышью */
+.ed-drop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  background: radial-gradient(520px circle at var(--mx, 50%) var(--my, -40%), rgba(255, 255, 255, 0.075), transparent 62%);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.ed-drop:hover::before {
+  opacity: 1;
+}
+.ed-drop:hover {
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+/* жёлтая заливка: круг раскрывается из-под курсора */
+.ed-drop-flood {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: var(--sig);
+  clip-path: circle(0 at var(--mx, 50%) var(--my, 50%));
+  transition: clip-path 0.55s var(--ease-out);
+}
+.ed-drop.is-over .ed-drop-flood {
+  clip-path: circle(150% at var(--mx, 50%) var(--my, 50%));
+}
+.ed-drop.is-over {
+  color: #0a0a0a;
+}
+/* дорожка звука по низу кадра, между уголками, и луч, который по ней идёт */
+.ed-drop-track {
+  position: absolute;
+  inset: auto 52px 26px;
+  z-index: -1;
+  height: var(--wave);
+  pointer-events: none;
+}
+.ed-drop-wave,
+.ed-drop-beam {
+  position: absolute;
+  inset: 0;
+}
+.ed-drop-wave svg,
+.ed-drop-beam svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.6s var(--ease-out);
+}
+.ed-drop-wave {
+  color: rgba(255, 255, 255, 0.13);
+  transition: color 0.25s;
+}
+.ed-drop:hover .ed-drop-wave svg,
+.ed-drop:hover .ed-drop-beam svg {
+  transform: scaleY(1.25);
+}
+.ed-drop.is-over .ed-drop-wave {
+  color: rgba(10, 10, 10, 0.28);
+}
+.ed-drop.is-over .ed-drop-wave svg {
+  transform: scaleY(1.5);
+}
+.ed-drop-beam {
+  display: none; /* луч — только с движением (см. конец файла) */
+  inset: 0 auto 0 0;
+  width: 16%;
+  overflow: hidden;
+  border-right: 1.5px solid var(--sig);
+  color: var(--sig);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000);
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+.ed-drop-beam svg {
+  width: 625%; /* ширина зоны: луч — её 16% */
+  max-width: none;
+}
+.ed-drop.is-over .ed-drop-beam {
+  opacity: 0;
+}
+/* уголки видоискателя */
+.ed-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid rgba(255, 255, 255, 0.4);
+  transition:
+    inset 0.45s var(--ease-out),
+    border-color 0.25s;
+}
+.ed-corner:nth-of-type(1) {
+  inset: 18px auto auto 18px;
+  border-width: 2px 0 0 2px;
+  border-top-left-radius: 8px;
+}
+.ed-corner:nth-of-type(2) {
+  inset: 18px 18px auto auto;
+  border-width: 2px 2px 0 0;
+  border-top-right-radius: 8px;
+}
+.ed-corner:nth-of-type(3) {
+  inset: auto auto 18px 18px;
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 8px;
+}
+.ed-corner:nth-of-type(4) {
+  inset: auto 18px 18px auto;
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 8px;
+}
+.ed-drop:hover .ed-corner {
+  border-color: #fff;
+}
+.ed-drop:hover .ed-corner:nth-of-type(1),
+.ed-drop.is-over .ed-corner:nth-of-type(1) {
+  inset: 12px auto auto 12px;
+}
+.ed-drop:hover .ed-corner:nth-of-type(2),
+.ed-drop.is-over .ed-corner:nth-of-type(2) {
+  inset: 12px 12px auto auto;
+}
+.ed-drop:hover .ed-corner:nth-of-type(3),
+.ed-drop.is-over .ed-corner:nth-of-type(3) {
+  inset: auto auto 12px 12px;
+}
+.ed-drop:hover .ed-corner:nth-of-type(4),
+.ed-drop.is-over .ed-corner:nth-of-type(4) {
+  inset: auto 12px 12px auto;
+}
+.ed-drop.is-over .ed-corner {
+  border-color: #0a0a0a;
+}
+.ed-drop-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  transition: opacity 0.3s;
+}
+.ed-drop-title {
+  max-width: 15em;
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: clamp(19px, 2.7vw, 32px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.ed-drop-meta {
+  margin-top: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--color-faint);
+  transition: color 0.25s;
+}
+.ed-drop-meta + .ed-drop-meta {
+  margin-top: 6px;
+  color: var(--color-dim);
+}
+.ed-drop.is-over .ed-drop-meta {
+  color: rgba(10, 10, 10, 0.7);
+}
+.ed-drop .ed-btn {
+  margin-top: 26px;
+}
+.ed-drop.is-over .ed-btn {
+  background: #0a0a0a;
+  color: var(--sig);
+}
+
+/* Ссылка: поле-таблетка, кнопка «Нарезать» внутри */
+.ed-or {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+.ed-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 6px 0 22px;
+  border-radius: 999px;
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  transition: box-shadow 0.2s;
+}
+.ed-link:hover {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+}
+.ed-link:focus-within {
+  box-shadow: inset 0 0 0 2px var(--sig);
+}
+.ed-link input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  font-size: 16px;
+  outline: none;
+}
+.ed-link input::placeholder {
+  color: var(--color-faint);
+}
+.ed-link .ed-btn {
+  height: 48px;
+}
+@media (max-width: 479px) {
+  .ed-link {
+    height: 56px;
+    padding-left: 16px;
+    gap: 8px;
+  }
+  .ed-link .ed-btn {
+    height: 44px;
+    padding: 0 16px;
+  }
+  .ed-link .ed-btn-arrow {
+    display: none;
+  }
+}
+/* Галочка: чёрная птичка на жёлтом */
+.ed-check {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #0c0c0c;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+.ed-check::after {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border: solid #0a0a0a;
+  border-width: 0 0 2.5px 2.5px;
+  rotate: -45deg;
+  translate: 0 -1.5px;
+  scale: 0;
+  transition: scale 0.3s var(--ease-spring);
+}
+.ed-check:hover {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+}
+.ed-check:checked {
+  background: var(--sig);
+  box-shadow: none;
+}
+.ed-check:checked::after {
+  scale: 1;
+}
+/* Движок не запущен, лимит, ошибка установки */
+.ed-alert {
+  display: flex;
+  gap: 14px;
+  padding: 24px;
+  border-radius: 20px;
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+
+/* «Мои проекты»: карточка на проект, свет под мышью */
+.ed-projects {
+  display: grid;
+  gap: 10px;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .ed-projects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ed-proj {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  transition:
+    box-shadow 0.25s,
+    transform 0.4s var(--ease-out);
+}
+.ed-proj::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(320px circle at var(--mx, -999px) var(--my, -999px), rgba(255, 255, 255, 0.08), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.ed-proj:hover,
+.ed-proj:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+.ed-proj:hover::before {
+  opacity: 1;
+}
+.ed-proj:active {
+  transform: scale(0.985);
+}
+.ed-proj-open {
+  display: block;
+  width: 100%;
+  padding: 16px 52px 15px 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-proj-open:focus-visible {
+  outline-offset: -3px;
+  border-radius: 18px;
+}
+.ed-proj-date {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+.ed-proj-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.ed-proj-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-dim);
+}
+.ed-proj-meta b {
+  font-weight: 500;
+  color: var(--sig);
+}
+.ed-proj-go {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-fg);
+  opacity: 0;
+  translate: -6px 0;
+  transition:
+    opacity 0.25s,
+    translate 0.4s var(--ease-out);
+}
+.ed-proj:hover .ed-proj-go,
+.ed-proj-open:focus-visible .ed-proj-go {
+  opacity: 1;
+  translate: 0 0;
+}
+.ed-proj-del {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  color: var(--color-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    color 0.2s,
+    background-color 0.2s;
+}
+.ed-proj:hover .ed-proj-del,
+.ed-proj-del:focus-visible {
+  opacity: 1;
+}
+.ed-proj-del:hover {
+  background: rgba(255, 69, 58, 0.14);
+  color: var(--color-rec);
+}
+@media (hover: none) {
+  .ed-proj-del {
+    opacity: 1;
+  }
+  .ed-proj-go {
+    display: none;
+  }
+}
+
+/* ═══ Экран обработки: крупный процент и монтажная дорожка этапов ═══
+   Этапы — клипы на своих дорожках, друг за другом; плейхед идёт слева направо. --n — сколько этапов,
+   --cur — какой идёт, --ed-creep (0…1) — сколько сделано в текущем: число с движка или, если движок его не
+   даёт, медленное «подползание» (анимация в конце файла) */
+.ed-pr {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px 64px;
+}
+.ed-pr-inner {
+  width: 100%;
+  max-width: 920px;
+}
+.ed-pr-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(16px, 2vw, 20px);
+  font-weight: 600;
+  color: var(--color-dim);
+}
+.ed-pr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 32px;
+  margin-top: 4px;
+}
+.ed-pr-pct {
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: clamp(84px, 19vw, 200px);
+  line-height: 0.92;
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.ed-pr-pct i {
+  margin-left: 0.04em;
+  font-style: normal;
+  font-size: 0.42em;
+  letter-spacing: -0.02em;
+  color: var(--sig);
+}
+.ed-pr-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: clamp(6px, 1.6vw, 22px);
+  font-size: clamp(15px, 1.7vw, 19px);
+  font-weight: 600;
+}
+.ed-pr-now::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--sig);
+}
+.ed-lanes {
+  --pos: calc((var(--cur) + var(--ed-creep, 0)) / var(--n));
+  position: relative;
+  margin-top: clamp(20px, 4vh, 40px);
+  padding-top: 18px;
+}
+/* линейка сверху: риска на границе каждого этапа */
+.ed-lanes::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  border-top: 1px solid var(--color-line-strong);
+  background: repeating-linear-gradient(90deg, var(--color-line-strong) 0 1px, transparent 1px calc(100% / var(--n)));
+  background-size: calc(100% + 1px) 100%;
+}
+.ed-lanes ol {
+  display: grid;
+  gap: 6px;
+}
+.ed-lane {
+  position: relative;
+  height: 46px;
+  border-radius: 12px;
+  background: #090909;
+}
+.ed-lane-clip {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--i) / var(--n) * 100%);
+  width: calc(100% / var(--n));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #141414;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg);
+  transition:
+    background-color 0.4s,
+    box-shadow 0.4s;
+}
+/* сделанная часть этапа — жёлтая, доходит до плейхеда */
+.ed-lane-clip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--sig);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.ed-lane.is-now .ed-lane-clip {
+  box-shadow: inset 0 0 0 1px rgb(var(--sig-rgb) / 0.7);
+}
+.ed-lane.is-now .ed-lane-clip::before {
+  transform: scaleX(var(--ed-creep, 0));
+}
+.ed-lane.is-done .ed-lane-clip::before {
+  transform: scaleX(1);
+}
+/* число с движка приходит шагами — между ними плейхед и заливка едут плавно */
+.ed-lanes.is-known .ed-lane-clip::before {
+  transition: transform 0.5s linear;
+}
+.ed-lanes.is-known .ed-playhead {
+  transition: left 0.5s linear;
+}
+.ed-lane.is-done .ed-lane-clip {
+  background: var(--sig);
+  box-shadow: none;
+  color: #0a0a0a;
+}
+.ed-lane-clip > * {
+  position: relative;
+}
+/* процент этапа читается и на жёлтой части, и на тёмной */
+.ed-lane-clip > span {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(5, 5, 5, 0.82);
+}
+.ed-lane-name {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  max-width: calc(var(--room) / var(--n) * 100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--color-faint);
+  transition: color 0.4s;
+}
+.ed-lane.is-now .ed-lane-name {
+  font-weight: 600;
+  color: var(--color-fg);
+}
+.ed-lane.is-done .ed-lane-name {
+  color: var(--color-dim);
+}
+/* подпись — с той стороны клипа, где больше места */
+.ed-lane-name.is-right {
+  --room: calc(var(--n) - 1 - var(--i));
+  left: calc((var(--i) + 1) / var(--n) * 100% + 12px);
+}
+.ed-lane-name.is-left {
+  --room: var(--i);
+  right: calc((var(--n) - var(--i)) / var(--n) * 100% + 12px);
+}
+.ed-playhead {
+  position: absolute;
+  top: 0;
+  bottom: -10px;
+  left: calc(var(--pos) * 100%);
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  pointer-events: none;
+}
+.ed-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 11px;
+  height: 12px;
+  translate: -50% 0;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+.ed-pr-hint {
+  display: flex;
+  gap: 10px;
+  margin-top: 32px;
+  max-width: 560px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-dim);
+}
+.ed-pr-hint svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--sig);
+}
+@media (max-width: 639px) {
+  .ed-lane {
+    height: 42px;
+    border-radius: 10px;
+  }
+  .ed-lane-clip {
+    border-radius: 10px;
+    font-size: 11px;
+  }
+  .ed-lane-name {
+    max-width: calc(var(--room) / var(--n) * 100% - 16px);
+    font-size: 12.5px;
+  }
+  .ed-lane-name.is-right {
+    left: calc((var(--i) + 1) / var(--n) * 100% + 8px);
+  }
+  .ed-lane-name.is-left {
+    right: calc((var(--n) - var(--i)) / var(--n) * 100% + 8px);
+  }
+}
+
+/* ═══ Редактор ═══ */
+/* Сцена под кадром: чёрный зал, пятно света по центру и едва заметная сетка точек */
+.ed-stage {
+  background:
+    radial-gradient(ellipse 62% 56% at 50% 46%, rgba(255, 255, 255, 0.06), transparent 72%),
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1.5px) center / 26px 26px,
+    #020202;
+}
+.ed-frame {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 30px 70px -22px #000;
+}
+/* сменили клип — короткая «склейка»: кадр вспыхивает и встаёт на место */
+.ed-cutflash {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: 12px;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Главная кнопка шапки и ей подобные: жёлтая таблетка */
+.ed-cta {
+  border-radius: 999px;
+  background: var(--sig);
+  color: #0a0a0a;
+  transition:
+    transform 0.25s var(--ease-out),
+    background-color 0.2s,
+    opacity 0.2s;
+}
+.ed-cta:hover {
+  background: #fff;
+}
+.ed-cta:active {
+  transform: scale(0.96);
+}
+.ed-cta:disabled {
+  background: var(--sig);
+}
+/* Вкладки слева: жёлтая черта под выбранной */
+.ed-tabline {
+  position: absolute;
+  inset: auto 14px 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--sig);
+  transform-origin: center;
+}
+/* Строка клипа: выбранная — с жёлтой чертой слева */
+.ed-clip {
+  position: relative;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.ed-clip::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--sig);
+  transform: scaleY(0);
+  transition: transform 0.35s var(--ease-out);
+}
+.ed-clip.is-on::before {
+  transform: scaleY(1);
+}
+.ed-clip:active {
+  background: var(--color-raised);
+}
+/* Play: белый круг */
+.ed-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--color-fg);
+  color: #0a0a0a;
+  cursor: pointer;
+  transition:
+    transform 0.25s var(--ease-out),
+    background-color 0.2s;
+}
+.ed-play:hover {
+  background: var(--sig);
+}
+.ed-play:active {
+  transform: scale(0.9);
+}
+@media (pointer: coarse) {
+  .ed-play {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* ——— Окна поверх редактора: тёмный лист ——— */
+.ed-sheet {
+  position: relative;
+  border-radius: 22px;
+  background: #0c0c0c;
+  box-shadow:
+    inset 0 0 0 1px var(--color-line-strong),
+    0 40px 110px -30px #000;
+  color: var(--color-fg);
+}
+/* на телефоне лист прижат к низу экрана и выезжает снизу */
+@media (max-width: 639px) {
+  .ed-sheet-bottom {
+    border-radius: 22px 22px 0 0;
+  }
+}
+.ed-sheet-title {
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.14;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.ed-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  margin: -6px -8px -6px 0;
+  border-radius: 999px;
+  color: var(--color-faint);
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    rotate 0.4s var(--ease-out);
+}
+.ed-x:hover {
+  background: var(--color-raised);
+  color: var(--color-fg);
+  rotate: 90deg;
+}
+/* Покупка тарифа в окне (BuyPro — общий с главной и профилем): здесь в цветах редактора — жёлтая кнопка
+   и для Studio, жёлтые галочки и пометка, переключатель таблеткой */
+.ed-buy [role="radiogroup"] {
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+.ed-buy [role="radio"] {
+  border-radius: 999px;
+}
+.ed-buy [role="radio"] > span {
+  border-radius: 5px;
+  background: var(--sig);
+  color: #0a0a0a;
+}
+.ed-buy li > svg {
+  color: var(--sig);
+}
+.ed-buy > button {
+  border-radius: 18px;
+  background: var(--sig);
+  color: #0a0a0a;
+  box-shadow: none;
+  transition:
+    transform 0.3s var(--ease-out),
+    background-color 0.2s;
+}
+.ed-buy > button:hover {
+  background: #fff;
+  transform: none;
+}
+.ed-buy > button:active {
+  transform: scale(0.98);
+}
+/* Полоса прогресса в окнах */
+.ed-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line);
+}
+.ed-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sig);
+  transition: width 0.3s;
+}
+/* Карточка клипа в «Нашли N рилсов» */
+.ed-card {
+  position: relative;
+  border-radius: 16px;
+  background: #121212;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  transition:
+    box-shadow 0.25s,
+    background-color 0.25s,
+    translate 0.35s var(--ease-out);
+}
+.ed-card:hover {
+  translate: 0 -2px;
+  background: #171717;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+.ed-card:active {
+  translate: 0 0;
+}
+.ed-card.is-on {
+  background: #17150a;
+  box-shadow: inset 0 0 0 2px var(--sig);
+}
+.ed-card-go {
+  transition:
+    color 0.2s,
+    translate 0.35s var(--ease-out);
+}
+.ed-card:hover .ed-card-go {
+  color: var(--sig);
+  translate: 3px 0;
+}
+/* Сборка клипа: рамка будущего ролика заполняется жёлтым снизу вверх, процент — крупно.
+   Цифра написана дважды: белая на чёрном и чёрная на жёлтом — граница заливки режет её пополам */
+.ed-render {
+  --p: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #060606;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+.ed-render > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: clamp(44px, 9vh, 76px);
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.ed-render > span i {
+  font-style: normal;
+  font-size: 0.45em;
+}
+.ed-render > span + span {
+  background: var(--sig);
+  color: #0a0a0a;
+  clip-path: inset(calc((1 - var(--p)) * 100%) 0 0 0);
+  transition: clip-path 0.35s linear;
+}
+
+/* ——— «Кино» — билет в кино, ночной сеанс: чёрный картон, золотой корешок с хлопушкой по линии отрыва.
+   Включили — корешок пробит компостером («плей»), кнопка становится золотой. Форма с выемками — на ::before ——— */
+.cin-ticket {
+  --stub: 44px;
+  --gold: #ffb800;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  text-align: left;
+  color: var(--color-fg);
+  cursor: pointer;
+  filter: drop-shadow(0 0 0.6px rgba(255, 184, 0, 0.55)) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.6));
+  transition: translate 0.35s var(--ease-out, ease);
+}
+.cin-ticket:hover {
+  translate: 0 -2px;
+}
+.cin-ticket:active {
+  translate: 0 0;
+}
+.cin-ticket::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(180deg, rgba(10, 10, 10, 0.55) 0 4px, transparent 4px 8px) calc(var(--stub) - 0.75px) 0 / 1.5px 100% no-repeat,
+    linear-gradient(90deg, var(--gold) var(--stub), transparent var(--stub)),
+    linear-gradient(168deg, #1a170d, #100f0a);
+  -webkit-mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle 7px at var(--stub) 0, transparent 6.5px, #000 7px),
+    radial-gradient(circle 7px at var(--stub) 100%, transparent 6.5px, #000 7px);
+  mask-composite: intersect;
+}
+.cin-ticket:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+.cin-ticket-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--stub);
+  flex-shrink: 0;
+  padding: 12px 0 10px;
+  color: #0a0a0a;
+}
+/* «ряд 9 · место 16» — вдоль корешка, как на настоящем билете */
+.cin-ticket-seat {
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font: 700 8.5px/1 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(10, 10, 10, 0.72);
+  white-space: nowrap;
+}
+/* пробит компостером: сквозь дырку — чёрный стол */
+.cin-ticket-punch {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  width: 14px;
+  height: 16px;
+  margin-left: -6px;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.15s,
+    scale 0.25s var(--ease-spring, ease);
+}
+.cin-ticket.is-on .cin-ticket-punch {
+  opacity: 1;
+  scale: 1;
+}
+.cin-ticket.is-on .cin-ticket-seat {
+  visibility: hidden;
+}
+.cin-ticket-body {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 12px 13px 14px;
+}
+.cin-ticket-kicker {
+  display: block;
+  font: 500 9px/1.2 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 184, 0, 0.75);
+}
+.cin-ticket-new {
+  display: inline-block;
+  padding: 2px 6px 1px;
+  border-radius: 5px;
+  background: var(--gold);
+  font: 600 9px/1.3 var(--font-jetbrains), ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #0a0a0a;
+}
+.cin-ticket-text {
+  color: var(--color-dim);
+}
+.cin-ticket-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--color-fg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.cin-ticket:hover .cin-ticket-btn {
+  background: rgba(255, 255, 255, 0.18);
+}
+.cin-ticket.is-on .cin-ticket-btn {
+  background: var(--gold);
+  color: #0a0a0a;
+}
+
+/* ═══ Движение по времени — только если человек не просил меньше движения ═══ */
+@media (prefers-reduced-motion: no-preference) {
+  /* экраны загрузки и обработки собираются: блоки поднимаются по очереди */
+  .ed-rise {
+    animation: ed-rise 0.8s var(--ease-out) calc(var(--d, 0) * 70ms) backwards;
+  }
+  /* луч идёт по дорожке звука: окно едет вправо, дорожка внутри — на столько же влево, поэтому стоит на месте */
+  .ed-drop-beam {
+    display: block;
+    animation: ed-beam 6.5s linear infinite;
+  }
+  .ed-drop-beam svg {
+    animation: ed-beam-in 6.5s linear infinite;
+  }
+  .ed-proj {
+    animation: ed-rise 0.7s var(--ease-out) calc(var(--i, 0) * 55ms + 120ms) backwards;
+  }
+  /* этап, у которого движок не даёт процента: плейхед медленно подползает к концу клипа.
+     Две одинаковые анимации с разными именами — смена этапа меняет имя, и анимация начинается заново */
+  .ed-lanes[data-creep="a"] {
+    animation: ed-creep-a 50s cubic-bezier(0.1, 0.6, 0.2, 1) both;
+  }
+  .ed-lanes[data-creep="b"] {
+    animation: ed-creep-b 50s cubic-bezier(0.1, 0.6, 0.2, 1) both;
+  }
+  .ed-pr-now::before {
+    animation: ed-pulse 1.4s ease-in-out infinite;
+  }
+  .ed-lane {
+    animation: ed-lane 0.7s var(--ease-out) calc(var(--i) * 70ms + 150ms) backwards;
+  }
+  .ed-lane.is-done .ed-lane-clip svg {
+    animation: ed-pop 0.45s var(--ease-spring) backwards;
+  }
+  /* редактор открылся: панели проявляются, а на широком экране ещё и въезжают со своих сторон.
+     На телефоне — только проявление: сдвиг вбок на миг расширял бы страницу (горизонтальная прокрутка) */
+  .ed-in-l,
+  .ed-in-r,
+  .ed-in-b,
+  .ed-in-t,
+  .ed-in-c {
+    animation: ed-fade 0.45s ease-out backwards;
+  }
+  @media (min-width: 1024px) {
+    .ed-in-l {
+      animation: ed-in-l 0.6s var(--ease-out) backwards;
+    }
+    .ed-in-r {
+      animation: ed-in-r 0.6s var(--ease-out) backwards;
+    }
+    .ed-in-b {
+      animation: ed-in-b 0.6s var(--ease-out) 0.08s backwards;
+    }
+    .ed-in-t {
+      animation: ed-in-t 0.5s var(--ease-out) backwards;
+    }
+  }
+  .ed-cutflash {
+    animation: ed-cutflash 0.38s ease-out;
+  }
+  .ed-tabline {
+    animation: ed-tabline 0.4s var(--ease-out);
+  }
+  /* окна: подложка проявляется, лист поднимается */
+  .ed-scrim {
+    animation: ed-fade 0.25s ease-out;
+  }
+  .ed-scrim > .ed-sheet {
+    animation: ed-sheet 0.45s var(--ease-out);
+  }
+  .ed-card {
+    animation: ed-rise 0.55s var(--ease-out) calc(var(--i, 0) * 45ms + 90ms) backwards;
+  }
+}
+@keyframes ed-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+@keyframes ed-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ed-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+}
+@keyframes ed-beam {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(625%);
+  }
+}
+@keyframes ed-beam-in {
+  from {
+    transform: translateX(16%);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes ed-creep-a {
+  from {
+    --ed-creep: 0.03;
+  }
+  to {
+    --ed-creep: 0.92;
+  }
+}
+@keyframes ed-creep-b {
+  from {
+    --ed-creep: 0.03;
+  }
+  to {
+    --ed-creep: 0.92;
+  }
+}
+@keyframes ed-pulse {
+  50% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+}
+@keyframes ed-lane {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+@keyframes ed-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes ed-in-l {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+@keyframes ed-in-r {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes ed-in-b {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes ed-in-t {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes ed-cutflash {
+  from {
+    opacity: 0.22;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ed-tabline {
+  from {
+    transform: scaleX(0);
+  }
+}

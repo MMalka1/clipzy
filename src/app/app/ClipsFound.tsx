@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Download, LayoutGrid, Lock, Sparkles, X } fr
 import { useLocale } from "@/i18n/client";
 import clipsDict from "@/i18n/dict/clips";
 import { formatTime } from "@/lib/captions";
+import { cssVars } from "@/lib/cssVars";
 
 /** Клип для карточки: номер в подборке (1 — сильнейший), заголовок-хук, границы, длина в готовом рилсе, сила */
 export type ClipCard = {
@@ -58,27 +59,26 @@ export function ClipsFound({
       aria-modal="true"
       aria-labelledby="clips-found-title"
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/70 backdrop-blur-sm sm:items-center sm:p-5"
+      className="ed-scrim fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/75 backdrop-blur-sm sm:items-center sm:p-5"
     >
-      {/* Лист бумаги на графитовом столе редактора: под скотчем, клипы — карточки на нём */}
-      <div className="sheet-paper flex max-h-[92dvh] w-full max-w-3xl flex-col rounded-t-xl sm:rounded-md">
-        <span className="sheet-tape max-sm:hidden" aria-hidden="true" />
-        <div className="flex items-start gap-3 border-b border-line p-5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15">
-            <Sparkles className="h-4 w-4 text-signal" aria-hidden="true" />
+      {/* Тёмный лист поверх редактора (на телефоне выезжает снизу): клипы — карточки на нём, сильнейшие первыми */}
+      <div className="ed-sheet ed-sheet-bottom flex max-h-[92dvh] w-full max-w-3xl flex-col">
+        <div className="flex items-start gap-3.5 border-b border-line p-5 sm:p-6">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-signal text-on-signal">
+            <Sparkles className="h-[18px] w-[18px]" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id="clips-found-title" className="text-[21px] font-extrabold leading-snug tracking-[-0.02em]">
+            <h2 id="clips-found-title" className="ed-sheet-title sm:text-[24px]">
               {t.foundTitle(clips.length)}
             </h2>
-            <p className="mt-1 text-sm leading-relaxed text-dim">{t.foundHint}</p>
+            <p className="mt-2 text-sm leading-relaxed text-dim">{t.foundHint}</p>
           </div>
-          <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-faint hover:text-fg">
+          <button onClick={onClose} aria-label={t.close} className="ed-x">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <ul className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-y-auto p-4 sm:grid-cols-2">
+        <ul className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
           {clips.map((c, i) => {
             const on = c.id === selected;
             return (
@@ -86,13 +86,12 @@ export function ClipsFound({
                 <button
                   ref={i === 0 ? first : undefined}
                   onClick={() => onPick(c.id)}
-                  className={`clip-card group flex h-full w-full cursor-pointer gap-3 rounded-lg border p-3.5 text-left ${
-                    on ? "border-signal ring-2 ring-signal/50" : "border-line hover:border-line-strong"
-                  }`}
+                  className={`ed-card flex h-full w-full cursor-pointer gap-3.5 p-4 text-left ${on ? "is-on" : ""}`}
+                  style={cssVars({ "--i": Math.min(i, 9) })}
                 >
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-[13px] font-semibold ${
-                      c.n === 1 ? "bg-signal text-on-signal" : "bg-fg text-ink"
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-mono text-[13px] font-medium ${
+                      c.n === 1 ? "bg-signal text-on-signal" : "bg-white/10 text-fg"
                     }`}
                   >
                     {String(c.n).padStart(2, "0")}
@@ -105,38 +104,33 @@ export function ClipsFound({
                       </span>
                       <span>·</span>
                       <span className="text-dim">{t.sec(c.seconds)}</span>
-                      <span title={t.scoreHint} className="rounded bg-raised px-1 text-dim">
+                      <span title={t.scoreHint} className="rounded bg-white/10 px-1.5 text-dim">
                         {t.score(c.score)}
                       </span>
                       {c.locked && <Lock className="h-3 w-3" aria-label={t.locked} />}
                     </span>
                   </span>
-                  <span className="hidden self-center text-[12px] text-faint transition-colors group-hover:text-fg sm:inline">
-                    {t.open}
-                  </span>
+                  <span className="ed-card-go hidden self-center text-[12px] font-medium text-faint sm:inline">{t.open}</span>
                 </button>
               </li>
             );
           })}
         </ul>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line p-4">
-          <button
-            onClick={onClose}
-            className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-[13px] transition-colors hover:bg-raised"
-          >
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line p-4 sm:px-5">
+          <button onClick={onClose} className="ed-btn ed-btn-ghost ed-btn-sm">
             {t.later}
           </button>
           {clips.length > 1 && (
             <button
               onClick={onAll}
               disabled={busy}
-              className="flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-signal px-4 text-[13px] font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+              className="ed-btn ed-btn-sm disabled:cursor-wait"
             >
               {bundle ? <Download className="h-4 w-4" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
               {t.downloadAll(clips.length)}
               {!bundle && (
-                <span className="rounded bg-on-signal/15 px-1 font-mono text-[10px] uppercase tracking-wider">Studio</span>
+                <span className="rounded bg-black/15 px-1 font-mono text-[10px] uppercase tracking-wider">Studio</span>
               )}
             </button>
           )}
@@ -168,9 +162,9 @@ export function ClipSwitcher({
 }) {
   const t = clipsDict[useLocale()];
   const arrow =
-    "flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-dim transition-colors hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:w-10";
+    "ed-press flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-dim hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:w-10";
   return (
-    <div className="flex w-full max-w-[560px] items-center gap-1 rounded-lg border border-line bg-panel/80 py-1 pl-1 pr-1.5 text-[13px]">
+    <div className="flex w-full max-w-[560px] items-center gap-1 rounded-full border border-line-strong bg-ink/80 p-1 text-[13px] backdrop-blur">
       <button onClick={onPrev} disabled={index <= 1} aria-label={t.prev} title={t.prev} className={arrow}>
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -184,7 +178,7 @@ export function ClipSwitcher({
       <button
         onClick={onAll}
         title={t.allHint}
-        className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[12px] font-medium transition-colors hover:bg-raised pointer-coarse:h-10"
+        className="ed-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-raised px-3 text-[12px] font-medium hover:bg-hover pointer-coarse:h-10"
       >
         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
         {t.all}

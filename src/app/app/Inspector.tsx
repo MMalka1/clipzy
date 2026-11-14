@@ -118,12 +118,12 @@ function CinemaPreset({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
       }
       className={`cin-ticket ${on ? "is-on" : ""}`}
     >
-      {/* Билет в кино: корешок с хлопушкой и местом «ряд 9 · место 16» (9:16), включили — пробит компостером */}
+      {/* Билет в кино (app-night.css): корешок с хлопушкой и местом «ряд 9 · место 16» (9:16), включили — пробит компостером */}
       <span className="cin-ticket-stub" aria-hidden="true">
-        <Clapperboard className="h-[18px] w-[18px] text-[#17140f]" strokeWidth={2.2} />
+        <Clapperboard className="h-[18px] w-[18px]" strokeWidth={2.2} />
         <span className="cin-ticket-seat">{t.seat}</span>
         <svg viewBox="0 0 16 18" className="cin-ticket-punch" fill="none">
-          <path d="M2.2 1.6 L14.6 9 L2.2 16.4 Z" fill="#2a2c30" stroke="#2a2c30" strokeWidth={1.6} strokeLinejoin="round" />
+          <path d="M2.2 1.6 L14.6 9 L2.2 16.4 Z" fill="#050505" stroke="#050505" strokeWidth={1.6} strokeLinejoin="round" />
           <path d="M2.6 2.6 L13.4 9" stroke="rgba(0,0,0,0.55)" strokeWidth={1.4} strokeLinecap="round" />
         </svg>
       </span>
@@ -140,7 +140,7 @@ function CinemaPreset({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
           </span>
           <span className="cin-ticket-btn">{on ? `✓ ${t.on}` : t.off}</span>
         </span>
-        <span className="mt-2 block text-[12px] leading-snug text-[#5c5549]">{t.text}</span>
+        <span className="cin-ticket-text mt-2 block text-[12px] leading-snug">{t.text}</span>
       </span>
     </button>
   );

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   Download,
   Lock,
@@ -28,12 +29,9 @@ import {
 } from "lucide-react";
 import AuthModal from "@/components/AuthModal";
 import ShareClip from "./ShareClip";
-import BigWordmark from "@/components/BigWordmark";
 import LegalLinks from "@/components/LegalLinks";
 import LangSwitch from "@/components/LangSwitch";
-import { HandCheck, Note } from "@/components/Hand";
-import { LogoIcon, Sticker, Wordmark } from "@/components/Logo";
-import Marked from "@/components/Marked";
+import { Wordmark } from "@/components/Logo";
 import UserMenu from "@/components/UserMenu";
 import { fakePeaks } from "@/components/Waveform";
 import { CAPTION_STYLES, captionVars, formatTime, segmentText } from "@/lib/captions";
@@ -123,6 +121,7 @@ import {
   zoomAt,
 } from "@/lib/engine";
 import { track as trackGoal } from "@/lib/analytics"; // «track» в редакторе — слежение за лицом
+import { cssVars } from "@/lib/cssVars";
 import { extractPeaks } from "@/lib/peaks";
 import { type ClipSfx3, type SfxCtx, clipSfx3, cueGaps } from "@/lib/sfx";
 import { COLD_MAX, COLD_MIN, coldForPhrase, coldParts, coldSuggestions, coldWhoosh, fitCold } from "@/lib/coldopen";
@@ -149,7 +148,6 @@ import OverlayLayer from "./OverlayLayer";
 import OverlayPanel, { OverlayTabLabel, primeOverlays, useOverlays } from "./OverlayPanel";
 import { ClipsFound, ClipSwitcher, type ClipCard } from "./ClipsFound";
 import BuyPro from "@/components/BuyPro";
-import LogoSting from "@/components/LogoSting";
 import PlanBadge, { isPaidPlan } from "@/components/PlanBadge";
 import { useLocale } from "@/i18n/client";
 import av from "@/i18n/dict/av";
@@ -371,6 +369,40 @@ function zoomOrigin(f: number, g: number, z: number) {
   if (z <= 1.0001) return f;
   const lo = Math.min(Math.max(f - g / z, 0), 1 - 1 / z);
   return (lo * z) / (z - 1);
+}
+
+/** Заголовок экрана, в котором одно слово стоит на жёлтой плашке — как активное слово субтитра */
+function Plate({ text, mark }: { text: string; mark: string }) {
+  const i = text.indexOf(mark);
+  if (!mark || i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <span className="ed-mark">{mark}</span>
+      {text.slice(i + mark.length)}
+    </>
+  );
+}
+
+/** Свет под мышью: где курсор внутри элемента (--mx/--my, px) — для зоны загрузки и карточек проектов */
+function spot(e: { currentTarget: HTMLElement; clientX: number; clientY: number }) {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
+  e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
+}
+
+// Дорожка звука в зоне загрузки: столбики одни и те же при каждой сборке
+const DROP_PEAKS = fakePeaks(150, 11);
+const DROP_PATH = DROP_PEAKS.map((p, i) => {
+  const h = Math.round(p * 920) / 10;
+  return `M${i * 6 + 1.5} ${50 - h / 2}h3v${h}h-3z`;
+}).join("");
+function DropWave() {
+  return (
+    <svg viewBox={`0 0 ${DROP_PEAKS.length * 6} 100`} preserveAspectRatio="none" fill="currentColor">
+      <path d={DROP_PATH} />
+    </svg>
+  );
 }
 
 export default function Editor() {
@@ -2465,213 +2497,186 @@ export default function Editor() {
             resetDay(usage.month.resetsAt, t.dateLocale),
           )
         : null;
-    // Справа — картотека проектов, если они есть; без них заявка стоит одна по центру
+    // Справа — проекты, если они есть; без них новый проект стоит один по центру
     const hasProjects = Boolean(engineOk) && recent.length > 0;
     return (
-      <div className="paper flex min-h-dvh flex-col">
+      <div className="ed ed-page flex min-h-dvh flex-col">
         <TopBar user={user} />
         {/* Открываем проект по ссылке или из списка: проект с движка и правки — экран загрузки не мелькает пустым */}
         {opening && (
           <div role="status" className="fixed inset-0 z-40 flex items-center justify-center gap-2.5 bg-ink/90 text-dim">
-            <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-5 w-5 animate-spin text-signal" aria-hidden="true" />
             {t.openingProject}
           </div>
         )}
         {authAsk && <AuthModal reason={authAsk.reason} onClose={() => setAuthAsk(null)} onSuccess={afterAuth} />}
         {paywall && <Paywall {...paywall} studio={paywall.studio ?? user?.plan === "pro"} onClose={() => setPaywall(null)} />}
-        <main
-          className={`mx-auto grid w-full flex-1 content-start items-start gap-x-14 gap-y-12 px-5 pb-12 pt-8 sm:pt-12 [@media(max-height:760px)]:pt-6 ${
-            hasProjects ? "max-w-5xl lg:grid-cols-[minmax(0,1fr)_340px]" : "max-w-xl"
-          }`}
-        >
+        <main className={`ed-up ${hasProjects ? "has-projects" : ""}`}>
           <section aria-labelledby="new-project" className="min-w-0">
-            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-              <h1 id="new-project" className="text-[34px] font-extrabold leading-[1.05] tracking-[-0.035em] sm:text-[44px]">
-                <Marked text={t.newProject} mark={t.newProjectMark} />
+            <div className="ed-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <h1 id="new-project" className="ed-h1">
+                <Plate text={t.newProject} mark={t.newProjectMark} />
               </h1>
               <EngineBadge ok={engineOk} wake={wake} />
             </div>
-            <p className="mt-2 text-dim">{t.newProjectHint}</p>
+            <p className="ed-rise mt-3 max-w-xl text-[15px] leading-relaxed text-dim sm:text-[17px]" style={cssVars({ "--d": 1 })}>
+              {t.newProjectHint}
+            </p>
 
             {(wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
 
-            {/* Заявка на монтаж — та же карточка-пропуск, что на входе и в профиле: видео кладут в неё */}
-            <div className={`pg-pass up-pass mt-8 ${dragOver ? "is-over" : ""}`}>
-              <span className="pg-pass-paper" aria-hidden="true" />
-              <span className="pg-pass-slot" aria-hidden="true" />
-              <div className="pg-pass-head" aria-hidden="true">
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <LogoIcon className="h-6 w-6 shrink-0" />
-                  <span className="truncate">{t.requestHead}</span>
-                </span>
-                <span className="whitespace-nowrap font-medium text-[#5c5549]">№ 9:16</span>
-              </div>
-
-              <div className="up-body">
-                {engineOk !== false && (
-                  <div className="mb-5">
-                    <div
-                      role="radiogroup"
-                      aria-label={t.modeLabel}
-                      className="grid grid-cols-2 rounded-[10px] border border-line-strong p-1 text-[14px] font-semibold"
-                    >
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={!streamMode}
-                        onClick={() => setStreamMode(false)}
-                        className={`h-9 cursor-pointer rounded-[7px] transition-colors ${!streamMode ? "bg-fg text-ink" : "text-dim hover:text-fg"}`}
-                      >
-                        {t.modeVideo}
-                      </button>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={streamMode}
-                        onClick={pickStream}
-                        className={`flex h-9 cursor-pointer items-center justify-center gap-2 rounded-[7px] transition-colors ${
-                          streamMode ? "bg-fg text-ink" : "text-dim hover:text-fg"
-                        }`}
-                      >
-                        {t.modeStream}
-                        <span className="rounded-[4px] bg-[#ffd60a] px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wider text-[#17140f]">
-                          Studio
-                        </span>
-                      </button>
-                    </div>
-                    {streamMode && (
-                      <div className="mt-3 text-sm leading-relaxed text-dim">
-                        <p>{t.streamHint}</p>
-                        <p className="mt-1 font-mono text-xs text-faint">{t.streamMinutes}</p>
-                        <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-fg">
-                          <input
-                            type="checkbox"
-                            checked={streamAuto}
-                            onChange={(e) => setStreamAuto(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#17140f]"
-                          />
-                          {t.streamAuto}
-                        </label>
-                      </div>
-                    )}
+            {engineOk !== false && (
+              <div className="ed-rise mt-7" style={cssVars({ "--d": 2 })}>
+                {/* «Видео / Стрим»: белая таблетка переезжает под выбранное */}
+                <div role="radiogroup" aria-label={t.modeLabel} className="ed-seg" data-on={streamMode ? 1 : 0}>
+                  <button type="button" role="radio" aria-checked={!streamMode} onClick={() => setStreamMode(false)}>
+                    {t.modeVideo}
+                  </button>
+                  <button type="button" role="radio" aria-checked={streamMode} onClick={pickStream}>
+                    {t.modeStream}
+                    <span className="ed-tag">Studio</span>
+                  </button>
+                </div>
+                {streamMode && (
+                  <div className="mt-4 max-w-xl text-sm leading-relaxed text-dim">
+                    <p>{t.streamHint}</p>
+                    <p className="mt-1 font-mono text-xs text-faint">{t.streamMinutes}</p>
+                    <label className="mt-3 flex cursor-pointer items-start gap-3 text-fg">
+                      <input
+                        type="checkbox"
+                        checked={streamAuto}
+                        onChange={(e) => setStreamAuto(e.target.checked)}
+                        className="ed-check"
+                      />
+                      {t.streamAuto}
+                    </label>
                   </div>
                 )}
-                {engineOk === false && SANDBOX && (wake?.state === "quota" || wake?.state === "failed") ? (
-                  <div className="up-alert">
-                    <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="font-semibold">{wake.state === "quota" ? t.quotaTitle : t.setupFailedTitle}</p>
-                      <p className="mt-1 text-sm leading-relaxed text-dim">
-                        {wake.state === "quota" ? t.quotaText : t.setupFailedText}
-                      </p>
-                      {wake.state === "failed" && (
-                        <button onClick={retrySetup} className="up-ghost mt-4">
-                          <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retrySetup}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : engineOk === false ? (
-                  <div className="up-alert">
-                    <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="font-semibold">{isLocalSite() ? t.engineOffTitle : t.engineOffPublicTitle}</p>
-                      {isLocalSite() ? (
-                        <p className="mt-1 text-sm leading-relaxed text-dim">
-                          {t.engineOffOpen} <span className="font-mono text-fg">clipzy-engine</span> {t.engineOffRun}{" "}
-                          <span className="font-mono text-fg">start-engine.bat</span>
-                          {t.engineOffTail}
-                        </p>
-                      ) : (
-                        // Посетителям публичного сайта инструкция про start-engine.bat ни к чему
-                        <p className="mt-1 text-sm leading-relaxed text-dim">{t.engineOffPublicText}</p>
-                      )}
-                      <button onClick={checkEngine} className="up-ghost mt-4">
-                        <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.checkAgain}
+              </div>
+            )}
+
+            <div className="ed-rise mt-5" style={cssVars({ "--d": 3 })}>
+              {engineOk === false && SANDBOX && (wake?.state === "quota" || wake?.state === "failed") ? (
+                <div className="ed-alert">
+                  <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{wake.state === "quota" ? t.quotaTitle : t.setupFailedTitle}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-dim">
+                      {wake.state === "quota" ? t.quotaText : t.setupFailedText}
+                    </p>
+                    {wake.state === "failed" && (
+                      <button onClick={retrySetup} className="ed-btn ed-btn-ghost ed-btn-sm mt-4">
+                        <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retrySetup}
                       </button>
-                    </div>
+                    )}
                   </div>
-                ) : (
-                  // Зона вклейки: файл можно бросить на неё или нажать — откроется выбор файла. Кнопка внутри — для
-                  // клавиатуры; щелчок мимо неё (по буквам, по пустому месту) тоже открывает выбор
-                  <div
-                    className={`up-drop ${dragOver ? "is-over" : ""}`}
-                    aria-disabled={!engineOk || undefined}
-                    onClick={(e) => {
-                      if (engineOk && !(e.target as Element).closest("button")) inputRef.current?.click();
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragOver(true);
-                    }}
-                    // Ушли с зоны, а не на её букву или подпись
-                    onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOver(false);
-                      if (engineOk) acceptFile(e.dataTransfer.files[0]);
-                    }}
-                  >
-                    {/* «clipzy» из вырезанных букв: падают при открытии, привстают, когда несут файл */}
-                    <BigWordmark intro="mount" lift={dragOver} className="bw-upload" />
-                    <p className="mt-4 text-center text-[17px] font-semibold leading-snug">{t.dropVideo}</p>
-                    <p className="mt-1 text-center font-mono text-xs text-faint">
+                </div>
+              ) : engineOk === false ? (
+                <div className="ed-alert">
+                  <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-rec" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{isLocalSite() ? t.engineOffTitle : t.engineOffPublicTitle}</p>
+                    {isLocalSite() ? (
+                      <p className="mt-1 text-sm leading-relaxed text-dim">
+                        {t.engineOffOpen} <span className="font-mono text-fg">clipzy-engine</span> {t.engineOffRun}{" "}
+                        <span className="font-mono text-fg">start-engine.bat</span>
+                        {t.engineOffTail}
+                      </p>
+                    ) : (
+                      // Посетителям публичного сайта инструкция про start-engine.bat ни к чему
+                      <p className="mt-1 text-sm leading-relaxed text-dim">{t.engineOffPublicText}</p>
+                    )}
+                    <button onClick={checkEngine} className="ed-btn ed-btn-ghost ed-btn-sm mt-4">
+                      <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.checkAgain}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                // Зона «бросьте видео»: файл можно бросить на неё или нажать — откроется выбор файла. Кнопка внутри — для
+                // клавиатуры; щелчок мимо неё (по буквам, по пустому месту) тоже открывает выбор.
+                // Несут файл — зону от курсора заливает жёлтым (spot ставит --mx/--my)
+                <div
+                  className={`ed-drop ${dragOver ? "is-over" : ""}`}
+                  aria-disabled={!engineOk || undefined}
+                  onClick={(e) => {
+                    if (engineOk && !(e.target as Element).closest("button")) inputRef.current?.click();
+                  }}
+                  onPointerMove={spot}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    spot(e);
+                    setDragOver(true);
+                  }}
+                  // Ушли с зоны, а не на её букву или подпись
+                  onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    if (engineOk) acceptFile(e.dataTransfer.files[0]);
+                  }}
+                >
+                  <span className="ed-drop-flood" aria-hidden="true" />
+                  {/* дорожка звука по низу кадра и луч, который по ней идёт */}
+                  <span className="ed-drop-track" aria-hidden="true">
+                    <span className="ed-drop-wave">
+                      <DropWave />
+                    </span>
+                    <span className="ed-drop-beam">
+                      <DropWave />
+                    </span>
+                  </span>
+                  <i className="ed-corner" aria-hidden="true" />
+                  <i className="ed-corner" aria-hidden="true" />
+                  <i className="ed-corner" aria-hidden="true" />
+                  <i className="ed-corner" aria-hidden="true" />
+                  <div className="ed-drop-body">
+                    <p className="ed-drop-title">{t.dropVideo}</p>
+                    <p className="ed-drop-meta">
                       {streamMode ? t.streamDropFormats : SANDBOX ? t.dropFormatsMax(maxMinutes) : t.dropFormats}
                     </p>
-                    {minutesLeft && <p className="mt-1 text-center font-mono text-xs text-dim">{minutesLeft}</p>}
-                    <button type="button" disabled={!engineOk} onClick={() => inputRef.current?.click()} className="up-pick mt-5">
+                    {minutesLeft && <p className="ed-drop-meta">{minutesLeft}</p>}
+                    <button type="button" disabled={!engineOk} onClick={() => inputRef.current?.click()} className="ed-btn">
                       <Upload className="h-4 w-4" aria-hidden="true" /> {t.chooseFile}
                     </button>
                   </div>
-                )}
-
-                {engineOk && (
-                  <form onSubmit={acceptLink} className="mt-6">
-                    <div className="up-or">{t.orPasteLink}</div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <label htmlFor="video-link" className="sr-only">
-                        {t.linkLabel}
-                      </label>
-                      <div className="up-field">
-                        <Link2 className="h-4 w-4 shrink-0 text-faint" aria-hidden="true" />
-                        <input
-                          id="video-link"
-                          type="url"
-                          inputMode="url"
-                          value={link}
-                          onChange={(e) => setLink(e.target.value)}
-                          placeholder={streamMode ? t.streamLinkPlaceholder : t.linkPlaceholder}
-                          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint sm:text-[15px]"
-                        />
-                      </div>
-                      <button disabled={!link.trim()} className="up-go">
-                        {t.linkSubmit}
-                      </button>
-                    </div>
-                    <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-dim">
-                      <input
-                        type="checkbox"
-                        checked={linkRights}
-                        onChange={(e) => setLinkRights(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#17140f]"
-                      />
-                      {t.linkRights}
-                    </label>
-                  </form>
-                )}
-              </div>
-
-              <div className="pg-pass-stub" aria-hidden="true">
-                {t.requestStub}
-                <small>{t.requestStubSmall}</small>
-                <svg viewBox="0 0 16 18" className="pg-pass-punch" fill="none">
-                  <path d="M2.2 1.6 L14.6 9 L2.2 16.4 Z" fill="rgba(60,40,10,0.16)" />
-                  <path d="M2.4 2.6 L13.4 9" stroke="rgba(60,40,10,0.35)" strokeWidth={1.2} strokeLinecap="round" />
-                </svg>
-              </div>
+                </div>
+              )}
             </div>
 
-            <p className="mt-5 text-xs leading-relaxed text-faint">
+            {engineOk && (
+              <form onSubmit={acceptLink} className="ed-rise mt-8" style={cssVars({ "--d": 4 })}>
+                <p className="ed-or">{t.orPasteLink}</p>
+                <label htmlFor="video-link" className="sr-only">
+                  {t.linkLabel}
+                </label>
+                <div className="ed-link mt-3">
+                  <Link2 className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden="true" />
+                  <input
+                    id="video-link"
+                    type="url"
+                    inputMode="url"
+                    value={link}
+                    onChange={(e) => setLink(e.target.value)}
+                    placeholder={streamMode ? t.streamLinkPlaceholder : t.linkPlaceholder}
+                  />
+                  <button disabled={!link.trim()} className="ed-btn">
+                    {t.linkSubmit}
+                    <ArrowRight className="ed-btn-arrow h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm text-dim">
+                  <input
+                    type="checkbox"
+                    checked={linkRights}
+                    onChange={(e) => setLinkRights(e.target.checked)}
+                    className="ed-check"
+                  />
+                  {t.linkRights}
+                </label>
+              </form>
+            )}
+
+            <p className="mt-6 max-w-xl text-xs leading-relaxed text-faint">
               {t.uploadConsent[0]}
               <a href="/privacy" target="_blank" className="underline hover:text-fg">
                 {t.uploadConsent[1]}
@@ -2690,50 +2695,46 @@ export default function Editor() {
               {error}
             </p>
             {retryable && error && (
-              <button onClick={() => retryStream(retryable)} className="up-ghost mt-2">
+              <button onClick={() => retryStream(retryable)} className="ed-btn ed-btn-ghost ed-btn-sm mt-2">
                 <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.streamRetry}
               </button>
             )}
 
             {SANDBOX && engineOk && wake?.state === "asleep" && recent.length === 0 && (
-              <button onClick={wakeForRecent} className="up-ghost mt-6">
+              <button onClick={wakeForRecent} className="ed-btn ed-btn-ghost ed-btn-sm mt-6">
                 <Clock className="h-4 w-4" aria-hidden="true" /> {t.showRecent}
               </button>
             )}
           </section>
 
-          {/* Мои проекты — картотека: карточка на проект, сверху дата, имя, длина и сколько клипов нашлось */}
+          {/* Мои проекты: карточка на проект — дата, имя, длина и сколько клипов нашлось */}
           {hasProjects && (
-            <section aria-labelledby="my-projects" className="min-w-0 lg:pt-2">
-              <h2 id="my-projects" className="text-[24px] font-extrabold tracking-[-0.025em]">
+            <section aria-labelledby="my-projects" className="min-w-0 lg:pt-4">
+              <h2 id="my-projects" className="ed-h2 ed-rise" style={cssVars({ "--d": 1 })}>
                 {t.myProjects}
               </h2>
-              <ul className="up-cards mt-5">
+              <ul className="ed-projects mt-5">
                 {recent.map((r, i) => (
-                  <li key={r.id} className="up-card" style={{ rotate: `${[-0.7, 0.5, -0.3, 0.8, -0.5, 0.3][i % 6]}deg` }}>
-                    <button onClick={() => openRecent(r)} className="up-card-open">
-                      <span className="up-card-head">
+                  <li key={r.id} className="ed-proj" style={cssVars({ "--i": i })} onPointerMove={spot}>
+                    <button onClick={() => openRecent(r)} className="ed-proj-open">
+                      <span className="ed-proj-date">
                         {t.projectHead(
                           new Date(r.created * 1000).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short" }),
                         )}
                       </span>
-                      <span className="up-card-name" title={r.name}>{projectTitle(r.name)}</span>
-                      <span className="up-card-meta">
+                      <span className="ed-proj-name" title={r.name}>{projectTitle(r.name)}</span>
+                      <span className="ed-proj-meta">
                         <span>{formatTime(r.duration)}</span>
-                        {r.mode === "stream" && (
-                          <span className="rounded-[4px] bg-fg px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wider text-ink">
-                            {t.streamBadge}
-                          </span>
-                        )}
-                        <span className="up-card-clips">{t.clipsCount(r.clips)}</span>
+                        {r.mode === "stream" && <span className="ed-tag">{t.streamBadge}</span>}
+                        <b>{t.clipsCount(r.clips)}</b>
+                        <span className="ed-proj-go">{t.openProject}</span>
                       </span>
-                      <Note className="up-card-go">{t.openProject}</Note>
                     </button>
                     <button
                       onClick={() => removeRecent(r)}
                       aria-label={t.deleteProjectAria(r.name)}
                       title={t.deleteProject}
-                      className="up-card-del"
+                      className="ed-proj-del"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -2760,66 +2761,72 @@ export default function Editor() {
     const current = first ? 0 : Math.max(found, 1);
     const firstP = fromLink ? (job?.stage === "download" ? (job?.progress ?? 0) : 0) : uploadP;
     const overall = first ? firstP * 0.1 : 0.1 + (job?.progress ?? 0) * 0.9;
+    const pct = Math.round(overall * 100);
+    const stageName = (key: (typeof stages)[number]) =>
+      isStream && (key === "highlights" || key === "face") ? t.streamStages[key] : t.stages[key];
+    // Сколько сделано в текущем этапе — если движок это говорит (загрузка, скачивание, расшифровка);
+    // у остальных этапов числа нет: плейхед сам медленно подползает к концу клипа (app-night.css, --ed-creep)
+    const nowKey = stages[current];
+    const nowP =
+      nowKey === "upload" || nowKey === "download"
+        ? firstP
+        : nowKey === "transcribe"
+          ? Math.min(1, Math.max(0, ((job?.progress ?? 0) - 0.08) / 0.8))
+          : null;
     return (
-      <div className="paper flex min-h-dvh flex-col">
+      <div className="ed ed-page flex min-h-dvh flex-col">
         <TopBar user={user} />
-        <main className="flex flex-1 items-center justify-center px-5 py-10">
-          <div className="w-full max-w-sm">
-            {/* Заставка — фото на столе под скотчем; ниже монтажный лист: этапы отмечаются красной ручкой */}
-            <figure className="photo relative -rotate-[1.2deg] rounded-[18px]">
-              <span className="tape -top-3 left-1/2 -translate-x-1/2 rotate-2" aria-hidden="true" />
-              <LogoSting variant="wide" className="aspect-video w-full rounded-[11px]" />
-            </figure>
-            <div className="up-sheet mt-9">
-              <div className="up-sheet-head">
-                <span>{t.sheetHead}</span>
-                <span className="tabular-nums text-[#5c5549]">{t.processing(Math.round(overall * 100))}</span>
-              </div>
-              <h2 className="mt-3 truncate text-xl font-bold tracking-[-0.02em]">{projectTitle(fileName)}</h2>
-              {first && firstP === 0 && (wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
-              <ol className="mt-5 space-y-3">
+        <main className="ed-pr">
+          <div className="ed-pr-inner">
+            {/* Имя проекта, крупный процент и что идёт сейчас; ниже — монтажная дорожка этапов с плейхедом */}
+            <h2 className="ed-pr-file ed-rise" title={fileName}>
+              {projectTitle(fileName)}
+            </h2>
+            <div className="ed-pr-head ed-rise" style={cssVars({ "--d": 1 })}>
+              <p className="ed-pr-pct" aria-hidden="true">
+                {pct}
+                <i>%</i>
+              </p>
+              <p className="ed-pr-now" aria-hidden="true">
+                {stageName(nowKey)}
+              </p>
+            </div>
+            <p className="sr-only">{t.processing(pct)}</p>
+            {first && firstP === 0 && (wake?.state === "installing" || wake?.state === "starting") && <WakePanel wake={wake} />}
+            <div
+              className={`ed-lanes ${nowP === null ? "" : "is-known"}`}
+              data-creep={nowP === null ? (current % 2 ? "b" : "a") : undefined}
+              style={cssVars({ "--n": stages.length, "--cur": current, ...(nowP === null ? {} : { "--ed-creep": nowP }) })}
+            >
+              <ol>
                 {stages.map((key, i) => {
                   const done = i < current;
                   const now = i === current;
-                  const pct =
-                    now && (key === "upload" || key === "download")
-                      ? firstP
-                      : now && key === "transcribe"
-                        ? Math.max(0, ((job?.progress ?? 0) - 0.08) / 0.8)
-                        : null;
                   return (
-                    <li key={key} className="flex items-center gap-3 text-[15px]">
-                      <span className={`up-box ${done ? "is-done" : now ? "is-now" : ""}`}>
+                    <li
+                      key={key}
+                      aria-current={now ? "step" : undefined}
+                      className={`ed-lane ${done ? "is-done" : now ? "is-now" : ""}`}
+                      style={cssVars({ "--i": i })}
+                    >
+                      <span className="ed-lane-clip">
                         {done ? (
-                          <HandCheck draw className="h-6 w-6 text-rec" />
-                        ) : now ? (
-                          <LoaderCircle className="h-3.5 w-3.5 animate-spin text-pen" aria-hidden="true" />
+                          <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
+                        ) : now && nowP !== null ? (
+                          <span>{Math.round(nowP * 100)}%</span>
                         ) : null}
                       </span>
-                      <span className={done ? "text-dim line-through decoration-[rgba(184,54,26,0.55)]" : now ? "font-semibold text-fg" : "text-faint"}>
-                        {isStream && (key === "highlights" || key === "face") ? t.streamStages[key] : t.stages[key]}
-                      </span>
-                      {pct !== null && (
-                        <span className="ml-auto font-mono text-xs tabular-nums text-dim">{Math.round(pct * 100)}%</span>
-                      )}
+                      <span className={`ed-lane-name ${i < stages.length / 2 ? "is-right" : "is-left"}`}>{stageName(key)}</span>
                     </li>
                   );
                 })}
               </ol>
-              {/* Сколько сделано — полоса жёлтым маркером */}
-              <div className="up-progress mt-6" aria-hidden="true">
-                <span style={{ width: `${overall * 100}%` }} />
-              </div>
+              <span className="ed-playhead" aria-hidden="true" />
             </div>
-            {isStream ? (
-              <p className="postit relative mt-8 flex rotate-[1deg] gap-2 px-5 pb-4 pt-5 text-sm leading-relaxed">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                {job?.stage === "queue" ? t.streamQueue : t.streamWait}
-              </p>
-            ) : slowHint && (
-              <p className="postit relative mt-8 flex rotate-[1deg] gap-2 px-5 pb-4 pt-5 text-sm leading-relaxed">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                {SANDBOX ? t.slowHintCpu : t.slowHint}
+            {(isStream || slowHint) && (
+              <p className="ed-pr-hint">
+                <Info className="h-4 w-4" aria-hidden="true" />
+                {isStream ? (job?.stage === "queue" ? t.streamQueue : t.streamWait) : SANDBOX ? t.slowHintCpu : t.slowHint}
               </p>
             )}
           </div>
@@ -2855,15 +2862,14 @@ export default function Editor() {
 
   return (
     <div
-      className={`studio flex h-dvh flex-col overflow-hidden ${phoneEdit ? "" : "max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"}`}
+      className={`ed flex h-dvh flex-col overflow-hidden ${phoneEdit ? "" : "max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"}`}
     >
-      <ThemeColor color="#2a2c30" />
       {/* «Монтаж» на телефоне: вместо шапки — «Готово» и какой клип открыт */}
       {phoneEdit && (
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 lg:hidden">
           <button
             onClick={() => setPhoneEdit(false)}
-            className="flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-3 text-[14px] font-semibold text-on-signal"
+            className="ed-cta flex h-10 shrink-0 cursor-pointer items-center gap-1.5 px-4 text-[14px] font-semibold"
           >
             <Check className="h-4 w-4" aria-hidden="true" /> {t.focusDone}
           </button>
@@ -2876,9 +2882,9 @@ export default function Editor() {
       )}
       {/* На телефоне шапка — логотип и действия: имя файла и подписи кнопок уходят, иначе правая группа
           выталкивала страницу вбок. Действия остаются все, у кнопок-значков — имена для экранного диктора */}
-      <header className={`flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4 ${phoneEdit ? "max-lg:hidden" : ""}`}>
+      <header className={`ed-in-t flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4 ${phoneEdit ? "max-lg:hidden" : ""}`}>
         <Link href="/" aria-label={t.home} className="logo-hover shrink-0 transition-opacity hover:opacity-85">
-          <Wordmark className="h-4 sm:h-[18px]" />
+          <Wordmark className="h-[18px] sm:h-5" />
         </Link>
         <span className="hidden h-4 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
         <Film className="hidden h-4 w-4 shrink-0 text-faint sm:block" aria-hidden="true" />
@@ -2913,7 +2919,7 @@ export default function Editor() {
           <button
             onClick={reset}
             title={t.newVideo}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line-strong text-[13px] transition-colors hover:bg-raised md:w-auto md:px-2.5"
+            className="ed-press flex h-9 w-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line-strong text-[13px] font-medium hover:border-fg/45 hover:bg-raised md:w-auto md:px-3.5"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden md:inline">{t.newVideo}</span>
@@ -2923,7 +2929,7 @@ export default function Editor() {
             onClick={() => downloadCover()}
             disabled={coverBusy}
             title={t.coverHint}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line-strong text-[13px] transition-colors hover:bg-raised disabled:cursor-wait disabled:opacity-60 md:w-auto md:px-2.5"
+            className="ed-press flex h-9 w-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line-strong text-[13px] font-medium hover:border-fg/45 hover:bg-raised disabled:cursor-wait disabled:opacity-60 md:w-auto md:px-3.5"
           >
             {coverBusy ? (
               <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -2936,7 +2942,7 @@ export default function Editor() {
           <button
             onClick={() => exportClip()}
             disabled={render?.status === "queued" || render?.status === "rendering"}
-            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-signal px-2.5 text-[13px] font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:opacity-60 sm:px-3"
+            className="ed-cta flex h-9 shrink-0 cursor-pointer items-center gap-1.5 px-3.5 text-[13px] font-semibold disabled:opacity-60 sm:px-4"
           >
             {lockedNow ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
             <span className="sm:hidden">{lockedNow ? ta.header.unlockShort : ta.header.exportShort}</span>
@@ -2954,10 +2960,10 @@ export default function Editor() {
         <div role="alert" className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-signal/40 bg-signal/10 px-3 py-2 text-[13px] sm:px-4 ${phoneEdit ? "max-lg:hidden" : ""}`}>
           <TriangleAlert className="h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
           <span className="min-w-0 flex-1">{t.conflict}</span>
-          <button onClick={takeTheirs} className="h-7 cursor-pointer rounded-md border border-line-strong px-2.5 transition-colors hover:bg-raised">
+          <button onClick={takeTheirs} className="ed-press h-8 cursor-pointer rounded-full border border-line-strong px-3 hover:bg-raised">
             {t.conflictTheirs}
           </button>
-          <button onClick={keepMine} className="h-7 cursor-pointer rounded-md bg-signal px-2.5 font-medium text-on-signal transition-opacity hover:opacity-90">
+          <button onClick={keepMine} className="ed-cta h-8 cursor-pointer px-3 font-semibold">
             {t.conflictMine}
           </button>
         </div>
@@ -2986,9 +2992,9 @@ export default function Editor() {
         {/* Клипы и текст */}
         <section
           aria-label={t.clipsAndText}
-          className={`order-3 flex min-h-0 flex-col border-line lg:order-1 lg:border-r ${phoneEdit ? "max-lg:hidden" : ""}`}
+          className={`ed-in-l order-3 flex min-h-0 flex-col border-line lg:order-1 lg:border-r ${phoneEdit ? "max-lg:hidden" : ""}`}
         >
-          <div role="tablist" className="flex h-11 shrink-0 border-b border-line max-lg:border-t">
+          <div role="tablist" className="flex h-12 shrink-0 border-b border-line max-lg:border-t">
             {(
               [
                 ["clips", t.tabClips(highlights.length)],
@@ -3007,7 +3013,7 @@ export default function Editor() {
                 } ${k === "style" ? "lg:hidden" : ""}`}
               >
                 {label}
-                {tab === k && <span className="absolute inset-x-4 bottom-0 h-0.5 bg-signal" />}
+                {tab === k && <span className="ed-tabline" aria-hidden="true" />}
               </button>
             ))}
           </div>
@@ -3027,7 +3033,7 @@ export default function Editor() {
                       onClick={() => exportAll()}
                       disabled={Boolean(batch?.running)}
                       title={t.exportAllHint(highlights.length)}
-                      className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-signal/60 text-[13px] font-semibold transition-colors hover:bg-signal/10 disabled:cursor-wait disabled:opacity-60"
+                      className="ed-press flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-signal/70 text-[13px] font-semibold hover:bg-signal/10 disabled:cursor-wait disabled:opacity-60"
                     >
                       {canBundle(user) ? (
                         <Download className="h-4 w-4" aria-hidden="true" />
@@ -3057,12 +3063,11 @@ export default function Editor() {
                     <li key={h.id}>
                       <button
                         onClick={() => selectClip(h.id)}
-                        className={`relative flex w-full cursor-pointer gap-3 border-b border-line px-4 py-3.5 text-left transition-colors ${
-                          on ? "bg-panel" : "hover:bg-panel/60"
+                        className={`ed-clip flex w-full cursor-pointer gap-3 border-b border-line px-4 py-3.5 text-left ${
+                          on ? "is-on bg-raised" : "hover:bg-panel"
                         }`}
                       >
-                        {on && <span className="absolute inset-y-0 left-0 w-0.5 bg-signal" aria-hidden="true" />}
-                        <span className="font-mono text-[11px] text-faint">{String(i + 1).padStart(2, "0")}</span>
+                        <span className={`font-mono text-[11px] ${on ? "text-signal" : "text-faint"}`}>{String(i + 1).padStart(2, "0")}</span>
                         <span className="min-w-0 flex-1">
                           <span className={`block text-[15px] leading-snug ${on ? "text-fg" : "text-dim"}`}>
                             {hooks[`${lang}:${h.id}`] || hooks[`orig:${h.id}`] || h.title}
@@ -3089,11 +3094,10 @@ export default function Editor() {
                 <li>
                   <button
                     onClick={() => selectClip("all")}
-                    className={`relative flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left text-sm transition-colors ${
-                      selected === "all" ? "bg-panel text-fg" : "text-dim hover:bg-panel/60"
+                    className={`ed-clip flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left text-sm ${
+                      selected === "all" ? "is-on bg-raised text-fg" : "text-dim hover:bg-panel"
                     }`}
                   >
-                    {selected === "all" && <span className="absolute inset-y-0 left-0 w-0.5 bg-signal" />}
                     <Sparkles className="h-4 w-4 text-faint" aria-hidden="true" />
                     {t.wholeVideo}
                   </button>
@@ -3146,7 +3150,7 @@ export default function Editor() {
             (высота экрана минус шапка и монтаж, но не меньше 280 px — иначе в лежачем телефоне кадр не разглядеть) */}
         <section
           aria-label={t.preview}
-          className={`order-1 flex min-h-0 flex-col items-center justify-center gap-3 studio-mat p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2 ${
+          className={`ed-stage ed-in-c order-1 flex min-h-0 flex-col items-center justify-center gap-3 p-6 max-lg:gap-2 max-lg:px-3 max-lg:py-2 lg:order-2 ${
             phoneEdit ? "max-lg:flex-1" : ""
           }`}
         >
@@ -3262,13 +3266,15 @@ export default function Editor() {
                 accent={s.accent}
               />
             )}
+            {/* сменили клип — короткая «склейка»: кадр вспыхивает (app-night.css, .ed-cutflash) */}
+            <span key={String(selected)} className="ed-cutflash" aria-hidden="true" />
           </div>
         </section>
 
         {/* Настройки. На телефоне — под вкладками, когда выбран «Стиль» */}
         <aside
           aria-label={t.settings}
-          className={`relative order-4 overflow-y-auto border-line lg:order-3 lg:border-l ${tab === "style" && !phoneEdit ? "" : "max-lg:hidden"}`}
+          className={`ed-in-r relative order-4 overflow-y-auto border-line lg:order-3 lg:border-l ${tab === "style" && !phoneEdit ? "" : "max-lg:hidden"}`}
         >
           <Inspector
             s={s}
@@ -3297,7 +3303,7 @@ export default function Editor() {
       </div>
 
       {/* Таймлайн всего ролика. На телефоне — сразу под превью (order-2), над вкладками */}
-      <div className="shrink-0 border-t border-line bg-panel px-3 pb-3 pt-2 max-lg:order-2 sm:px-4">
+      <div className="ed-in-b shrink-0 border-t border-line bg-panel px-3 pb-3 pt-2.5 max-lg:order-2 sm:px-4">
         <MontagePanel
           clip={Boolean(clip)}
           start={range.start}
@@ -3324,16 +3330,16 @@ export default function Editor() {
           onColdPick={setColdPick}
           onColdPhrase={coldPhrase}
         />
-        <div className="mb-2 flex items-center gap-3">
+        <div className="mb-2 flex items-center gap-2 sm:gap-3">
           <button
             onClick={togglePlay}
             aria-label={playing ? t.pause : t.play}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-raised pointer-coarse:h-10 pointer-coarse:w-10"
+            className="ed-play"
           >
             {playing ? (
-              <Pause className="h-4 w-4 fill-fg" aria-hidden="true" />
+              <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
             ) : (
-              <Play className="h-4 w-4 fill-fg" aria-hidden="true" />
+              <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
             )}
           </button>
           {/* Телефон, «Монтаж»: шаг по 0,1 с — точно поставить курсор под разрез пальцем трудно */}
@@ -3356,7 +3362,7 @@ export default function Editor() {
               ))}
             </div>
           )}
-          <span className="font-mono text-xs tabular-nums">
+          <span className="whitespace-nowrap font-mono text-xs tabular-nums">
             {formatTime(reelNow, true)} <span className="text-faint">/ {formatTime(reelTotal)}</span>
           </span>
           {!phoneEdit && (
@@ -3364,7 +3370,7 @@ export default function Editor() {
               type="button"
               onClick={() => setPhoneEdit(true)}
               title={t.focusEnterHint}
-              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-signal/60 px-2.5 text-[13px] font-semibold text-fg lg:hidden"
+              className="ed-press flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-signal/70 px-3 text-[13px] font-semibold text-fg lg:hidden"
             >
               <Scissors className="h-4 w-4" aria-hidden="true" /> {t.focusEnter}
             </button>
@@ -3572,33 +3578,21 @@ export default function Editor() {
   );
 }
 
-/** Строка браузера (телефон, Safari) — цвета стола: в монтажной графит, на стартовом экране — крафт из PAPER_VIEWPORT */
-function ThemeColor({ color }: { color: string }) {
-  useEffect(() => {
-    const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
-    const prev = metas.map((m) => m.content);
-    for (const m of metas) m.content = color;
-    return () => metas.forEach((m, i) => (m.content = prev[i]));
-  }, [color]);
-  return null;
-}
-
 /** Упёрлись в лимит тарифа (клипы во Free, видео за сутки, минуты за месяц) — объясняем и сразу предлагаем Pro или Studio. */
 function Paywall({ title, text, studio, onClose }: { title: string; text: string; studio?: boolean; onClose: () => void }) {
   const t = editor[useLocale()];
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm">
-      <div className="sheet-paper w-full max-w-md rounded-md p-6">
-        <span className="sheet-tape" aria-hidden="true" />
+    <div role="dialog" aria-modal="true" aria-label={title} className="ed-scrim fixed inset-0 z-50 flex overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:p-5">
+      <div className="ed-sheet m-auto w-full max-w-md p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 className="text-xl font-extrabold leading-tight">{title}</h2>
-          <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-dim hover:text-fg">
+          <h2 className="ed-sheet-title">{title}</h2>
+          <button onClick={onClose} aria-label={t.close} className="ed-x">
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mt-2 text-[15px] leading-relaxed text-dim">{text}</p>
+        <p className="mt-3 text-[15px] leading-relaxed text-dim">{text}</p>
         {/* На Pro упёрлись в лимит — следующая ступень Studio, её и предлагаем сразу */}
-        <BuyPro className="mt-6" initial={studio ? "studio" : "pro"} />
+        <BuyPro className="ed-buy mt-6" initial={studio ? "studio" : "pro"} />
       </div>
     </div>
   );
@@ -3630,16 +3624,16 @@ function ExportDialog({
       role="dialog"
       aria-modal="true"
       aria-label={t.exportTitle}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm"
+      className="ed-scrim fixed inset-0 z-50 flex overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:p-5"
     >
-      <div className="sheet-paper w-full max-w-sm rounded-md p-6">
-        <span className="sheet-tape" aria-hidden="true" />
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-medium">
+      {/* m-auto, а не items-center: на низком экране окно прокручивается целиком и верх не обрезается */}
+      <div className="ed-sheet m-auto w-full max-w-sm p-6">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="ed-sheet-title">
             {busy ? t.rendering : render.status === "done" ? t.done : t.failed}
           </h2>
           {!busy && (
-            <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-faint hover:text-fg">
+            <button onClick={onClose} aria-label={t.close} className="ed-x">
               <X className="h-5 w-5" />
             </button>
           )}
@@ -3647,18 +3641,29 @@ function ExportDialog({
 
         {busy && (
           <>
-            <p className="mt-1 text-sm text-dim">{t.renderSpec}</p>
-            {/* Пока клип собирается — заставка в той же рамке, где он потом появится */}
-            <LogoSting
-              variant={aspect === "16:9" ? "wide" : "tall"}
-              className={`mx-auto mt-4 rounded-lg ${
+            <p className="mt-2 text-sm text-dim">{t.renderSpec}</p>
+            {/* Пока клип собирается — рамка, в которой он потом появится: заполняется жёлтым снизу вверх, процент крупно.
+                Цифра написана дважды (белая и чёрная) — граница заливки режет её пополам */}
+            <div
+              role="progressbar"
+              aria-label={t.rendering}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(render.progress * 100)}
+              className={`ed-render mx-auto mt-5 ${
                 aspect === "16:9" ? "aspect-video w-full" : aspect === "1:1" ? "aspect-square w-full max-w-[52vh]" : "aspect-[9/16] h-[52vh] max-w-full"
               }`}
-            />
-            <div className="mt-6 h-1 overflow-hidden rounded bg-line">
-              <div className="h-full bg-signal transition-[width] duration-300" style={{ width: `${render.progress * 100}%` }} />
+              style={cssVars({ "--p": render.progress })}
+            >
+              {[0, 1].map((k) => (
+                <span key={k} aria-hidden="true">
+                  <b>
+                    {Math.round(render.progress * 100)}
+                    <i>%</i>
+                  </b>
+                </span>
+              ))}
             </div>
-            <p className="mt-2 text-right font-mono text-xs text-faint">{Math.round(render.progress * 100)}%</p>
           </>
         )}
 
@@ -3669,7 +3674,7 @@ function ExportDialog({
               controls
               autoPlay
               playsInline
-              className={`mx-auto mt-4 max-h-[52vh] max-w-full rounded-lg bg-black ${
+              className={`mx-auto mt-5 max-h-[52vh] max-w-full rounded-[14px] bg-black ring-1 ring-line-strong ${
                 aspect === "16:9" ? "aspect-video" : aspect === "1:1" ? "aspect-square" : "aspect-[9/16]"
               }`}
             />
@@ -3677,7 +3682,7 @@ function ExportDialog({
               href={renderFileUrl(render.id)}
               download
               onClick={() => trackGoal("download")}
-              className="mt-5 flex h-11 items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90"
+              className="ed-btn mt-5 w-full"
             >
               <Download className="h-4 w-4" aria-hidden="true" /> {t.downloadMp4(render.duration?.toFixed(0) ?? "")}
             </a>
@@ -3705,10 +3710,7 @@ function ExportDialog({
                 {render.error}
               </p>
             )}
-            <button
-              onClick={onRetry}
-              className="mt-4 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong text-sm hover:bg-raised"
-            >
+            <button onClick={onRetry} className="ed-btn ed-btn-ghost ed-btn-sm mt-5 w-full">
               <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.retry}
             </button>
           </>
@@ -3789,31 +3791,37 @@ function BatchDialog({
       role="dialog"
       aria-modal="true"
       aria-label={t.exportAll}
-      className="fixed inset-0 z-50 flex overflow-y-auto bg-black/70 p-5 backdrop-blur-sm"
+      className="ed-scrim fixed inset-0 z-50 flex overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:p-5"
     >
       {/* m-auto, а не items-center: на низком экране окно прокручивается целиком и верх не обрезается */}
-      <div className="sheet-paper m-auto w-full max-w-md rounded-md p-6">
-        <span className="sheet-tape" aria-hidden="true" />
+      <div className="ed-sheet m-auto w-full max-w-md p-6">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-medium" aria-live="polite">
+          <h2 className="ed-sheet-title" aria-live="polite">
             {title}
           </h2>
           {!running && (
-            <button onClick={onClose} aria-label={t.close} className="cursor-pointer text-faint hover:text-fg">
+            <button onClick={onClose} aria-label={t.close} className="ed-x">
               <X className="h-5 w-5" />
             </button>
           )}
         </div>
-        {running && <p className="mt-1 text-sm text-dim">{t.allNote}</p>}
+        {running && <p className="mt-2 text-sm text-dim">{t.allNote}</p>}
 
-        <div className="mt-5 h-1 overflow-hidden rounded bg-line">
-          <div className="h-full bg-signal transition-[width] duration-300" style={{ width: `${progress * 100}%` }} />
+        <div className="ed-bar mt-5">
+          <span style={{ width: `${progress * 100}%` }} />
         </div>
 
-        <ul className="relative mt-4 max-h-[40vh] min-h-12 overflow-y-auto rounded-lg border border-line">
+        <ul className="relative mt-4 max-h-[40vh] min-h-12 overflow-y-auto rounded-[14px] border border-line bg-ink">
           {items.map((it, i) => (
-            <li key={it.id} className="flex items-center gap-3 border-b border-line px-3 py-2.5 text-sm last:border-b-0">
-              <span className="font-mono text-[11px] text-faint">{String(i + 1).padStart(2, "0")}</span>
+            <li
+              key={it.id}
+              className={`flex items-center gap-3 border-b border-line px-3.5 py-2.5 text-sm transition-colors last:border-b-0 ${
+                it.status === "rendering" ? "bg-raised" : ""
+              }`}
+            >
+              <span className={`font-mono text-[11px] ${it.status === "rendering" ? "text-signal" : "text-faint"}`}>
+                {String(i + 1).padStart(2, "0")}
+              </span>
               <span className={`min-w-0 flex-1 truncate ${it.status === "done" ? "text-fg" : "text-dim"}`} title={it.error ?? it.title}>
                 {it.title}
               </span>
@@ -3851,7 +3859,7 @@ function BatchDialog({
             autoFocus
             onClick={onStop}
             disabled={stopping}
-            className="mt-5 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong text-sm hover:bg-raised disabled:cursor-wait disabled:opacity-60"
+            className="ed-btn ed-btn-ghost ed-btn-sm mt-5 w-full disabled:cursor-wait"
           >
             {stopping ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <X className="h-4 w-4" aria-hidden="true" />}
             {t.allStop}
@@ -3864,7 +3872,7 @@ function BatchDialog({
                   autoFocus
                   onClick={download}
                   disabled={zip.busy}
-                  className="mt-5 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-signal font-semibold text-on-signal transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+                  className="ed-btn mt-5 w-full disabled:cursor-wait"
                 >
                   {zip.busy ? (
                     <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -3880,7 +3888,7 @@ function BatchDialog({
               <button
                 onClick={onContinue}
                 disabled={zip.busy}
-                className="mt-3 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong text-sm hover:bg-raised disabled:opacity-60"
+                className="ed-btn ed-btn-ghost ed-btn-sm mt-3 w-full"
               >
                 <RotateCw className="h-4 w-4" aria-hidden="true" /> {t.allContinue(left)}
               </button>
@@ -3899,7 +3907,7 @@ function WakePanel({ wake }: { wake: Extract<WakeState, { state: "installing" | 
   const steps = Object.keys(t.wakeSteps);
   const current = installing ? Math.max(steps.indexOf(wake.step), 0) : -1;
   return (
-    <div className="mt-8 rounded-xl border border-line-strong bg-panel p-6" role="status" aria-live="polite">
+    <div className="mt-8 rounded-[20px] border border-line-strong bg-panel p-6" role="status" aria-live="polite">
       <div className="flex items-start gap-3">
         <LoaderCircle className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-signal" aria-hidden="true" />
         <div className="min-w-0">
@@ -3910,7 +3918,7 @@ function WakePanel({ wake }: { wake: Extract<WakeState, { state: "installing" | 
               {steps.map((key, i) => (
                 <li key={key} className={`flex items-center gap-2 ${i < current ? "text-dim" : i === current ? "text-fg" : "text-faint"}`}>
                   {i < current ? (
-                    <Check className="h-4 w-4 text-[#34d399]" aria-hidden="true" />
+                    <Check className="h-4 w-4 text-signal" aria-hidden="true" />
                   ) : i === current ? (
                     <LoaderCircle className="h-4 w-4 animate-spin text-signal" aria-hidden="true" />
                   ) : (
@@ -3937,10 +3945,10 @@ function EngineBadge({ ok, wake }: { ok: boolean | null; wake?: WakeState | null
   const down = wake?.state === "failed" || wake?.state === "quota" || wake?.state === "unavailable";
   const online = ok && !down;
   return (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-panel px-2.5 py-1 font-mono text-[11px] text-dim">
+    <span className="flex shrink-0 items-center gap-2 rounded-full border border-line-strong bg-panel px-3 py-1.5 font-mono text-[11px] text-dim">
       <span
         className={`h-1.5 w-1.5 rounded-full ${
-          ok === null || waiting ? "animate-pulse bg-faint" : asleep ? "bg-faint" : online ? "bg-[#3f9a3a]" : "bg-rec"
+          ok === null || waiting ? "animate-pulse bg-faint" : asleep ? "bg-faint" : online ? "bg-[#3ddc84]" : "bg-rec"
         }`}
         aria-hidden="true"
       />
@@ -3953,11 +3961,11 @@ function EngineBadge({ ok, wake }: { ok: boolean | null; wake?: WakeState | null
 function TopBar({ user }: { user: EngineUser | null }) {
   const t = editor[useLocale()];
   return (
-    // Шапка экранов загрузки и обработки — на бумаге: логотип наклейкой, как на главной и в профиле
-    <header className="flex h-16 items-center justify-between px-5">
-      <Link href="/" aria-label={t.home} className="logo-hover flex items-center gap-2 text-dim transition-colors hover:text-fg">
+    // Шапка экранов загрузки и обработки: стрелка «на главную» и логотип, справа — тариф, язык, аккаунт
+    <header className="ed-top">
+      <Link href="/" aria-label={t.home} className="ed-back logo-hover">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <Sticker className="h-8 transition-transform hover:-rotate-2" />
+        <Wordmark className="h-[22px] text-fg" />
       </Link>
       <div className="flex items-center gap-3">
         {user && (

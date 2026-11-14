@@ -10,7 +10,8 @@
 @import "./paper-features.css";
 @import "./paper-final.css";
 @import "./paper-pages.css";
-@import "./studio.css";
+/* Тёмный редактор (/app): все правила внутри .ed */
+@import "./app-night.css";
 @import "./caption-styles-extra.css";
 @import "./auth-code.css";
 /* Тёмная главная («Ночь»): все правила внутри .night */
