@@ -65,7 +65,6 @@ body:has(.night) {
   border-radius: 999px;
   background: rgba(13, 13, 13, 0.72);
   backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
   box-shadow:
     inset 0 0 0 1px var(--color-line-strong),
     0 12px 40px -12px rgba(0, 0, 0, 0.8);
@@ -111,16 +110,6 @@ body:has(.night) {
   .fx-on .n-hud {
     display: block;
   }
-}
-.n-hud-tc {
-  position: absolute;
-  right: 18px;
-  top: calc(50% + 116px);
-  writing-mode: vertical-rl;
-}
-.n-hud-tc b {
-  font-weight: 500;
-  color: #fff;
 }
 .n-hud-rail {
   position: absolute;
@@ -335,7 +324,8 @@ body:has(.night) {
   inset: 0;
   min-height: 0;
 }
-/* Маска: чёрная плита с белым словом умножается на ролик под ней — ролик виден только в буквах */
+/* Маска: чёрная плита с белым словом умножается на ролик под ней — ролик виден только в буквах.
+   Ролик лежит ровно под словом (.n-mask-box того же размера), поэтому показывается почти пиксель в пиксель */
 .n-mask {
   position: absolute;
   inset: 0;
@@ -343,23 +333,7 @@ body:has(.night) {
   isolation: isolate;
   background: #000;
 }
-.n-mask-video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  /* чёрно-белый и контрастный: в буквах — фактура, а не пёстрые кадры */
-  filter: grayscale(1) contrast(1.2) brightness(1.25);
-  transform: scale(1.14);
-}
-/* белая вуаль: поднимает тёмные места ролика, чтобы буквы читались целиком */
-.n-mask-white {
-  position: absolute;
-  inset: 0;
-  background: #fff;
-  opacity: 0.3;
-}
+.n-mask-under,
 .n-mask-plate {
   position: absolute;
   inset: 0;
@@ -367,19 +341,39 @@ body:has(.night) {
   place-items: center;
   /* слово — чуть выше середины: под ним заголовок и кнопки */
   padding-bottom: clamp(60px, 17vh, 190px);
+}
+.n-mask-plate {
   background: #000;
   mix-blend-mode: multiply;
 }
 /* телефон: заголовок и кнопки стоят столбиком и занимают низ экрана — слово поднимаем в свободный верх */
 @media (max-width: 959px) {
+  .n-mask-under,
   .n-mask-plate {
     padding-bottom: 46vh;
   }
 }
-.n-mask-word {
+.n-mask-box {
+  position: relative;
+}
+.n-mask-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill; /* планы ролика нарезаны по границам букв — растягиваем точно по слову */
+}
+/* белая вуаль: при пролёте сквозь букву ролик выгорает в белый */
+.n-mask-white {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0.06;
+}
+.n-mask-word,
+.n-mask-ghost {
   position: relative;
   display: flex;
-  padding-right: 0.06em; /* отрицательный трекинг съедает правый край — слово стоит по центру */
   white-space: nowrap;
   user-select: none;
   font-family: var(--font-logo);
@@ -387,17 +381,50 @@ body:has(.night) {
   font-size: min(20.5vw, 34vh);
   line-height: 0.8;
   letter-spacing: -0.06em;
+}
+.n-mask-word {
+  padding-right: 0.06em; /* отрицательный трекинг съедает правый край — слово стоит по центру */
   color: #fff;
+}
+/* Буквы-«призраки» лежат на ролике и обесцвечивают его каждая под собой */
+.n-mask-ghost {
+  color: transparent;
+}
+.n-mask-ghost span {
+  backdrop-filter: grayscale(1) contrast(1.12) brightness(1.14);
+  transition:
+    backdrop-filter 0.5s;
+}
+.n-mask-ghost span:last-child {
+  padding-right: 0.06em;
+}
+/* слово чуть наклоняется за мышью — буквы как окна в глубину (плита и ролик под ней наклоняются одинаково) */
+.n-mask-word,
+.n-mask-box {
+  transform: perspective(1400px) rotateY(calc(var(--nx, 0) * 5deg)) rotateX(calc(var(--ny, 0) * -4deg));
+  transition: transform 0.8s var(--ease-out);
 }
 /* «zy» — фирменным жёлтым, как в логотипе: ролик в них тонирован */
 .n-mask-word span:nth-child(n + 5) {
   color: var(--sig);
 }
 .n-mask-word span {
-  transition: transform 0.6s var(--ease-spring);
+  transition:
+    transform 0.6s var(--ease-spring),
+    color 0.5s;
 }
+/* наведённая буква приподнимается и показывает свой план в цвете */
 .n-mask-word span:hover {
-  transform: translateY(-5%);
+  transform: translateY(-4%);
+  color: #fff;
+}
+.n-mask:has(.n-mask-word span:nth-child(1):hover) .n-mask-ghost span:nth-child(1),
+.n-mask:has(.n-mask-word span:nth-child(2):hover) .n-mask-ghost span:nth-child(2),
+.n-mask:has(.n-mask-word span:nth-child(3):hover) .n-mask-ghost span:nth-child(3),
+.n-mask:has(.n-mask-word span:nth-child(4):hover) .n-mask-ghost span:nth-child(4),
+.n-mask:has(.n-mask-word span:nth-child(5):hover) .n-mask-ghost span:nth-child(5),
+.n-mask:has(.n-mask-word span:nth-child(6):hover) .n-mask-ghost span:nth-child(6) {
+  backdrop-filter: grayscale(0) contrast(1.04);
 }
 .n-hero-foot {
   position: relative;
@@ -486,11 +513,12 @@ body:has(.night) {
 .fx-on .night .n-mask {
   opacity: calc(1 - var(--f));
 }
-.fx-on .night .n-mask-word {
-  transform: scale(pow(46, var(--a)));
+.fx-on .night .n-mask-word,
+.fx-on .night .n-mask-box {
+  scale: pow(46, var(--a));
 }
 .fx-on .night .n-mask-white {
-  opacity: calc(0.3 + 0.7 * var(--a) * var(--a));
+  opacity: calc(0.06 + 0.94 * var(--a) * var(--a));
 }
 .fx-on .night .n-hero-foot {
   opacity: calc(1 - var(--a) * 5);
@@ -513,6 +541,11 @@ body:has(.night) {
 /* ═══ 02. Дорожка: час записи → три рилса ═══ */
 .n-tl {
   --pin: 310vh;
+  /* высота рилса считается от высоты экрана — вся сцена помещается без обрезки */
+  --rh: clamp(150px, calc(100dvh - 566px), 440px);
+  --gap: clamp(10px, 2vw, 28px);
+  --rw: min(calc(var(--rh) * 9 / 16), calc((100cqw - 2 * var(--gap)) / 3));
+  --lh: clamp(28px, 5.5vh, 52px);
 }
 .n-tl .n-stage {
   display: grid;
@@ -520,13 +553,42 @@ body:has(.night) {
   padding: 96px 20px 28px;
 }
 .n-tl-inner {
+  container-type: inline-size;
   width: 100%;
   max-width: 1152px;
   display: grid;
-  gap: clamp(16px, 3vh, 34px);
+  gap: clamp(14px, 2.6vh, 30px);
 }
 .n-tl-head .n-h2 {
-  font-size: clamp(25px, min(4.2vw, 6.4vh), 54px);
+  font-size: clamp(24px, min(3.5vw, 5.4vh), 46px);
+}
+/* невысокий широкий экран (ноутбук): заголовок в одну строку и нет подписи снизу — рилсам можно больше места */
+@media (min-width: 1100px) and (max-height: 760px) {
+  .n-tl {
+    --rh: clamp(150px, calc(100dvh - 478px), 440px);
+  }
+}
+/* широкий экран: заголовок в одну строку слева, пояснение — справа от него */
+@media (min-width: 1100px) {
+  .n-tl-head {
+    max-width: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    column-gap: 48px;
+  }
+  .n-tl-head .n-kicker {
+    grid-column: 1 / -1;
+  }
+  .n-tl-head .n-h2 {
+    white-space: nowrap;
+  }
+  .n-tl-head .n-sub {
+    max-width: 330px;
+    margin: 0 0 4px;
+    justify-self: end;
+    font-size: 15px;
+  }
 }
 .n-tl-ruler {
   display: flex;
@@ -585,6 +647,12 @@ body:has(.night) {
   color: #0a0a0a;
   background: var(--sig);
 }
+/* узкий экран: подписи моментов наезжали бы друг на друга — оставляем только время */
+@media (max-width: 760px) {
+  .n-tl-hit-label span {
+    display: none;
+  }
+}
 /* подпись последнего момента — по правому краю: у края экрана ей некуда расти вправо */
 .n-tl-hit:nth-last-of-type(2) .n-tl-hit-label {
   left: auto;
@@ -592,8 +660,8 @@ body:has(.night) {
 }
 .n-tl-playhead {
   position: absolute;
-  top: -16px;
-  bottom: -16px;
+  top: -27px;
+  bottom: -10px;
   left: calc(var(--play, 1) * 100%);
   width: 2px;
   margin-left: -1px;
@@ -601,9 +669,9 @@ body:has(.night) {
 }
 .n-tl-playhead span {
   position: absolute;
-  top: 100%;
+  bottom: 100%;
   left: 50%;
-  translate: -50% 4px;
+  translate: -50% 0;
   padding: 2px 6px;
   border-radius: 4px;
   font-family: var(--font-mono);
@@ -612,13 +680,43 @@ body:has(.night) {
   color: #0a0a0a;
   background: #fff;
 }
+/* Линии «момент → клип»: от середины найденного куска на дорожке к верху его телефона.
+   Угол и длина считаются в CSS (atan2/hypot) от ширины блока (cqw), поэтому верны на любом экране */
+.n-tl-links {
+  position: relative;
+  height: var(--lh);
+  margin-block: calc(clamp(14px, 2.6vh, 30px) * -1 + 10px) calc(clamp(14px, 2.6vh, 30px) * -1);
+}
+.n-tl-links i {
+  --x0: calc(var(--x) * 100cqw);
+  --x1: calc(50cqw + var(--k) * (var(--rw) + var(--gap)));
+  --dx: calc(var(--x1) - var(--x0));
+  position: absolute;
+  left: var(--x0);
+  top: 0;
+  width: hypot(var(--dx), var(--lh));
+  height: 1.5px;
+  transform-origin: 0 50%;
+  rotate: atan2(var(--lh), var(--dx));
+  background: linear-gradient(90deg, rgb(var(--sig-rgb) / 0.25), var(--sig));
+}
+.n-tl-links i::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sig);
+}
 .n-tl-clips {
   perspective: 1400px;
-  width: min(100%, calc(100dvh * 0.38 * 9 / 16 * 3 + 64px));
-  margin: clamp(10px, 2vh, 22px) auto 0;
+  width: min(100%, calc(var(--rh) * 9 / 16 * 3 + var(--gap) * 2));
+  margin-inline: auto;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(10px, 2vw, 32px);
+  gap: var(--gap);
 }
 .n-reel {
   position: relative;
@@ -690,7 +788,14 @@ body:has(.night) {
   transform: translateX(calc(var(--fin) * 6%)) rotateY(calc(var(--fin) * 24deg));
 }
 .fx-on .night .n-tl-clip:nth-child(2) {
-  transform: translateZ(calc(var(--fin) * 70px));
+  transform: scale(calc(1 + var(--fin) * 0.05));
+}
+.fx-on .night .n-tl-links {
+  opacity: calc(1 - var(--fin));
+}
+.fx-on .night .n-tl-links i {
+  --h: clamp(0, calc((var(--p, 1) - var(--t) - 0.012) * 9), 1);
+  scale: var(--h) 1;
 }
 .fx-on .night .n-tl-clip:nth-child(3) {
   transform: translateX(calc(var(--fin) * -6%)) rotateY(calc(var(--fin) * -24deg));
@@ -721,6 +826,7 @@ body:has(.night) {
 }
 @media (max-width: 859px) {
   .n-crop-grid {
+    --grow: 0.1; /* на телефоне рилс почти не растёт — иначе закроет шаги над кадром */
     grid-template-columns: minmax(0, 1fr);
     gap: 26px;
   }
@@ -802,6 +908,53 @@ body:has(.night) {
   border-radius: 6px;
   box-shadow: 0 0 0 2px var(--sig);
 }
+/* Движок «ищет лицо»: линия проходит по кадру, на лице ведущей встаёт рамка (место — как в ExampleCut) */
+.n-crop-scan,
+.n-crop-face {
+  position: absolute;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+}
+.n-crop-scan {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--sig);
+  box-shadow: -18px 0 28px 6px rgb(var(--sig-rgb) / 0.14);
+}
+.n-crop-face {
+  left: 65.2%;
+  top: 25.5%;
+  width: 14.6%;
+  aspect-ratio: 1 / 1.08;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
+  --c: 11px;
+  --w: 2px;
+  background:
+    linear-gradient(#fff 0 0) 0 0 / var(--c) var(--w),
+    linear-gradient(#fff 0 0) 0 0 / var(--w) var(--c),
+    linear-gradient(#fff 0 0) 100% 0 / var(--c) var(--w),
+    linear-gradient(#fff 0 0) 100% 0 / var(--w) var(--c),
+    linear-gradient(#fff 0 0) 0 100% / var(--c) var(--w),
+    linear-gradient(#fff 0 0) 0 100% / var(--w) var(--c),
+    linear-gradient(#fff 0 0) 100% 100% / var(--c) var(--w),
+    linear-gradient(#fff 0 0) 100% 100% / var(--w) var(--c);
+  background-repeat: no-repeat;
+}
+.n-crop-face span {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fff;
+}
 .n-crop-tag {
   position: absolute;
   left: 0;
@@ -821,13 +974,23 @@ body:has(.night) {
   border-radius: inherit;
 }
 .fx-on .night .n-crop .n-stage {
-  --s1: clamp(0, calc(var(--p, 1) / 0.18), 1);
-  --s2: clamp(0, calc((var(--p, 1) - 0.18) / 0.22), 1);
+  --s0: clamp(0, calc(var(--p, 1) / 0.1), 1);
+  --sc: clamp(0, calc((var(--p, 1) - 0.06) / 0.14), 1);
+  --s1: clamp(0, calc((var(--p, 1) - 0.14) / 0.1), 1);
+  --s2: clamp(0, calc((var(--p, 1) - 0.2) / 0.2), 1);
   --s3: clamp(0, calc((var(--p, 1) - 0.5) / 0.36), 1);
 }
+.fx-on .night .n-crop-scan {
+  left: calc(var(--sc) * 74%);
+  opacity: calc(var(--sc) * (1 - var(--sc)) * 5);
+}
+.fx-on .night .n-crop-face {
+  opacity: clamp(0, calc(var(--s1) * 2 - var(--s3) * 4), 1);
+  scale: calc(1.5 - var(--s1) * 0.5);
+}
 .fx-on .night .n-crop-frame {
-  transform: perspective(1600px) rotateY(calc((1 - var(--s1)) * -18deg)) rotateX(calc((1 - var(--s1)) * 6deg))
-    scale(calc(0.9 + var(--s1) * 0.1));
+  transform: perspective(1600px) rotateY(calc((1 - var(--s0)) * -18deg)) rotateX(calc((1 - var(--s0)) * 6deg))
+    scale(calc(0.9 + var(--s0) * 0.1));
 }
 .fx-on .night .n-crop-src {
   opacity: calc(1 - var(--s3) * 0.82);
@@ -841,7 +1004,7 @@ body:has(.night) {
 .fx-on .night .n-crop-win {
   opacity: var(--s1);
   /* к концу окно выезжает в центр кадра и вырастает в телефон */
-  transform: translateX(calc(var(--s3) * -67.4%)) scale(calc(1.2 - var(--s1) * 0.2 + var(--s3) * 0.4));
+  transform: translateX(calc(var(--s3) * -67.4%)) scale(calc(1.2 - var(--s1) * 0.2 + var(--s3) * var(--grow, 0.4)));
   border-radius: calc(6px + var(--s3) * 14px);
 }
 .fx-on .night .n-crop-tag {
@@ -853,10 +1016,10 @@ body:has(.night) {
 /* шаги загораются по очереди: --a0…--a1 — свой отрезок прокрутки */
 .n-step:nth-child(1) {
   --a0: -1;
-  --a1: 0.24;
+  --a1: 0.15;
 }
 .n-step:nth-child(2) {
-  --a0: 0.24;
+  --a0: 0.15;
   --a1: 0.52;
 }
 .n-step:nth-child(3) {
@@ -1040,11 +1203,20 @@ body:has(.night) {
   padding: 30px 26px 34px 0;
 }
 .n-stat-num {
+  white-space: nowrap;
   font-family: var(--font-logo);
   font-weight: 800;
-  font-size: clamp(48px, 5.4vw, 78px);
+  font-size: clamp(52px, 6vw, 88px);
   line-height: 1;
   letter-spacing: -0.045em;
+}
+/* единица измерения — мелко и жёлтым, рядом с числом */
+.n-stat-unit {
+  margin-left: 0.18em;
+  font-size: 0.36em;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: var(--sig);
 }
 .n-stat-bar {
   height: 2px;
@@ -1146,7 +1318,8 @@ body:has(.night) {
     grid-column: 2;
     grid-row: 1 / span 3;
     margin: 0;
-    height: 240px;
+    height: auto;
+    min-height: 240px;
   }
   .n-tile-wide .n-tile-title {
     grid-column: 1;
@@ -1340,15 +1513,11 @@ body:has(.night) {
   line-height: 1.12;
   letter-spacing: -0.03em;
   text-transform: uppercase;
-  /* Контур: у букв этого шрифта части перекрываются, и обводка рисует швы внутри буквы. Поэтому буква залита
-     цветом фона поверх обводки (paint-order) — снаружи остаётся ровный контур, швы закрыты */
-  color: var(--color-ink);
-  -webkit-text-stroke: 2.4px #5d5d5a;
-  paint-order: stroke fill;
+  /* первая строка приглушена, вторая — белая (контуром не рисуем: у букв этого шрифта швы внутри) */
+  color: #2c2c2a;
 }
 .n-marquee-row.is-solid .n-marquee-track {
   color: var(--color-fg);
-  -webkit-text-stroke: 0;
 }
 .n-marquee-track i {
   width: 0.26em;
@@ -1453,12 +1622,19 @@ body:has(.night) {
   background: var(--sig);
 }
 .n-buy {
+  --color-rec: var(--sig); /* галочки и метка «оптимально» — фирменным жёлтым, а не красным */
   max-width: 460px;
   margin-inline: auto;
   padding: 28px 24px;
   border-radius: 20px;
   background: rgba(12, 12, 12, 0.9);
   box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.n-buy [role="radiogroup"] {
+  border-color: var(--color-line-strong);
+}
+.n-buy [role="radiogroup"] button > span {
+  color: #0a0a0a;
 }
 
 /* ═══ 08. Вопросы ═══ */
@@ -1509,8 +1685,62 @@ body:has(.night) {
   position: relative;
   border-top: 1px solid var(--color-line);
 }
+.n-final {
+  overflow: hidden;
+}
 .fx-on .night .n-final {
-  --m: clamp(0, calc(var(--p, 1) * 1.25 - 0.2), 1);
+  --m: clamp(0, calc(var(--p, 1) * 2.6 - 0.3), 1);
+}
+.n-final-reels {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .n-final-reels {
+    display: block;
+    position: absolute;
+    inset: 0;
+    perspective: 1600px;
+    pointer-events: none;
+  }
+  .n-final-reel {
+    --y: calc((0.5 - var(--p, 0.5)) * var(--sp, 120px));
+    position: absolute;
+    width: clamp(150px, 12.5vw, 230px);
+    aspect-ratio: 9 / 16;
+    overflow: hidden;
+    border-radius: 18px;
+    background: #0c0c0c;
+    box-shadow: 0 0 0 1px var(--color-line-strong);
+    opacity: 0.8;
+  }
+  .n-final-reel:nth-child(1) {
+    left: 3.5%;
+    top: 14%;
+    --sp: 220px;
+    transform: translateY(var(--y)) rotateY(32deg) rotateZ(-5deg);
+  }
+  .n-final-reel:nth-child(2) {
+    left: 13%;
+    top: 50%;
+    --sp: 90px;
+    width: clamp(120px, 9.5vw, 180px);
+    opacity: 0.5;
+    transform: translateY(var(--y)) rotateY(26deg) rotateZ(3deg);
+  }
+  .n-final-reel:nth-child(3) {
+    right: 3.5%;
+    top: 20%;
+    --sp: 200px;
+    transform: translateY(var(--y)) rotateY(-32deg) rotateZ(5deg);
+  }
+  .n-final-reel:nth-child(4) {
+    right: 13.5%;
+    top: 54%;
+    --sp: 80px;
+    width: clamp(120px, 9.5vw, 180px);
+    opacity: 0.5;
+    transform: translateY(var(--y)) rotateY(-26deg) rotateZ(-3deg);
+  }
 }
 .n-final-title {
   font-family: var(--font-logo);
@@ -1540,7 +1770,7 @@ body:has(.night) {
   line-height: 0.85;
   letter-spacing: -0.07em;
   color: transparent;
-  background: linear-gradient(90deg, var(--sig) calc(var(--p, 0) * 100%), #191918 calc(var(--p, 0) * 100%));
+  background: linear-gradient(90deg, var(--sig) calc(var(--p, 0) * 150%), #191918 calc(var(--p, 0) * 150%));
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -1554,15 +1784,29 @@ body:has(.night) {
   .n-hero-foot {
     animation: n-fade 1s var(--ease-out) 0.7s backwards;
   }
-  .n-mask-video {
-    animation: n-drift 22s ease-in-out infinite alternate;
+  /* раз в несколько секунд по слову проходит «цветная» волна: буквы по очереди показывают свой план в цвете */
+  .n-mask-ghost span {
+    animation: n-tint 11s linear infinite backwards;
+    animation-delay: calc(var(--i) * 0.3s + 3s);
+  }
+  .n-mask-word span:nth-child(n + 5) {
+    animation:
+      n-letter 1.2s var(--ease-out) backwards,
+      n-tint-ink 11s linear infinite backwards;
+    animation-delay:
+      calc(var(--i) * 70ms + 100ms),
+      calc(var(--i) * 0.3s + 3s);
+  }
+  .n-mask:has(.n-mask-word:hover) .n-mask-ghost span,
+  .n-mask:has(.n-mask-word:hover) .n-mask-word span {
+    animation: none;
   }
   .n-phone-flash {
     animation: n-flash 0.34s ease-out;
   }
   .n-demo-kara .cap-w {
-    animation: n-kara 3.2s infinite;
-    animation-delay: calc(var(--i) * 0.55s);
+    animation: n-kara 2.4s infinite;
+    animation-delay: calc(var(--i) * 0.42s);
   }
   .n-hook-plate {
     animation: n-hook 4.5s var(--ease-out) infinite;
@@ -1615,12 +1859,26 @@ body:has(.night) {
     transform: translateY(40%);
   }
 }
-@keyframes n-drift {
-  from {
-    transform: scale(1.14) translateX(-3%);
+@keyframes n-tint {
+  0%,
+  13%,
+  100% {
+    backdrop-filter: grayscale(1) contrast(1.12) brightness(1.14);
   }
-  to {
-    transform: scale(1.14) translateX(3%);
+  4%,
+  8% {
+    backdrop-filter: grayscale(0) contrast(1.04);
+  }
+}
+@keyframes n-tint-ink {
+  0%,
+  13%,
+  100% {
+    color: var(--sig);
+  }
+  4%,
+  8% {
+    color: #fff;
   }
 }
 @keyframes n-fade {
@@ -1637,15 +1895,12 @@ body:has(.night) {
   }
 }
 @keyframes n-kara {
-  0% {
+  0%,
+  16% {
     color: #0a0a0a;
     background-color: var(--sig);
   }
-  62% {
-    color: #0a0a0a;
-    background-color: var(--sig);
-  }
-  72%,
+  19%,
   100% {
     color: #fff;
     background-color: transparent;

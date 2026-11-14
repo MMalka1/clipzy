@@ -146,11 +146,8 @@ export default async function Home() {
         </div>
       </header>
 
-      {/* Таймкод страницы и ползунок прокрутки — как в монтажной программе (только на широком экране) */}
+      {/* Ползунок прокрутки справа (только на широком экране) */}
       <div className="n-hud" data-hud aria-hidden="true">
-        <span className="n-hud-tc">
-          TC <b data-tc>00:00:00:00</b>
-        </span>
         <span className="n-hud-rail">
           <i />
         </span>
@@ -160,10 +157,23 @@ export default async function Home() {
         {/* ——— 01. Заставка: в буквах идёт ролик; при прокрутке камера пролетает сквозь «I», вспышка — и манифест ——— */}
         <section className="n-hero n-pin" data-fx="pin" aria-labelledby="hero-title">
           <div className="n-stage">
-            <div className="n-hero-screen">
+            <div className="n-hero-screen" data-spot>
               <div className="n-mask" aria-hidden="true">
-                {/* в буквах идёт ролик-мозаика из демо-рилсов: чёрно-белый, «zy» тонирован жёлтым (цвет даёт само слово) */}
-                <AutoVideo src="/demo/mosaic.mp4" poster="/demo/mosaic.jpg" label="" className="n-mask-video" />
+                {/* Под словом — ролик ровно по его размеру: полоса из пяти планов, границы планов совпадают с границами
+                    букв (public/demo/wordreel.mp4). Буквы-«призраки» поверх ролика делают его чёрно-белым по одной букве:
+                    наведённая буква (и волна раз в несколько секунд) показывает свой план в цвете */}
+                <div className="n-mask-under">
+                  <div className="n-mask-box" data-zoom>
+                    <AutoVideo src="/demo/wordreel.mp4" poster="/demo/wordreel.jpg" label="" className="n-mask-video" />
+                    <div className="n-mask-ghost">
+                      {"CLIPZY".split("").map((ch, i) => (
+                        <span key={i} data-zoom-at={i === 2 ? "" : undefined} style={cssVars({ "--i": i })}>
+                          {ch}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
                 <i className="n-mask-white" />
                 <div className="n-mask-plate">
                   <div className="n-mask-word" data-zoom>
@@ -241,7 +251,8 @@ export default async function Home() {
                         <path d={WAVE} />
                       </svg>
                       <span className="n-tl-hit-label">
-                        {n.timeline.hit} · {h.at}
+                        <span>{n.timeline.hit} · </span>
+                        {h.at}
                       </span>
                     </div>
                   ))}
@@ -251,6 +262,13 @@ export default async function Home() {
                     </span>
                   </div>
                 </div>
+              </div>
+
+              {/* от каждого найденного момента к его клипу тянется линия */}
+              <div className="n-tl-links" aria-hidden="true">
+                {HITS.map((h, i) => (
+                  <i key={h.at} style={cssVars({ "--x": (h.x0 + h.x1) / 2, "--k": i - 1, "--t": h.x1 * PLAY_END })} />
+                ))}
               </div>
 
               <ol className="n-tl-clips">
@@ -301,6 +319,10 @@ export default async function Home() {
               <div className="n-crop-frame">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/demo/source.jpg" alt={t.example.sourceAlt} loading="lazy" decoding="async" className="n-crop-src" />
+                <i className="n-crop-scan" aria-hidden="true" />
+                <i className="n-crop-face" aria-hidden="true">
+                  <span>{t.example.face}</span>
+                </i>
                 <div className="n-crop-win">
                   <span className="n-crop-tag">{n.crop.tag}</span>
                   <div className="n-crop-reel">
@@ -381,9 +403,11 @@ export default async function Home() {
               <div className="n-demo n-demo-fill" aria-hidden="true">
                 <p className="n-fill-raw">
                   {t.features.demos.fillers.raw.map(([w, filler], i) => (
-                    <span key={i} className={filler ? "is-filler" : undefined} style={cssVars({ "--i": i })}>
-                      {w}{" "}
-                    </span>
+                    <Fragment key={i}>
+                      <span className={filler ? "is-filler" : undefined} style={cssVars({ "--i": i })}>
+                        {w}
+                      </span>{" "}
+                    </Fragment>
                   ))}
                 </p>
                 <span className="n-fill-count">{t.features.demos.fillers.count}</span>
@@ -561,7 +585,20 @@ export default async function Home() {
         </section>
 
         {/* ——— Финал ——— */}
-        <section className="n-final" data-fx="enter" aria-labelledby="final-title">
+        <section className="n-final" data-fx="view" aria-labelledby="final-title">
+          {/* по бокам — готовые рилсы: то, что получится из записи (только на широком экране) */}
+          <div className="n-final-reels" aria-hidden="true">
+            {[1, 3, 2, 0].map((k, i) => (
+              <div key={i} className="n-final-reel" style={cssVars({ "--i": i })}>
+                <AutoVideo
+                  src={k ? reel(k).src : "/demo/loop.mp4"}
+                  poster={k ? reel(k).poster : "/demo/loop.jpg"}
+                  label=""
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ))}
+          </div>
           <div className="relative mx-auto max-w-5xl px-5 py-28 text-center md:py-40">
             <Words as="h2" id="final-title" text={t.final.title} className="n-final-title" />
             <p data-in className="mx-auto mt-6 max-w-lg text-[16px] leading-relaxed text-dim sm:text-lg" style={cssVars({ "--d": "120ms" })}>

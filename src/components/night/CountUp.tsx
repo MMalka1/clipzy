@@ -52,7 +52,7 @@ export default function CountUp({
   return (
     <span ref={ref} className="tabular-nums">
       {text}
-      {suffix}
+      {suffix && <span className="n-stat-unit">{suffix.trim()}</span>}
     </span>
   );
 }
