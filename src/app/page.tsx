@@ -28,6 +28,7 @@ import PlanPick from "@/components/night/PlanPick";
 import ReleaseCountdown from "@/components/night/ReleaseCountdown";
 import ScrollFx from "@/components/night/ScrollFx";
 import StyleStudio from "@/components/night/StyleStudio";
+import TrailerEmbed from "@/components/night/TrailerEmbed";
 import landing from "@/i18n/dict/landing";
 import night from "@/i18n/dict/night";
 import { getLocale } from "@/i18n/server";
@@ -386,7 +387,8 @@ export default async function Home() {
               </div>
             </div>
 
-            {/* схема готового клипа со стрима: вебка — настоящий ролик, вместо игры — нарисованная заставка */}
+            {/* схема готового клипа со стрима: вебка — наш демо-ролик, в окне игры — официальный трейлер GTA 6
+                (если YouTube не открылся — нарисованная заставка под ним) */}
             <figure data-in data-spot className="n-gta-fig" style={cssVars({ "--d": "120ms" })} aria-hidden="true">
               <div className="n-gta-phone">
                 <div className="n-gta-cam">
@@ -406,6 +408,8 @@ export default async function Home() {
                     </g>
                   </svg>
                   <span className="n-gta-road" />
+                  {/* поверх заставки — официальный трейлер GTA 6 с канала Rockstar Games (встроенный плеер YouTube) */}
+                  <TrailerEmbed id="VQRLujxTm3c" start={46} title="Grand Theft Auto VI Trailer 2" />
                   <span className="n-gta-hook">{n.stream.hook}</span>
                   <i>{n.stream.play}</i>
                 </div>

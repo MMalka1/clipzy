@@ -58,7 +58,7 @@ const ru = {
     play: "игра",
     hook: "Первая погоня в GTA 6",
     caption: ["я", "не", "верю", "что", "выжил"],
-    note: "схема: вместо записи игры — заставка",
+    note: "схема клипа · в окне игры — официальный трейлер GTA 6, © Rockstar Games",
   },
   stats: {
     kicker: "в цифрах",
@@ -122,7 +122,7 @@ const en: typeof ru = {
     play: "game",
     hook: "First chase in GTA 6",
     caption: ["no", "way", "I", "survived", "that"],
-    note: "a mock-up: a placeholder instead of game footage",
+    note: "a mock-up · the game window shows the official GTA 6 trailer, © Rockstar Games",
   },
   stats: {
     kicker: "by the numbers",
