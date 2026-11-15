@@ -25,6 +25,7 @@ import UserMenu from "@/components/UserMenu";
 import AutoVideo from "@/components/night/AutoVideo";
 import CountUp from "@/components/night/CountUp";
 import PlanPick from "@/components/night/PlanPick";
+import ReleaseCountdown from "@/components/night/ReleaseCountdown";
 import ScrollFx from "@/components/night/ScrollFx";
 import StyleStudio from "@/components/night/StyleStudio";
 import landing from "@/i18n/dict/landing";
@@ -106,6 +107,10 @@ export default async function Home() {
     { href: "#faq", label: t.nav.faq },
   ];
   const phrases = t.playground.phrases;
+  // GTA 6 выходит 19 ноября 2026 (единого часа запуска Rockstar не называла — считаем до полуночи по Москве)
+  const GTA_RELEASE = Date.UTC(2026, 10, 18, 21);
+  // eslint-disable-next-line react-hooks/purity -- страница рендерится на сервере на каждый запрос, «сейчас» здесь уместно
+  const gtaOut = Date.now() >= GTA_RELEASE;
   const planBullets = (note: string) => note.split(/[;,]\s+/).filter(Boolean);
 
   return (
@@ -348,10 +353,79 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* ——— 05. Цифры: досчитывают, полосы заполняются ——— */}
+        {/* ——— 05. Стримерам: GTA 6, отсчёт до релиза и схема клипа «вебка сверху, игра снизу» ——— */}
+        <section className="n-gta" aria-labelledby="gta-title">
+          <div className="n-sec n-gta-grid">
+            <div>
+              <div data-in className="n-sec-head">
+                <Kicker num="05">{n.stream.kicker}</Kicker>
+                <h2 id="gta-title" className="n-h2">
+                  <span className="n-gta-name">{n.stream.game}</span> {gtaOut ? n.stream.titleOut : n.stream.title}
+                </h2>
+                <p className="n-sub">{n.stream.text}</p>
+              </div>
+              {!gtaOut && (
+                <div data-in style={cssVars({ "--d": "150ms" })}>
+                  <ReleaseCountdown target={GTA_RELEASE} units={n.stream.units} label={n.stream.until} />
+                </div>
+              )}
+              <ul data-in className="n-gta-points" style={cssVars({ "--d": "220ms" })}>
+                {n.stream.points.map((x) => (
+                  <li key={x}>
+                    <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {x}
+                  </li>
+                ))}
+              </ul>
+              <div data-in className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3" style={cssVars({ "--d": "300ms" })}>
+                <Link href="/app" className="n-btn">
+                  {n.stream.cta}
+                  <ArrowRight className="n-btn-arrow h-4 w-4" aria-hidden="true" />
+                </Link>
+                <span className="n-trust">{n.stream.plan}</span>
+              </div>
+            </div>
+
+            {/* схема готового клипа со стрима: вебка — настоящий ролик, вместо игры — нарисованная заставка */}
+            <figure data-in data-spot className="n-gta-fig" style={cssVars({ "--d": "120ms" })} aria-hidden="true">
+              <div className="n-gta-phone">
+                <div className="n-gta-cam">
+                  <AutoVideo src="/demo/loop.mp4" poster="/demo/loop.jpg" label="" className="h-full w-full object-cover" />
+                  <i>{n.stream.cam}</i>
+                </div>
+                <div className="n-gta-game">
+                  <span className="n-gta-sun" />
+                  <svg viewBox="0 0 270 290" preserveAspectRatio="xMidYMax slice" fill="none" stroke="#14061f" strokeLinecap="round">
+                    <g strokeWidth="5">
+                      <path d="M52 290Q60 190 44 118" />
+                      <path d="M222 290Q214 210 232 150" />
+                    </g>
+                    <g strokeWidth="4.5">
+                      <path d="M44 118Q20 96 0 108M44 118Q30 84 8 74M44 118Q46 82 34 62M44 118Q64 88 86 86M44 118Q72 104 92 118" />
+                      <path d="M232 150Q208 132 190 142M232 150Q218 120 198 112M232 150Q236 118 226 100M232 150Q252 124 270 124M232 150Q256 140 270 152" />
+                    </g>
+                  </svg>
+                  <span className="n-gta-road" />
+                  <span className="n-gta-hook">{n.stream.hook}</span>
+                  <i>{n.stream.play}</i>
+                </div>
+                <span className="cap cap-beat n-gta-cap">
+                  {n.stream.caption.map((w, i) => (
+                    <span key={i} className="cap-w" style={cssVars({ "--i": i })}>
+                      {w}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              <figcaption>{n.stream.note}</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        {/* ——— 06. Цифры: досчитывают, полосы заполняются ——— */}
         <section className="n-sec" aria-labelledby="stats-title">
           <div data-in className="n-sec-head">
-            <Kicker num="05">{n.stats.kicker}</Kicker>
+            <Kicker num="06">{n.stats.kicker}</Kicker>
             <h2 id="stats-title" className="n-h2">
               {n.stats.title}
             </h2>
@@ -374,7 +448,7 @@ export default async function Home() {
         {/* ——— 06. Что умеет: живые мини-демо и плитки со светом под мышью ——— */}
         <section id="features" className="n-sec scroll-mt-20" aria-labelledby="features-title">
           <div data-in className="n-sec-head">
-            <Kicker num="06">{n.features.kicker}</Kicker>
+            <Kicker num="07">{n.features.kicker}</Kicker>
             <h2 id="features-title" className="n-h2">
               {t.features.title}
             </h2>
@@ -497,7 +571,7 @@ export default async function Home() {
           </p>
           <div className="n-sec relative">
             <div data-in className="n-sec-head mx-auto text-center">
-              <Kicker num="07">{n.plans.kicker}</Kicker>
+              <Kicker num="08">{n.plans.kicker}</Kicker>
               <h2 id="pricing-title" className="n-h2">
                 {t.pricing.title}
               </h2>
@@ -552,7 +626,7 @@ export default async function Home() {
         <section id="faq" className="n-sec grid scroll-mt-20 grid-cols-1 gap-12 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
           <div className="md:sticky md:top-28 md:self-start">
             <div data-in className="n-sec-head">
-              <Kicker num="08">{n.faq.kicker}</Kicker>
+              <Kicker num="09">{n.faq.kicker}</Kicker>
               <h2 className="n-h2">{t.faq.title}</h2>
             </div>
             <aside data-in data-spot className="n-tile n-letter mt-8" style={cssVars({ "--d": "120ms" })}>

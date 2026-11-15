@@ -409,14 +409,12 @@ body:has(.night) {
   color: var(--sig);
 }
 .n-mask-word span {
-  transition:
-    transform 0.6s var(--ease-spring),
-    color 0.5s;
+  transition: color 0.5s;
 }
-/* наведённая буква приподнимается и показывает свой план в цвете */
+/* наведённая буква показывает свой план в цвете. !important — чтобы победить «цветную волну» (анимацию):
+   выключать анимации на наведении нельзя — при уходе мыши они стартуют заново, и слово мигает */
 .n-mask-word span:hover {
-  transform: translateY(-4%);
-  color: #fff;
+  color: #fff !important;
 }
 .n-mask:has(.n-mask-word span:nth-child(1):hover) .n-mask-ghost span:nth-child(1),
 .n-mask:has(.n-mask-word span:nth-child(2):hover) .n-mask-ghost span:nth-child(2),
@@ -424,7 +422,7 @@ body:has(.night) {
 .n-mask:has(.n-mask-word span:nth-child(4):hover) .n-mask-ghost span:nth-child(4),
 .n-mask:has(.n-mask-word span:nth-child(5):hover) .n-mask-ghost span:nth-child(5),
 .n-mask:has(.n-mask-word span:nth-child(6):hover) .n-mask-ghost span:nth-child(6) {
-  backdrop-filter: grayscale(0) contrast(1.04);
+  backdrop-filter: grayscale(0) contrast(1.04) !important;
 }
 .n-hero-foot {
   position: relative;
@@ -1180,7 +1178,207 @@ body:has(.night) {
   box-shadow: inset 0 0 0 2px var(--sig);
 }
 
-/* ═══ 05. Цифры ═══ */
+/* ═══ 05. Стримерам: GTA 6 ═══ */
+.n-gta {
+  --sun: linear-gradient(100deg, #ff4fa3, #ff7a3d 55%, #ffd23f);
+  position: relative;
+  border-block: 1px solid var(--color-line);
+  background: radial-gradient(ellipse 46% 60% at 78% 50%, rgba(255, 79, 163, 0.1), transparent 70%);
+}
+.n-gta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  align-items: center;
+  gap: 56px;
+}
+@media (max-width: 899px) {
+  .n-gta-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 44px;
+  }
+}
+.n-gta-name {
+  background: var(--sun);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.n-count {
+  margin-top: 30px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px clamp(14px, 2.4vw, 30px);
+}
+.n-count-cell {
+  display: grid;
+  gap: 6px;
+}
+.n-count-cell b {
+  font-family: var(--font-logo);
+  font-weight: 800;
+  font-size: clamp(34px, 5vw, 64px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.n-count-cell span,
+.n-count-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-faint);
+}
+.n-count-cell:nth-child(4) b {
+  background: var(--sun);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.n-count-label {
+  padding-bottom: 1px;
+  color: var(--color-dim);
+}
+.n-gta-points {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  font-size: 15px;
+}
+.n-gta-points li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.n-gta-points svg {
+  color: #ff7a3d;
+}
+.n-gta-fig {
+  justify-self: center;
+  width: min(300px, 72vw);
+}
+.n-gta-fig figcaption {
+  margin-top: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--color-faint);
+}
+.n-gta-phone {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #000;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 0 0 7px #0c0c0c,
+    0 0 0 8px rgba(255, 255, 255, 0.1),
+    0 50px 100px -40px #000;
+  transition: transform 0.4s var(--ease-out);
+}
+.n-gta-fig:hover .n-gta-phone {
+  transform: perspective(1000px) rotateY(calc(var(--nx, 0) * 10deg)) rotateX(calc(var(--ny, 0) * -7deg));
+}
+.n-gta-cam,
+.n-gta-game {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+}
+.n-gta-cam {
+  top: 0;
+  height: 40%;
+}
+.n-gta-cam video {
+  object-position: 50% 18%;
+}
+.n-gta-game {
+  top: 40%;
+  bottom: 0;
+  border-top: 2px solid #000;
+  /* закатное небо и тёмная земля — нарисованная заставка вместо записи игры */
+  background: linear-gradient(180deg, #2a0f52 0%, #8e1a8f 24%, #ff4fa3 42%, #ff7a3d 55%, #ffd23f 62%, #1a0a26 62.2%, #0a0510 100%);
+}
+.n-gta-game svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.n-gta-sun {
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: 46%;
+  aspect-ratio: 1;
+  translate: -50% -78%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff3b0, #ffb347 55%, #ff4fa3);
+  /* полосы по низу солнца */
+  -webkit-mask-image: repeating-linear-gradient(180deg, #000 0 9%, transparent 9% 12%);
+  mask-image: linear-gradient(180deg, #000 52%, transparent 52% 56%, #000 56% 64%, transparent 64% 69%, #000 69% 76%, transparent 76% 100%);
+}
+/* дорога: уходит к горизонту, разметка бежит на зрителя */
+.n-gta-road {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 62.2%;
+  bottom: 0;
+  clip-path: polygon(46.5% 0, 53.5% 0, 92% 100%, 8% 100%);
+  background:
+    repeating-linear-gradient(180deg, #ffd23f 0 12px, transparent 12px 36px) 50% 0 / 5px 100% no-repeat,
+    #221530;
+}
+.n-gta-cam i,
+.n-gta-game i {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.n-gta-hook {
+  position: absolute;
+  left: 50%;
+  top: 17%;
+  max-width: 84%;
+  translate: -50% 0;
+  padding: 6px 12px;
+  border-radius: 7px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #0c0c0c;
+  background: #fff;
+}
+.n-gta-cap {
+  position: absolute;
+  inset: 40% 10px auto;
+  translate: 0 -50%;
+  font-size: clamp(17px, 5vw, 21px);
+  color: #fff;
+}
+.n-gta-cap .cap-w {
+  margin: 0 0.03em;
+  padding: 0 0.12em;
+  border-radius: 0.12em;
+}
+
+/* ═══ 06. Цифры ═══ */
 .n-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1797,10 +1995,6 @@ body:has(.night) {
       calc(var(--i) * 70ms + 100ms),
       calc(var(--i) * 0.3s + 3s);
   }
-  .n-mask:has(.n-mask-word:hover) .n-mask-ghost span,
-  .n-mask:has(.n-mask-word:hover) .n-mask-word span {
-    animation: none;
-  }
   .n-phone-flash {
     animation: n-flash 0.34s ease-out;
   }
@@ -1810,6 +2004,13 @@ body:has(.night) {
   }
   .n-hook-plate {
     animation: n-hook 4.5s var(--ease-out) infinite;
+  }
+  .n-gta-cap .cap-w {
+    animation: n-kara 2.6s infinite;
+    animation-delay: calc(var(--i) * 0.36s);
+  }
+  .n-gta-road {
+    animation: n-road 0.7s linear infinite;
   }
   .n-marquee-row {
     animation: n-marq 46s linear infinite;
@@ -1920,6 +2121,13 @@ body:has(.night) {
   100% {
     opacity: 0;
     transform: translateY(-8px);
+  }
+}
+@keyframes n-road {
+  to {
+    background-position:
+      50% 36px,
+      0 0;
   }
 }
 @keyframes n-marq {
