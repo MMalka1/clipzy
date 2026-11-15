@@ -409,7 +409,7 @@ export default async function Home() {
                   </svg>
                   <span className="n-gta-road" />
                   {/* поверх заставки — официальный трейлер GTA 6 с канала Rockstar Games (встроенный плеер YouTube) */}
-                  <TrailerEmbed id="VQRLujxTm3c" start={46} title="Grand Theft Auto VI Trailer 2" />
+                  <TrailerEmbed id="VQRLujxTm3c" start={46} end={96} title="Grand Theft Auto VI Trailer 2" />
                   <span className="n-gta-hook">{n.stream.hook}</span>
                   <i>{n.stream.play}</i>
                 </div>

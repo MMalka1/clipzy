@@ -1341,6 +1341,7 @@ body:has(.night) {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+  transition: opacity 0.5s;
 }
 .n-embed iframe {
   position: absolute;
