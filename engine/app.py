@@ -1237,6 +1237,21 @@ def link_error_text(e: Exception) -> str:
     return "Не удалось скачать видео по ссылке. Попробуйте ещё раз или загрузите файл."
 
 
+def fit_format(info: dict, duration: float, hmax: int) -> str | None:
+    """Формат yt-dlp для записи, которая в выбранном качестве не влезает в MAX_UPLOAD: самое высокое качество,
+    чей битрейт × длину укладывается в лимит (с запасом 10%). None — менять ничего не нужно или считать не по чему."""
+    if not duration:
+        return None
+    picked = info.get("requested_formats") or [info]
+    size = sum(f.get("filesize") or f.get("filesize_approx") or (f.get("tbr") or 0) * 125 * duration for f in picked)
+    if size <= MAX_UPLOAD * 0.9:  # и так помещается (или размер неизвестен — тогда проверит загрузка)
+        return None
+    kbps = int(MAX_UPLOAD * 0.9 * 8 / duration / 1000)
+    v = f"[height<={hmax}][tbr<=?{kbps}]"
+    # сначала готовый файл со звуком (так отдаёт Twitch), потом видео + звук отдельно; не нашлось — самое лёгкое
+    return f"b{v}/bv*{v}+ba/w"
+
+
 def download_job(job_id: str, url: str):
     import yt_dlp  # тяжёлый импорт — только когда нужен
 
@@ -1294,6 +1309,13 @@ def download_job(job_id: str, url: str):
                     raise LinkError(str(e)) from e
             update(jobs, job_id, name=(info.get("title") or url)[:200])
             save_snapshot(job_id)
+            # Длинная запись (стрим на несколько часов) в 720p не влезает в лимит размера. Тогда берём качество
+            # пониже — самое высокое, что помещается: считаем по битрейту и длине и выбираем формат заново
+            fit = fit_format(info, duration, hmax)
+            if fit:
+                ydl.params["format"] = fit
+                ydl.format_selector = ydl.build_format_selector(fit)  # yt-dlp разбирает формат один раз, при создании
+                info = ydl.extract_info(url, download=False)
             ydl.process_info(info)
         src = next((os.path.join(d, f) for f in os.listdir(d) if f.startswith("source.")), None)
         if not src or not os.path.getsize(src):
