@@ -66,6 +66,9 @@ DATA = os.environ.get("CLIPZY_DATA") or os.path.join(HOME, "jobs")
 os.makedirs(DATA, exist_ok=True)
 MAX_UPLOAD_GB = float(os.environ.get("CLIPZY_MAX_UPLOAD_GB") or 4)
 MAX_UPLOAD = int(MAX_UPLOAD_GB * 1024**3)
+# Запись стрима по ссылке весит больше обычного видео — ей лимит в полтора раза выше (файлом — прежний)
+STREAM_LINK_GB = float(os.environ.get("CLIPZY_STREAM_LINK_GB") or MAX_UPLOAD_GB * 1.5)
+STREAM_LINK_MAX = int(STREAM_LINK_GB * 1024**3)
 # Бесплатный режим (Vercel Sandbox): сеанс машины — до 45 минут, поэтому видео ограничиваем по длине,
 # а старые проекты удаляем, чтобы снимок диска оставался маленьким. 0 — без ограничений (свой компьютер).
 MAX_MINUTES = float(os.environ.get("CLIPZY_MAX_MINUTES") or 0)  # гость и Free
@@ -1237,16 +1240,16 @@ def link_error_text(e: Exception) -> str:
     return "Не удалось скачать видео по ссылке. Попробуйте ещё раз или загрузите файл."
 
 
-def fit_format(info: dict, duration: float, hmax: int) -> str | None:
-    """Формат yt-dlp для записи, которая в выбранном качестве не влезает в MAX_UPLOAD: самое высокое качество,
+def fit_format(info: dict, duration: float, hmax: int, cap: int) -> str | None:
+    """Формат yt-dlp для записи, которая в выбранном качестве не влезает в лимит cap: самое высокое качество,
     чей битрейт × длину укладывается в лимит (с запасом 10%). None — менять ничего не нужно или считать не по чему."""
     if not duration:
         return None
     picked = info.get("requested_formats") or [info]
     size = sum(f.get("filesize") or f.get("filesize_approx") or (f.get("tbr") or 0) * 125 * duration for f in picked)
-    if size <= MAX_UPLOAD * 0.9:  # и так помещается (или размер неизвестен — тогда проверит загрузка)
+    if size <= cap * 0.9:  # и так помещается (или размер неизвестен — тогда проверит загрузка)
         return None
-    kbps = int(MAX_UPLOAD * 0.9 * 8 / duration / 1000)
+    kbps = int(cap * 0.9 * 8 / duration / 1000)
     v = f"[height<={hmax}][tbr<=?{kbps}]"
     # сначала готовый файл со звуком (так отдаёт Twitch), потом видео + звук отдельно; не нашлось — самое лёгкое
     return f"b{v}/bv*{v}+ba/w"
@@ -1261,9 +1264,13 @@ def download_job(job_id: str, url: str):
     def hook(st: dict):
         if st.get("status") == "downloading":
             total = st.get("total_bytes") or st.get("total_bytes_estimate")
+            cap, cap_gb = (STREAM_LINK_MAX, STREAM_LINK_GB) if job.get("mode") == "stream" else (MAX_UPLOAD, MAX_UPLOAD_GB)
+            # Точный размер известен не всегда: у записи кусками (Twitch) это оценка, и в начале она скачет вверх —
+            # ей верим с запасом 20%, а наверняка останавливаем по тому, что уже скачано
+            exact = st.get("total_bytes")
+            if (exact or 0) > cap or (total or 0) > cap * 1.2 or st.get("downloaded_bytes", 0) > cap:
+                raise LinkError(f"Видео больше {cap_gb:g} ГБ — загрузите файл поменьше.")
             if total:
-                if total > MAX_UPLOAD:
-                    raise LinkError(f"Видео больше {MAX_UPLOAD_GB:g} ГБ — загрузите файл поменьше.")
                 update(jobs, job_id, progress=round(min(st.get("downloaded_bytes", 0) / total, 1.0) * 0.95, 3))
 
     is_stream = job.get("mode") == "stream"
@@ -1311,7 +1318,7 @@ def download_job(job_id: str, url: str):
             save_snapshot(job_id)
             # Длинная запись (стрим на несколько часов) в 720p не влезает в лимит размера. Тогда берём качество
             # пониже — самое высокое, что помещается: считаем по битрейту и длине и выбираем формат заново
-            fit = fit_format(info, duration, hmax)
+            fit = fit_format(info, duration, hmax, STREAM_LINK_MAX if is_stream else MAX_UPLOAD)
             if fit:
                 ydl.params["format"] = fit
                 ydl.format_selector = ydl.build_format_selector(fit)  # yt-dlp разбирает формат один раз, при создании
