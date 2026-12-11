@@ -31,6 +31,7 @@ npm run dev
 | Переменная | Что это |
 | --- | --- |
 | `BETTER_AUTH_SECRET` | Случайная строка от 32 символов (ключ подписи сессий). |
+| `CRON_SECRET` | Случайная строка от 32 символов. Vercel Cron передаёт её для запуска рассылки и очистки ссылок. Без неё `/api/cron/mail` отключён. |
 | `BETTER_AUTH_URL` | Адрес сайта, например `https://clipzy.vercel.app` |
 | `NEXT_PUBLIC_SITE_URL` | Тот же адрес — для картинок-превью ссылок |
 | `ENGINE_SECRET` | Тот же секрет, что в `clipzy-engine/.env` |

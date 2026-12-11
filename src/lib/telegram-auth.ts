@@ -15,15 +15,16 @@ import { isLocalPath } from "./safe-path";
  */
 function verify(params: Record<string, string>, botToken: string) {
   const { hash, ...data } = params;
-  if (!hash) return false;
+  if (!/^[\da-f]{64}$/.test(hash ?? "") || !/^\d+$/.test(data.auth_date ?? "") || !/^[1-9]\d*$/.test(data.id ?? "")) return false;
+  const age = Math.floor(Date.now() / 1000) - Number(data.auth_date);
+  if (age < -30 || age >= 86400) return false;
   const check = Object.keys(data)
     .sort()
     .map((k) => `${k}=${data[k]}`)
     .join("\n");
   const secret = createHash("sha256").update(botToken).digest();
-  const expected = createHmac("sha256", secret).update(check).digest("hex");
-  const fresh = Date.now() / 1000 - Number(data.auth_date || 0) < 86400;
-  return fresh && expected.length === hash.length && timingSafeEqual(Buffer.from(expected), Buffer.from(hash));
+  const expected = createHmac("sha256", secret).update(check).digest();
+  return timingSafeEqual(expected, Buffer.from(hash, "hex"));
 }
 
 /** Язык для сообщений об ошибке; вне запроса Next (нет cookies) — русский. */

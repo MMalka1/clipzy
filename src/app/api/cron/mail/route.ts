@@ -1,20 +1,20 @@
-import { hit } from "@/lib/db";
+import { timingSafeEqual } from "node:crypto";
 import { runReminders } from "@/lib/notify";
 import { cleanupShares } from "@/lib/share";
 
 /**
- * Рассылка напоминаний раз в день — Vercel Cron (vercel.json). С CRON_SECRET в Vercel платформа присылает его
- * в Authorization, и чужой запрос не пройдёт. Без секрета пускаем, но не чаще раза в 10 минут: каждое письмо
- * и так уходит один раз (mail_log), лишний запуск ничего не повторит
+ * Рассылка напоминаний раз в день — Vercel Cron (vercel.json).
+ * Vercel передаёт настроенный CRON_SECRET в заголовке Authorization.
  */
 export const maxDuration = 300;
 
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    if (request.headers.get("authorization") !== `Bearer ${secret}`) return new Response(null, { status: 401 });
-  } else if (!(await hit("cron:mail", 1, 600))) {
-    return Response.json({ skipped: "too often" }, { status: 429 });
+  if (!secret?.trim()) return new Response(null, { status: 503 });
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const provided = Buffer.from(request.headers.get("authorization") ?? "");
+  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return new Response(null, { status: 401 });
   }
   try {
     const sent = await runReminders();

@@ -2,19 +2,25 @@
 
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CookieNotice from "./CookieNotice";
 
-// Страницы с секретами в адресе (токен сброса пароля) и служебные — Метрике не показываем вовсе
-const PRIVATE = ["/admin"];
+// В адресе страницы отписки есть ID пользователя и подпись. Служебные страницы тоже не отслеживаем.
+const PRIVATE = ["/admin", "/support/inbox", "/unsubscribe"];
 
 /** Адрес для Метрики: путь и только рекламные метки — без токенов и прочих параметров. */
-function cleanUrl() {
+function cleanUrl(pathname: string) {
   const u = new URL(window.location.href);
   const keep = new URLSearchParams();
   for (const [k, v] of u.searchParams) if (/^(utm_[a-z]+|ref|promo)$/.test(k)) keep.set(k, v);
   const q = keep.toString();
-  return u.origin + u.pathname + (q ? `?${q}` : "");
+  return u.origin + pathname + (q ? `?${q}` : "");
+}
+
+function cleanReferrer() {
+  if (!document.referrer) return "";
+  const u = new URL(document.referrer);
+  return u.origin + u.pathname;
 }
 
 /**
@@ -25,27 +31,32 @@ function cleanUrl() {
 export default function YandexMetrica({ id }: { id: number }) {
   const pathname = usePathname();
   const last = useRef<string | null>(null);
-  const hidden = PRIVATE.some((p) => pathname.startsWith(p));
+  const hidden = PRIVATE.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const [firstPrivate] = useState(hidden); // сайт открыли сразу на служебной странице — счётчик не грузим
 
-  useEffect(() => {
-    if (hidden) return;
-    const url = cleanUrl();
-    // Первый просмотр отправляет сам счётчик при init; дальше — переходы внутри сайта
-    if (last.current !== null && last.current !== url) window.ym?.(id, "hit", url, { referer: last.current });
+  const report = useCallback(() => {
+    if (firstPrivate || hidden || !window.ym) return;
+    const url = cleanUrl(pathname);
+    if (last.current === url) return;
+    window.ym(id, "hit", url, { referer: last.current ?? cleanReferrer() });
     last.current = url;
-  }, [id, pathname, hidden]);
+  }, [id, pathname, firstPrivate, hidden]);
+
+  useEffect(() => {
+    report();
+  }, [report]);
 
   if (firstPrivate) return null;
   return (
     <>
-      <Script id="yandex-metrica" strategy="afterInteractive">
+      {/* Встроенный скрипт Next выполняется после onReady. Вызываем первый hit после его вставки. */}
+      <Script id="yandex-metrica" strategy="afterInteractive" onReady={() => queueMicrotask(report)}>
         {`(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
 m[i].l=1*new Date();
 for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
 k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})
 (window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");
-ym(${id}, "init", { clickmap: true, trackLinks: false, accurateTrackBounce: true, webvisor: false });`}
+ym(${id}, "init", { defer: true, clickmap: true, trackLinks: false, accurateTrackBounce: true, webvisor: false });`}
       </Script>
       <CookieNotice />
     </>

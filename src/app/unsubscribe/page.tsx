@@ -12,7 +12,7 @@ import { unsubscribeOk } from "@/lib/notify";
 export const viewport = PAPER_VIEWPORT;
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: notify[await getLocale()].unsub.metaTitle, robots: { index: false, follow: false } };
+  return { title: notify[await getLocale()].unsub.metaTitle, robots: { index: false, follow: false }, referrer: "no-referrer" };
 }
 
 /** Отписка и подписка обратно — кнопкой (формой), а не открытием ссылки: письма открывают и антиспам-сканеры */

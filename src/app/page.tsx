@@ -192,25 +192,25 @@ export default async function Home() {
                 </div>
               </div>
               <div className="n-hero-foot">
-                <div className="max-w-xl">
+                <div className="n-hero-copy">
+                  <p className="n-hero-offer">{t.hero.badge}</p>
                   <h1 id="hero-title" className="n-hero-title">
                     {t.hero.title} <mark>{t.hero.titleMarker}</mark>
                   </h1>
-                  <p className="mt-4 max-w-md text-[15px] leading-relaxed text-dim sm:text-base">{t.hero.lead}</p>
+                  <p className="n-hero-lead">{t.hero.lead}</p>
                 </div>
-                <div className="flex flex-col items-start gap-4 sm:items-end">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <a href="#example" className="n-btn n-btn-ghost">
-                      {n.watch}
-                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                    </a>
+                <div className="n-hero-actions">
+                  <div className="n-hero-buttons">
                     <Link href="/app" className="n-btn">
                       {t.hero.cta}
                       <ArrowRight className="n-btn-arrow h-4 w-4" aria-hidden="true" />
                     </Link>
+                    <a href="#example" className="n-btn n-btn-ghost">
+                      {n.watch}
+                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                    </a>
                   </div>
-                  <ul className="n-trust">
-                    <li className="n-trust-first">{t.hero.badge}</li>
+                  <ul className="n-hero-trust">
                     {t.hero.trust.map((x) => (
                       <li key={x}>{x}</li>
                     ))}
@@ -627,11 +627,11 @@ export default async function Home() {
         </section>
 
         {/* ——— 08. Вопросы и письмо автора ——— */}
-        <section id="faq" className="n-sec grid scroll-mt-20 grid-cols-1 gap-12 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
+        <section id="faq" aria-labelledby="faq-title" className="n-sec grid scroll-mt-20 grid-cols-1 gap-12 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
           <div className="md:sticky md:top-28 md:self-start">
             <div data-in className="n-sec-head">
               <Kicker num="09">{n.faq.kicker}</Kicker>
-              <h2 className="n-h2">{t.faq.title}</h2>
+              <h2 id="faq-title" className="n-h2">{t.faq.title}</h2>
             </div>
             <aside data-in data-spot className="n-tile n-letter mt-8" style={cssVars({ "--d": "120ms" })}>
               <h3 className="text-[19px] font-bold">{t.letter.title}</h3>
@@ -654,7 +654,9 @@ export default async function Home() {
               <details key={q} name="faq" open={i === 0} data-in className="n-faq-item" style={cssVars({ "--d": `${Math.min(i, 6) * 50}ms` })}>
                 <summary>
                   {q}
-                  <Plus className="n-faq-plus h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span className="n-faq-icon" aria-hidden="true">
+                    <Plus className="n-faq-plus h-4 w-4" />
+                  </span>
                 </summary>
                 <p>{a}</p>
               </details>
